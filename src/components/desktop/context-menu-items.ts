@@ -1,4 +1,4 @@
-import { AppWindow, ExternalLink, Eye, Keyboard, Layers, LayoutGrid, LayoutTemplate, Maximize, Maximize2, Minimize, Minimize2, Palette, Pin, PinOff, Plus, RectangleHorizontal, Square, Trash2, X, type LucideIcon } from 'lucide-react';
+import { AppWindow, ExternalLink, Eye, Keyboard, Layers, LayoutGrid, LayoutTemplate, Maximize, Maximize2, Minimize, Minimize2, Palette, Pin, PinOff, Plus, RectangleHorizontal, RectangleVertical, Square, Trash2, X, type LucideIcon } from 'lucide-react';
 import type { MenuItem } from './ContextMenu';
 import type { UiLayout } from '@/lib/ui-layout';
 import type { WidgetSize } from '@/lib/widgets';
@@ -88,6 +88,7 @@ const SIZE_LABEL: Record<WidgetSize, { label: string; Icon: LucideIcon }> = {
   s: { label: 'Kecil', Icon: Square },
   m: { label: 'Sedang', Icon: RectangleHorizontal },
   l: { label: 'Lebar', Icon: LayoutTemplate },
+  t: { label: 'Tinggi', Icon: RectangleVertical },
 };
 
 // Menu klik kanan kartu widget: pilihan ukuran (centang = saat ini; hanya ukuran yang diizinkan tipe widget) dan Hapus.

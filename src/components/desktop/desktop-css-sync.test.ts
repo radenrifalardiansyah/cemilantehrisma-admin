@@ -346,3 +346,13 @@ describe('foto sendiri: CSS latar memakai variabel yang sama di kedua skin', () 
     expect(css).toMatch(/\.dsk-root\[data-skin="mac"\] \{ background: var\(--dsk-wallpaper,/);
   });
 });
+describe('widget Sambutan dan Kalender: isi selalu bertumpuk vertikal (ukuran Tinggi)', () => {
+  it('grid satu kolom, tanpa varian ukuran lebar/dua kolom, dan pembatas di atas (bukan di kiri)', () => {
+    expect(rule('.dsk-wg-welcome')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+    expect(rule('.dsk-wg-cal')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+    expect(css).not.toMatch(/\.dsk-wg-(welcome|cal)\[data-size="[ml]"\]/);
+    expect(rule('.dsk-wg-recent')).toMatch(/border-top:/); expect(rule('.dsk-wg-recent')).not.toMatch(/border-left:/);
+    expect(css).toMatch(/\n\.dsk-wg-agenda \{[^}]*border-top:/); expect(css).not.toMatch(/\n\.dsk-wg-agenda \{[^}]*border-left:/);
+  });
+});
+

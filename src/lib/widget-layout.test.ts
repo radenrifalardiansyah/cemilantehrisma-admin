@@ -15,6 +15,7 @@ describe('konstanta dan ukuran', () => {
     expect(sizeCells('s')).toEqual({ w: 2, h: 2 });
     expect(sizeCells('m')).toEqual({ w: 4, h: 2 });
     expect(sizeCells('l')).toEqual({ w: 4, h: 3 });
+    expect(sizeCells('t')).toEqual({ w: 3, h: 4 });   // Tinggi: isi Sambutan dan Kalender bertumpuk vertikal
   });
   it('gridDims: memakai inset area kerja (Windows dan Mac)', () => {
     expect(gridDims({ w: 1280, h: 720, ...AREA_INSETS.windows })).toEqual({ cols: 10, rows: 5 });

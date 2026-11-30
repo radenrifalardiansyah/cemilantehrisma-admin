@@ -90,7 +90,7 @@ export default function CalendarWidget({ size, config, onConfigChange, active, c
   }, [entries]);
   // Titik hanya untuk tanggal di grid; daftar agenda = rentang agenda (tanggal terpilih, atau 30 hari ke depan; yang sudah lewat tidak dimuat).
   const list = [...entries.filter(e => e.late && !selected), ...entries.filter(e => !e.late && e.date >= agendaFrom && e.date <= agendaTo)];
-  const limit = size === 'l' ? 7 : 3;
+  const limit = size === 't' ? 4 : 3;
 
   const go = (delta: number) => { setView(v => { const t = new Date(Date.UTC(v.y, v.m + delta, 1)); return { y: t.getUTCFullYear(), m: t.getUTCMonth() }; }); };
   const goToday = () => { setView({ y: ty, m: tm - 1 }); setSelected(null); };

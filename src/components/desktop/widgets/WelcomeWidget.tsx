@@ -21,8 +21,11 @@ export function dayPart(hour: number): DayPart {
   return 'malam';
 }
 /** Nama depan berhuruf kapital di awal ("rifal.admin" -> "Rifal"); kosong bila tak ada. */
+// Gelar/sebutan di depan nama yang dilewati saat mengambil nama depan ("Rd Rifal Ardiansyah" -> "Rifal").
+const HONORIFICS = new Set(['rd', 'raden', 'r', 'dr', 'drs', 'dra', 'ir', 'h', 'hj', 'haji', 'hajjah', 'prof', 'ust', 'ustadz', 'ustadzah', 'kh', 'pak', 'bapak', 'bu', 'ibu', 'mas', 'mbak', 'kang', 'teh', 'bang', 'kak']);
 export function firstName(name?: string): string {
-  const w = (name ?? '').trim().split(/[\s._-]+/)[0] ?? '';
+  const parts = (name ?? '').trim().split(/[\s._-]+/).filter(Boolean);
+  const w = parts.find(p => !HONORIFICS.has(p.toLowerCase().replace(/\.$/, ''))) ?? parts[0] ?? '';
   return w ? w[0].toUpperCase() + w.slice(1) : '';
 }
 const ICONS = { pagi: Sunrise, siang: Sun, sore: Sunset, malam: Moon } as const;
@@ -43,7 +46,7 @@ export default function WelcomeWidget({ size, active, openTab, env }: WidgetProp
 
   const username = env?.username;
   const { recent } = useRecentTabs(username);
-  const max = size === 'l' ? 5 : 3;
+  const max = size === 't' ? 4 : 3;
   const rows = useMemo(() => recent.flatMap(r => { const m = env?.lookup(r.tab); return m ? [{ ...r, ...m }] : []; }).slice(0, max), [recent, env, max]);
 
   const p = clockParts(now);

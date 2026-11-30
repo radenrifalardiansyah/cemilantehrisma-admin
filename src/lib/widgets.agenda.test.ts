@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { MAX_AGENDA_NOTES, MAX_AGENDA_TEXT, MAX_CONFIG_JSON, WIDGET_SPECS, parseStrictWidgets, parseWidgets, type AgendaNote, type WidgetInstance } from './widgets';
 
 const n = (i: number, over: Partial<AgendaNote> = {}): AgendaNote => ({ id: `ag${String(i).padStart(6, '0')}`, date: '2026-11-26', text: `Bayar supplier ${i}`, ...over });
-const cal = (notes: unknown): WidgetInstance => ({ id: 'cal00001', type: 'calendar', col: 0, row: 0, size: 'm', config: { notes } as never });
+const cal = (notes: unknown): WidgetInstance => ({ id: 'cal00001', type: 'calendar', col: 0, row: 0, size: 't', config: { notes } as never });
 const spec = WIDGET_SPECS.calendar;
 
 describe("spec 'welcome'", () => {
-  it('config kosong, ukuran m dan l (default m), tanpa izin; kunci apa pun ditolak; clock tetap valid', () => {
+  it('config kosong, hanya ukuran Tinggi t (default t), tanpa izin; kunci apa pun ditolak; clock tetap valid', () => {
     const w = WIDGET_SPECS.welcome;
-    expect(w.defaultSize).toBe('m'); expect(w.allowedSizes).toEqual(['m', 'l']); expect(w.permission).toBeUndefined();
+    expect(w.defaultSize).toBe('t'); expect(w.allowedSizes).toEqual(['t']); expect(w.permission).toBeUndefined();
     expect(w.strictConfig(undefined)).toEqual({}); expect(w.strictConfig({})).toEqual({}); expect(w.strictConfig({ x: 1 })).toBeNull();
     expect(w.cleanConfig({ x: 1 })).toEqual({});
     expect(WIDGET_SPECS.clock).toBeTruthy();
-    expect(parseStrictWidgets([{ id: 'w1', type: 'welcome', col: 0, row: 0, size: 'm', config: {} }])).toHaveLength(1);
+    expect(parseStrictWidgets([{ id: 'w1', type: 'welcome', col: 0, row: 0, size: 't', config: {} }])).toHaveLength(1);
+    expect(parseStrictWidgets([{ id: 'w1', type: 'welcome', col: 0, row: 0, size: 'm', config: {} }])).toBeNull();   // ukuran lama ditolak di PUT
+    // data tersimpan berukuran lama (m/l) dinormalkan ke 't' saat dibaca, bukan dibuang
+    expect(parseWidgets([{ id: 'w1', type: 'welcome', col: 0, row: 0, size: 'l', config: {} }])![0].size).toBe('t');
+    expect(parseWidgets([{ id: 'c1', type: 'calendar', col: 0, row: 0, size: 'm', config: { notes: [] } }])![0].size).toBe('t');
     expect(parseStrictWidgets([{ id: 'w1', type: 'welcome', col: 0, row: 0, size: 's' }])).toBeNull();
     expect(parseStrictWidgets([{ id: 'w1', type: 'clock', col: 0, row: 0, size: 's', config: {} }])).toHaveLength(1);
   });

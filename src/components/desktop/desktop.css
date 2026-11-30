@@ -359,19 +359,16 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-ibtn:hover { background: rgba(255,255,255,.2); }
 .dsk-wg-ibtn:focus-visible, .dsk-wg-day:focus-visible, .dsk-wg-ritem:focus-visible, .dsk-wg-tbtn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 
-/* Sambutan: m = dua kolom (jam/sapaan | terakhir dibuka), l = bertumpuk */
-.dsk-wg-welcome { flex: 1; min-height: 0; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
-.dsk-wg-welcome[data-size="l"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+/* Sambutan: SELALU bertumpuk vertikal (jam/sapaan di atas, terakhir dibuka di bawah); ukuran Tinggi 3x4 */
+.dsk-wg-welcome { flex: 1; min-height: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); align-items: stretch; }
 .dsk-wg-wtop { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; }
-.dsk-wg-welcome .dsk-wg-time { font-size: 48px; }
-.dsk-wg-welcome[data-size="l"] .dsk-wg-time { font-size: 60px; }
+.dsk-wg-welcome .dsk-wg-time { font-size: 56px; }
 .dsk-wg-greet { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; min-width: 0; }
 .dsk-wg-greet > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsk-wg-greet svg { color: #FFC857; flex-shrink: 0; }
 .dsk-wg-store { font-size: 11.5px; color: rgba(255,255,255,.72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsk-wg-actions { display: flex; gap: 6px; }
-.dsk-wg-recent { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid rgba(255,255,255,.12); padding-left: 14px; }
-.dsk-wg-welcome[data-size="l"] .dsk-wg-recent { border-left: 0; padding-left: 0; border-top: 1px solid rgba(255,255,255,.12); padding-top: 10px; }
+.dsk-wg-recent { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 10px; }
 .dsk-wg-rhead { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; }
 .dsk-wg-tbtn { margin-left: auto; padding: 2px 8px; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,.78); font: inherit; font-size: 11px; font-weight: 600; touch-action: auto; }
 .dsk-wg-tbtn:hover { background: rgba(255,255,255,.14); color: #fff; }
@@ -383,9 +380,8 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-ritem .ago { flex-shrink: 0; font-size: 11px; color: rgba(255,255,255,.7); font-variant-numeric: tabular-nums; }
 .dsk-wg-hint { margin: 0; font-size: 12px; color: rgba(255,255,255,.72); }
 
-/* Kalender: kiri bulan, kanan agenda (m dan l); baris tanggal 22px (m) / 30px (l) */
-.dsk-wg-cal { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px; --dsk-cal-row: 22px; }
-.dsk-wg-cal[data-size="l"] { --dsk-cal-row: 30px; }
+/* Kalender: SELALU bertumpuk vertikal (bulan di atas, agenda di bawah); ukuran Tinggi 3x4; baris tanggal 28px */
+.dsk-wg-cal { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; --dsk-cal-row: 28px; }
 .dsk-wg-cmain, .dsk-wg-agenda { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .dsk-wg-cbar { display: flex; align-items: center; gap: 4px; height: 26px; margin-bottom: 2px; }
 .dsk-wg-cbar b { font-size: 13px; font-weight: 800; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -398,7 +394,7 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-wd { display: grid; place-items: center; font-size: 10px; font-weight: 700; color: rgba(255,255,255,.62); }
 .dsk-wg-wd[data-sun="true"], .dsk-wg-day[data-sun="true"] { color: #FF8A80; }
 .dsk-wg-day { position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; touch-action: auto; }
-.dsk-wg-cal[data-size="l"] .dsk-wg-day { font-size: 12.5px; }
+.dsk-wg-cal .dsk-wg-day { font-size: 12.5px; }
 .dsk-wg-day[data-out="true"] { opacity: .38; }
 .dsk-wg-day:hover { background: rgba(255,255,255,.14); }
 .dsk-wg-day[data-today="true"] { background: var(--accent); color: #fff; font-weight: 800; opacity: 1; }
@@ -409,7 +405,7 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-dots i[data-k="holiday"], .dsk-wg-leg i[data-k="holiday"] { background: #FF6B6B; }
 .dsk-wg-dots i[data-k="due"], .dsk-wg-leg i[data-k="due"] { background: #F5B942; }
 .dsk-wg-dots i[data-k="note"], .dsk-wg-leg i[data-k="note"] { background: #7CC4FF; }
-.dsk-wg-agenda { border-left: 1px solid rgba(255,255,255,.12); padding-left: 14px; gap: 4px; }
+.dsk-wg-agenda { border-top: 1px solid rgba(255,255,255,.12); padding-top: 10px; gap: 4px; }
 .dsk-wg-ahead { font-size: 10px; font-weight: 700; letter-spacing: .1em; color: rgba(255,255,255,.66); text-transform: uppercase; }
 .dsk-wg-alist { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
 .dsk-wg-aitem { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 11.5px; min-width: 0; }

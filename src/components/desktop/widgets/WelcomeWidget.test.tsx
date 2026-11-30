@@ -40,6 +40,13 @@ describe('helper sapaan', () => {
     expect(firstName('rifal.admin')).toBe('Rifal');
     expect(firstName('  budi santoso')).toBe('Budi');
     expect(firstName(undefined)).toBe('');
+    // gelar di depan nama dilewati; bila hanya gelar, tetap ada nama (bukan kosong)
+    expect(firstName('Rd Rifal Ardiansyah')).toBe('Rifal');
+    expect(firstName('Raden Rifal')).toBe('Rifal');
+    expect(firstName('H. Ahmad Fauzi')).toBe('Ahmad');
+    expect(firstName('Dr. Siti Aminah')).toBe('Siti');
+    expect(firstName('Rd')).toBe('Rd');
+    expect(firstName('Radenti Putri')).toBe('Radenti');   // bukan awalan gelar: tidak ikut dilewati
   });
 });
 
@@ -84,7 +91,7 @@ describe('WelcomeWidget', () => {
     expect(e.openAppearance).toHaveBeenCalled();
   });
 
-  it('terakhir dibuka: berurutan dengan formatAgo, klik membuka tab, tab tak diizinkan disaring, maks 3 (m) / 5 (l)', () => {
+  it('terakhir dibuka: berurutan dengan formatAgo, klik membuka tab, tab tak diizinkan disaring, maks 3 (m) / 4 (t)', () => {
     seed([{ tab: 'orders', ts: NOW - 5 * 60_000 }, { tab: 'x-tak-ada', ts: NOW - 6 * 60_000 }, { tab: 'dashboard', ts: NOW - 3 * 3600_000 }]);
     mount();
     const rows = Array.from(document.querySelectorAll('.dsk-wg-ritem'));
@@ -97,8 +104,8 @@ describe('WelcomeWidget', () => {
     seed(many.map((tab, i) => ({ tab, ts: NOW - (i + 1) * 60_000 })));
     mount({ env: env({ lookup: t => big[t] }) });
     expect(document.querySelectorAll('.dsk-wg-ritem')).toHaveLength(3);
-    mount({ size: 'l', env: env({ lookup: t => big[t] }) });
-    expect(document.querySelectorAll('.dsk-wg-ritem')).toHaveLength(5);
+    mount({ size: 't', env: env({ lookup: t => big[t] }) });
+    expect(document.querySelectorAll('.dsk-wg-ritem')).toHaveLength(4);
   });
 
   it('kosong: petunjuk; tombol Sembunyikan/Tampilkan melipat daftar (state sesi)', () => {

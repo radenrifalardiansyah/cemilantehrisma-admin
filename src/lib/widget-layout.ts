@@ -21,7 +21,7 @@ export interface Rect { col: number; row: number; w: number; h: number }
 export interface GridArea { w: number; h: number; top: number; bottom: number }
 export interface GridDims { cols: number; rows: number }
 
-const SIZE_CELLS: Record<WidgetSize, Cells> = { s: { w: 2, h: 2 }, m: { w: 4, h: 2 }, l: { w: 4, h: 3 } };
+const SIZE_CELLS: Record<WidgetSize, Cells> = { s: { w: 2, h: 2 }, m: { w: 4, h: 2 }, l: { w: 4, h: 3 }, t: { w: 3, h: 4 } };
 export const sizeCells = (size: WidgetSize): Cells => SIZE_CELLS[size];
 
 /** Jumlah kolom/baris yang muat di area kerja (>= 0). */

@@ -9,8 +9,8 @@
 
 import { isISODate } from '@/lib/holidays-id';
 
-export type WidgetSize = 's' | 'm' | 'l';
-export const WIDGET_SIZES: readonly WidgetSize[] = ['s', 'm', 'l'];
+export type WidgetSize = 's' | 'm' | 'l' | 't';
+export const WIDGET_SIZES: readonly WidgetSize[] = ['s', 'm', 'l', 't'];
 export type WidgetConfig = Record<string, unknown>;
 
 export interface WidgetInstance {
@@ -123,10 +123,11 @@ export const WIDGET_SPECS: Record<string, WidgetSpec> = {
     },
   },
   // Kartu Sambutan: tanpa pengaturan (jam, sapaan, "Lanjutkan pekerjaan" dari menu terakhir dibuka di perangkat ini).
-  welcome: { ...noConfigSpec('m', ['m', 'l'], ''), permission: undefined },
+  // Ukuran 't' (Tinggi, 3x4): isi disusun vertikal. Widget tersimpan berukuran lama (m/l) dinormalkan ke 't' saat dibaca.
+  welcome: { ...noConfigSpec('t', ['t'], ''), permission: undefined },
   calendar: {
-    defaultSize: 'm',
-    allowedSizes: ['m', 'l'],
+    defaultSize: 't',
+    allowedSizes: ['t'],
     defaultConfig: CALENDAR_DEFAULT_CONFIG,
     strictConfig(raw) {
       if (raw === undefined) return { notes: [] };
@@ -163,7 +164,7 @@ export const WIDGET_SPECS: Record<string, WidgetSpec> = {
 };
 
 export const isWidgetType = (t: unknown): t is string => typeof t === 'string' && Object.prototype.hasOwnProperty.call(WIDGET_SPECS, t);
-export const isWidgetSize = (s: unknown): s is WidgetSize => s === 's' || s === 'm' || s === 'l';
+export const isWidgetSize = (s: unknown): s is WidgetSize => s === 's' || s === 'm' || s === 'l' || s === 't';
 const ID_RE = /^[A-Za-z0-9_-]{1,16}$/;
 
 /** Id acak 8 karakter (huruf kecil+angka). */
