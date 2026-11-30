@@ -11,6 +11,8 @@ export interface WidgetContextTarget { id: string; x: number; y: number; trigger
 interface Props {
   api: DesktopWidgetsApi;
   area: WinArea;
+  /** px dicadangkan di kiri untuk ikon meja (Windows); 0 di Mac. */
+  leftInset?: number;
   /** Wallpaper tertutup jendela maksimal (tidak dikecilkan): widget tidak terlihat, jadi `active` false (polling widget berdata berhenti). */
   covered?: boolean;
   /** Klik kanan kartu / tombol menu / Shift+F10 / Delete: DesktopShell membuka menu widget. */
@@ -51,26 +53,26 @@ interface DragState { id: string; pointerId: number; sx: number; sy: number; act
 
 // Lapisan widget di atas wallpaper, di bawah ikon meja dan jendela (z-index 0; jendela >= 1). Wadah pointer-events:none: klik di ruang kosong tembus ke
 // wallpaper (menu klik kanan desktop tetap jalan); hanya kartu yang menangkap pointer. Posisi TAMPILAN dihitung fitToGrid dari posisi tersimpan.
-export default function WidgetLayer({ api, area, covered = false, onContext, openTab, env }: Props) {
-  const grid = useMemo(() => gridDims(area), [area]);
+export default function WidgetLayer({ api, area, leftInset = 0, covered = false, onContext, openTab, env }: Props) {
+  const grid = useMemo(() => gridDims({ ...area, left: leftInset }), [area, leftInset]);
   const layout = useMemo(() => fitToGrid(api.widgets, grid.cols, grid.rows), [api.widgets, grid]);
   const pageVisible = usePageVisible();
   const [drag, setDrag] = useState<{ id: string; target: { col: number; row: number }; valid: boolean } | null>(null);
   const dragRef = useRef<DragState | null>(null);
-  const latest = useRef({ layout, grid, area, api });
-  useEffect(() => { latest.current = { layout, grid, area, api }; });
+  const latest = useRef({ layout, grid, area, api, inset: leftInset });
+  useEffect(() => { latest.current = { layout, grid, area, api, inset: leftInset }; });
 
   // Hitung sel tujuan dari pergeseran piksel; valid bila bebas tabrakan di dalam grid.
   const evalTarget = useCallback((d: DragState) => {
-    const { layout: lay, grid: g, area: a, api: ap } = latest.current;
+    const { layout: lay, grid: g, api: ap, inset } = latest.current;
     const w = ap.widgets.find(x => x.id === d.id);
     const cur = lay.get(d.id);
     if (!w || !cur) return null;
     const cells = sizeCells(w.size);
-    const box = widgetBox(cur);
-    const left = a.w - box.right - box.width + d.dx;
+    const box = widgetBox(cur, inset);
+    const left = box.left + d.dx;
     const top = box.top + d.dy;
-    const raw = snapToCell(left, top, cells, a.w);
+    const raw = snapToCell(left, top, cells, inset);
     const rect = clampToGrid({ col: raw.col, row: raw.row, ...cells }, g.cols, g.rows);
     const others = [...lay.entries()].filter(([k, r]) => k !== d.id && r).map(([, r]) => r as Rect);
     return { col: rect.col, row: rect.row, valid: canPlace(rect, others, g.cols, g.rows) };
@@ -148,7 +150,7 @@ export default function WidgetLayer({ api, area, covered = false, onContext, ope
     if (e.target !== e.currentTarget) return;   // hanya saat kartunya sendiri yang fokus (bukan textarea di dalamnya)
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.startsWith('Arrow')) {
       e.preventDefault();   // juga mencegah pintasan jendela Alt+panah (use-desktop-shortcuts menghormati defaultPrevented)
-      const dCol = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0;   // kolom dihitung dari kanan
+      const dCol = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;   // kolom dihitung dari kiri
       const dRow = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
       const { grid: g } = latest.current;
       api.apply(list => { const r = nudgeWidget(list, id, dCol, dRow, g.cols, g.rows); return r.ok ? r.widgets : null; });
@@ -165,14 +167,14 @@ export default function WidgetLayer({ api, area, covered = false, onContext, ope
     const def = getWidgetDefinition(w.type);
     const rect = layout.get(w.id);
     if (!def || !rect || !widgetAllowed(def, api.can)) return null;   // tidak muat / tanpa izin: disembunyikan, data tetap
-    const box = widgetBox(rect);
+    const box = widgetBox(rect, leftInset);
     const Body = def.Component;
     const config = def.sanitizeConfig(w.config);
     return (
       <WidgetCard
         key={w.id} Icon={def.icon} title={def.label} size={w.size} dragging={drag?.id === w.id}
         data-widget-id={w.id} data-type={w.type}
-        style={{ right: box.right, top: box.top, width: box.width, height: box.height }}
+        style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
         onPointerDown={e => onPointerDown(w.id, e)} onPointerMove={e => onPointerMove(w.id, e)} onPointerUp={e => onPointerUp(w.id, e)}
         onPointerCancel={e => onCancel(w.id, e)} onLostPointerCapture={e => onCancel(w.id, e)}
         onKeyDown={e => onKeyDown(w.id, e)}
@@ -196,8 +198,8 @@ export default function WidgetLayer({ api, area, covered = false, onContext, ope
   const ghost = drag ? (() => {
     const w = api.widgets.find(x => x.id === drag.id);
     if (!w) return null;
-    const b = widgetBox({ col: drag.target.col, row: drag.target.row, ...sizeCells(w.size) });
-    return <div className="dsk-wg-ghost" data-valid={drag.valid ? 'true' : 'false'} aria-hidden="true" style={{ right: b.right, top: b.top, width: b.width, height: b.height }} />;
+    const b = widgetBox({ col: drag.target.col, row: drag.target.row, ...sizeCells(w.size) }, leftInset);
+    return <div className="dsk-wg-ghost" data-valid={drag.valid ? 'true' : 'false'} aria-hidden="true" style={{ left: b.left, top: b.top, width: b.width, height: b.height }} />;
   })() : null;
 
   return (

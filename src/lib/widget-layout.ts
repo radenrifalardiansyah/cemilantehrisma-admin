@@ -4,8 +4,9 @@ import { MAX_WIDGETS, WIDGET_SPECS, isWidgetType, newWidgetId, normalizeWidgets,
 //
 // KEPUTUSAN GRID
 // - Sel 112px, celah 12px (pitch 124px), margin area 12px. Konstanta dicatat di sini dan dipakai komponen; tidak ada duplikat di CSS.
-// - Kolom dihitung dari tepi KANAN (col 0 = kolom paling kanan), baris dari atas. Alasannya: ikon meja (Windows) mengalir dari kiri, jadi widget tidak
-//   menabrak ikon pertama; dan posisi tersimpan stabil saat lebar layar berubah (widget "menempel" ke kanan seperti widget macOS/Windows).
+// - Kolom dihitung dari tepi KIRI area widget (col 0 = kolom paling kiri), baris dari atas. Area widget dimulai setelah `left` (px yang dicadangkan):
+//   di Windows ikon meja mengalir dari kiri, jadi `left` = lebar kolom ikon (iconsInset) supaya kartu tidak tertutup ikon; di Mac `left` = 0.
+//   (Dulu kolom dihitung dari kanan: di layar lebar timbul ruang kosong di kiri dan kartu bisa menyeberang ke area ikon.)
 // - Ukuran: s = 2x2 sel, m = 4x2, l = 4x3.
 // - Area grid = area kerja desktop (WinArea): di bawah menu bar Mac (top) dan di atas taskbar/dock (bottom), inset sama dengan AREA_INSETS window manager.
 // - Posisi tersimpan (col,row) adalah posisi DIINGINKAN. Layar kecil hanya mengubah TAMPILAN lewat fitToGrid (jepit/geser ke slot bebas terdekat/
@@ -18,7 +19,7 @@ export const PITCH = CELL + GAP;
 
 export interface Cells { w: number; h: number }
 export interface Rect { col: number; row: number; w: number; h: number }
-export interface GridArea { w: number; h: number; top: number; bottom: number }
+export interface GridArea { w: number; h: number; top: number; bottom: number; /** px dicadangkan di kiri (ikon meja Windows); default 0 */ left?: number }
 export interface GridDims { cols: number; rows: number }
 
 const SIZE_CELLS: Record<WidgetSize, Cells> = { s: { w: 2, h: 2 }, m: { w: 4, h: 2 }, l: { w: 4, h: 3 }, t: { w: 3, h: 4 } };
@@ -26,7 +27,7 @@ export const sizeCells = (size: WidgetSize): Cells => SIZE_CELLS[size];
 
 /** Jumlah kolom/baris yang muat di area kerja (>= 0). */
 export function gridDims(area: GridArea): GridDims {
-  const cols = Math.floor((area.w - 2 * PAD + GAP) / PITCH);
+  const cols = Math.floor((area.w - (area.left ?? 0) - 2 * PAD + GAP) / PITCH);
   const rows = Math.floor((area.h - area.top - area.bottom - 2 * PAD + GAP) / PITCH);
   return { cols: Math.max(0, cols), rows: Math.max(0, rows) };
 }
@@ -52,7 +53,7 @@ export function canPlace(rect: Rect, others: readonly Rect[], cols: number, rows
 }
 
 /**
- * Slot kosong untuk widget berukuran `cells`. Tanpa `near`: urutan baris lalu kolom (baris 0 dari kolom paling kanan). Dengan `near`: slot dengan jarak
+ * Slot kosong untuk widget berukuran `cells`. Tanpa `near`: urutan baris lalu kolom (baris 0 dari kolom paling kiri). Dengan `near`: slot dengan jarak
  * Manhattan terkecil ke titik itu (seri: baris lalu kolom). null bila tidak ada.
  */
 export function findFreeSlot(cells: Cells, others: readonly Rect[], cols: number, rows: number, near?: { col: number; row: number }): { col: number; row: number } | null {
@@ -168,20 +169,31 @@ export function canAddWidget(widgets: readonly WidgetInstance[], type: string, c
 
 export { normalizeWidgets };
 
-// ── Geometri piksel (relatif terhadap lapisan widget; kolom dari kanan) ──
+// ── Geometri piksel (relatif terhadap lapisan widget; kolom dari kiri setelah `inset` px) ──
 
-export interface WidgetBox { right: number; top: number; width: number; height: number }
+export interface WidgetBox { left: number; top: number; width: number; height: number }
 export const spanPx = (n: number) => n * CELL + (n - 1) * GAP;
 
-export function widgetBox(r: Rect): WidgetBox {
-  return { right: PAD + r.col * PITCH, top: PAD + r.row * PITCH, width: spanPx(r.w), height: spanPx(r.h) };
+export function widgetBox(r: Rect, inset = 0): WidgetBox {
+  return { left: inset + PAD + r.col * PITCH, top: PAD + r.row * PITCH, width: spanPx(r.w), height: spanPx(r.h) };
 }
 
 /**
- * Sel tujuan dari posisi piksel sisi kiri-atas kartu (relatif lapisan) saat diseret: dibulatkan ke sel terdekat. layerW = lebar lapisan.
+ * Sel tujuan dari posisi piksel sisi kiri-atas kartu (relatif lapisan) saat diseret: dibulatkan ke sel terdekat. inset = px yang dicadangkan di kiri.
  * Hasil belum dijepit (dipakai moveWidget/clampToGrid).
  */
-export function snapToCell(leftPx: number, topPx: number, cells: Cells, layerW: number): { col: number; row: number } {
-  const rightEdge = leftPx + spanPx(cells.w);
-  return { col: Math.round((layerW - PAD - rightEdge) / PITCH), row: Math.round((topPx - PAD) / PITCH) };
+export function snapToCell(leftPx: number, topPx: number, _cells: Cells, inset = 0): { col: number; row: number } {
+  return { col: Math.round((leftPx - inset - PAD) / PITCH), row: Math.round((topPx - PAD) / PITCH) };
+}
+
+// Geometri kolom ikon meja Windows (desktop.css .dsk-icons: left/top 10px, bottom 54px, baris 90px + celah 4px, kolom 96px + celah 2px).
+// Ikon mengalir per kolom ke bawah lalu pindah kolom; widget dimulai setelah kolom ikon terakhir.
+const ICON_LEFT = 10, ICON_TOP = 10, ICON_BOTTOM = 54, ICON_ROW = 90, ICON_ROW_GAP = 4, ICON_COL = 96, ICON_COL_GAP = 2;
+
+/** Lebar (px) yang dicadangkan di kiri untuk `count` ikon meja pada area setinggi `areaH`; 0 bila tidak ada ikon. */
+export function iconsInset(count: number, areaH: number): number {
+  if (!(count > 0) || !Number.isFinite(areaH)) return 0;
+  const rows = Math.max(1, Math.floor((areaH - ICON_TOP - ICON_BOTTOM + ICON_ROW_GAP) / (ICON_ROW + ICON_ROW_GAP)));
+  const cols = Math.ceil(count / rows);
+  return ICON_LEFT + cols * ICON_COL + (cols - 1) * ICON_COL_GAP;
 }

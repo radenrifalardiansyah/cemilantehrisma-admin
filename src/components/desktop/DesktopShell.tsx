@@ -13,7 +13,7 @@ import { desktopMenu, itemMenu, widgetMenu } from './context-menu-items';
 import WidgetLayer, { type WidgetContextTarget } from './widgets/WidgetLayer';
 import { getWidgetDefinition, listWidgetDefinitions, widgetAllowed, type DesktopWidgetsApi, type WidgetEnv } from './widgets/registry';
 import { recordRecentTab } from '@/lib/recent-tabs';
-import { addWidget, canAddWidget, gridDims, resizeWidget } from '@/lib/widget-layout';
+import { addWidget, canAddWidget, gridDims, iconsInset, resizeWidget } from '@/lib/widget-layout';
 import { useDesktopShortcuts } from './use-desktop-shortcuts';
 import FullscreenButton from './FullscreenButton';
 import { useFullscreen } from '@/lib/use-fullscreen';
@@ -144,7 +144,9 @@ export default function DesktopShell(p: Props) {
   };
   // ── Widget: grid dari area kerja; menu tambah (klik kanan wallpaper) dan menu per kartu.
   const wg = p.widgets;
-  const grid = useMemo(() => gridDims(wm.area), [wm.area]);
+  // Ikon meja Windows mengalir dari kiri: area widget dimulai setelah kolom ikon (Mac: tanpa ikon meja, 0). Dipakai bersama oleh WidgetLayer dan menu tambah/ukuran.
+  const widgetInset = skin === 'windows' ? iconsInset(shortcutItems.length, wm.area.h) : 0;
+  const grid = useMemo(() => gridDims({ ...wm.area, left: widgetInset }), [wm.area, widgetInset]);
   const addWidgetOfType = (type: string) => {
     if (!wg) return;
     const ok = wg.apply(list => { const r = addWidget(list, type, grid.cols, grid.rows); return r.ok ? r.widgets : null; });
@@ -215,7 +217,7 @@ export default function DesktopShell(p: Props) {
   return (
     <div className="dsk-root" data-skin={skin} data-density={ap.density} data-text={ap.textSize} style={appearanceStyle(ap) as React.CSSProperties}
       onContextMenu={onRootContextMenu}>
-      {wg && wg.widgets.length > 0 && <WidgetLayer api={wg} area={wm.area} covered={wm.windows.some(w => w.maximized && !w.minimized)} onContext={openWidgetMenu} openTab={actions.open} env={widgetEnv} />}
+      {wg && wg.widgets.length > 0 && <WidgetLayer api={wg} area={wm.area} leftInset={widgetInset} covered={wm.windows.some(w => w.maximized && !w.minimized)} onContext={openWidgetMenu} openTab={actions.open} env={widgetEnv} />}
 
       {skin === 'windows' && <DesktopIcons items={shortcutItems} onOpen={i => actions.open(i.tab)} onItemContext={(i, e) => openItemMenu(i.tab, e)} />}
 

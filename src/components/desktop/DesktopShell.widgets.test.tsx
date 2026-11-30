@@ -8,7 +8,7 @@ import { useWindowManager } from './use-window-manager';
 import type { DesktopGroup } from './types';
 import { makeArea, type DesktopSkin } from './window-reducer';
 import type { DesktopWidgetsApi } from './widgets/registry';
-import { gridDims, widgetBox, PITCH } from '@/lib/widget-layout';
+import { gridDims, iconsInset, widgetBox, PITCH } from '@/lib/widget-layout';
 import { MAX_WIDGETS, type WidgetInstance } from '@/lib/widgets';
 
 vi.mock('next/image', () => ({ default: () => null }));
@@ -23,7 +23,7 @@ const note = (id = 'not00001', col = 2, row = 0, size: 'm' | 'l' = 'm', text = '
 const notes: string[] = [];
 let lastList: readonly WidgetInstance[] = [];
 
-function Harness({ skin = 'windows', initial = [], noApi = false, navTo, fullName }: { skin?: DesktopSkin; initial?: WidgetInstance[]; noApi?: boolean; navTo?: string; fullName?: string }) {
+function Harness({ skin = 'mac', initial = [], noApi = false, navTo, fullName }: { skin?: DesktopSkin; initial?: WidgetInstance[]; noApi?: boolean; navTo?: string; fullName?: string }) {
   const { wm, dispatch } = useWindowManager({ enabled: true, skin, activeTab: navTo ?? 'dashboard', navNonce: navTo ? 1 : 0 });
   const [list, setList] = useState<WidgetInstance[]>(initial);
   useEffect(() => { lastList = list; });
@@ -77,6 +77,8 @@ const key = (el: Element, init: KeyboardEventInit) => {
   act(() => { el.dispatchEvent(ev); });
   return ev;
 };
+// px yang dicadangkan di kiri untuk ikon meja Windows (sama dengan perhitungan DesktopShell)
+const inset = () => iconsInset(qa('.dsk-ico').length, window.innerHeight);
 const card = (id: string) => q(`.dsk-wg[data-widget-id="${id}"]`)!;
 const menuLabels = () => qa('.dsk-ctx-item').map(b => b.textContent ?? '');
 const menuItem = (text: string) => qa('.dsk-ctx-item').find(b => b.textContent?.includes(text))!;
@@ -97,17 +99,29 @@ describe('lapisan widget: kapan tampil', () => {
     expect(q('.dsk-wg-layer')).not.toBeNull();
     expect(qa('.dsk-wg')).toHaveLength(2);
     const b = widgetBox({ col: 0, row: 0, w: 2, h: 2 });
-    expect(card('clk00001').style.right).toBe(`${b.right}px`);
+    expect(card('clk00001').style.left).toBe(`${widgetBox({ col: 0, row: 0, w: 2, h: 2 }, inset()).left}px`);
     expect(card('clk00001').style.top).toBe(`${b.top}px`);
     expect(card('clk00001').style.width).toBe(`${b.width}px`);
     expect(card('clk00001').getAttribute('aria-label')).toBe('Jam & tanggal');
-    expect(card('not00001').style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 4, h: 2 }).right}px`);
+    expect(card('not00001').style.left).toBe(`${widgetBox({ col: 2, row: 1, w: 4, h: 2 }, inset()).left}px`);
     expect((card('not00001').querySelector('textarea') as HTMLTextAreaElement).value).toBe('beli gula');
   });
 
+  it('Mac: kartu rata kiri (col 0 = tepi kiri area, margin 12px); Windows: area widget dimulai SETELAH kolom ikon meja sehingga kartu tidak tertutup ikon', () => {
+    render(<Harness skin="mac" initial={[clock('c0', 0, 0)]} />);
+    expect(card('c0').style.left).toBe('12px');                                   // tanpa ikon meja: tidak ada ruang kosong di kiri
+    render(<Harness skin="windows" initial={[clock('c0', 0, 0)]} />);
+    const icons = qa('.dsk-ico').length;
+    expect(icons).toBeGreaterThan(0);
+    const reserved = iconsInset(icons, window.innerHeight);
+    expect(reserved).toBeGreaterThan(0);
+    expect(card('c0').style.left).toBe(`${reserved + 12}px`);                     // dimulai setelah kolom ikon + margin
+    expect(parseFloat(card('c0').style.left)).toBeGreaterThanOrEqual(reserved);   // tidak menimpa kolom ikon
+  });
+
   it('lapisan di bawah ikon meja (urutan DOM) dan di bawah jendela (z-index jendela >= 1); wadah tidak menangkap klik', () => {
-    render(<Harness initial={[clock()]} />);
-    render(<Harness initial={[clock()]} navTo="dashboard" />);   // navNonce naik: membuka jendela
+    render(<Harness skin="windows" initial={[clock()]} />);
+    render(<Harness skin="windows" initial={[clock()]} navTo="dashboard" />);   // navNonce naik: membuka jendela
     const layer = q('.dsk-wg-layer')!;
     const icons = q('.dsk-icons')!;
     expect(layer.compareDocumentPosition(icons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -123,7 +137,7 @@ describe('lapisan widget: kapan tampil', () => {
     expect(lastList[1]).toMatchObject({ col: 2, row: 0, size: 'm' });   // data tersimpan tidak berubah
     act(() => { window.innerWidth = w0; window.dispatchEvent(new Event('resize')); });
     expect(qa('.dsk-wg')).toHaveLength(2);
-    expect(card('not00001').style.right).toBe(`${widgetBox({ col: 2, row: 0, w: 4, h: 2 }).right}px`);
+    expect(card('not00001').style.left).toBe(`${widgetBox({ col: 2, row: 0, w: 4, h: 2 }, inset()).left}px`);
   });
 });
 
@@ -246,29 +260,29 @@ describe('seret kartu', () => {
     render(<Harness initial={[clock()]} />);
     const c = card('clk00001');
     ptr(c, 'pointerdown', startX, startY);
-    ptr(c, 'pointermove', startX - 2 * PITCH - 10, startY + PITCH + 5);
+    ptr(c, 'pointermove', startX + 2 * PITCH + 10, startY + PITCH + 5);
     flushRaf();
     const ghost = q('.dsk-wg-ghost')!;
     expect(ghost).not.toBeNull();
     expect(ghost.getAttribute('data-valid')).toBe('true');
-    expect(ghost.style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }).right}px`);
+    expect(ghost.style.left).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }, inset()).left}px`);
     expect(card('clk00001').getAttribute('data-dragging')).toBe('true');
     expect(card('clk00001').style.transform).toContain('translate(');
-    ptr(c, 'pointerup', startX - 2 * PITCH - 10, startY + PITCH + 5);
+    ptr(c, 'pointerup', startX + 2 * PITCH + 10, startY + PITCH + 5);
     expect(lastList[0]).toMatchObject({ col: 2, row: 1 });
     expect(q('.dsk-wg-ghost')).toBeNull();
     expect(card('clk00001').style.transform).toBe('');
-    expect(card('clk00001').style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }).right}px`);
+    expect(card('clk00001').style.left).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }, inset()).left}px`);
   });
 
   it('tujuan menimpa widget lain: pratinjau tidak valid, saat dilepas tidak berpindah', () => {
     render(<Harness initial={[clock('c1', 0, 0), note('n1', 2, 0)]} />);
     const c = card('c1');
     ptr(c, 'pointerdown', startX, startY);
-    ptr(c, 'pointermove', startX - 2 * PITCH, startY);
+    ptr(c, 'pointermove', startX + 2 * PITCH, startY);
     flushRaf();
     expect(q('.dsk-wg-ghost')!.getAttribute('data-valid')).toBe('false');
-    ptr(c, 'pointerup', startX - 2 * PITCH, startY);
+    ptr(c, 'pointerup', startX + 2 * PITCH, startY);
     expect(lastList[0]).toMatchObject({ col: 0, row: 0 });
   });
 
@@ -276,15 +290,15 @@ describe('seret kartu', () => {
     render(<Harness initial={[clock()]} />);
     const c = card('clk00001');
     ptr(c, 'pointerdown', startX, startY);
-    ptr(c, 'pointermove', startX + 5000, startY - 5000);   // ke kanan-atas: kolom/baris negatif dijepit ke 0
+    ptr(c, 'pointermove', startX - 5000, startY - 5000);   // ke kiri-atas: kolom/baris negatif dijepit ke 0
     flushRaf();
-    ptr(c, 'pointerup', startX + 5000, startY - 5000);
+    ptr(c, 'pointerup', startX - 5000, startY - 5000);
     expect(lastList[0]).toMatchObject({ col: 0, row: 0 });
     ptr(c, 'pointerdown', startX, startY);
-    ptr(c, 'pointermove', startX - 5000, startY + 5000);
+    ptr(c, 'pointermove', startX + 5000, startY + 5000);
     flushRaf();
-    ptr(c, 'pointerup', startX - 5000, startY + 5000);
-    const g = vp('windows');
+    ptr(c, 'pointerup', startX + 5000, startY + 5000);
+    const g = vp('mac');
     expect(lastList[0]).toMatchObject({ col: g.cols - 2, row: g.rows - 2 });
   });
 
@@ -333,14 +347,14 @@ describe('seret kartu', () => {
 });
 
 describe('keyboard', () => {
-  it('kartu fokusable; Alt+panah menggeser satu sel (kiri = kolom+1) dan mencegah pintasan jendela; ditolak di tepi', () => {
+  it('kartu fokusable; Alt+panah menggeser satu sel (kiri = kolom-1) dan mencegah pintasan jendela; ditolak di tepi', () => {
     render(<Harness initial={[clock('c1', 1, 1)]} navTo="dashboard" />);
     const c = card('c1');
     expect(c.tabIndex).toBe(0);
     c.focus();
     const ev = key(c, { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true });
     expect(ev.defaultPrevented).toBe(true);
-    expect(lastList[0]).toMatchObject({ col: 2, row: 1 });
+    expect(lastList[0]).toMatchObject({ col: 0, row: 1 });
     key(c, { key: 'ArrowRight', code: 'ArrowRight', altKey: true });
     key(c, { key: 'ArrowUp', code: 'ArrowUp', altKey: true });
     expect(lastList[0]).toMatchObject({ col: 1, row: 0 });
@@ -393,9 +407,9 @@ describe('active widget mengikuti "wallpaper terlihat"', () => {
 describe('pencatatan "terakhir dibuka" (kartu Sambutan)', () => {
   it('jendela baru yang muncul dicatat per pengguna; jendela yang sudah ada saat mount, dikecilkan lalu dipulihkan, atau fokus ulang tidak dicatat ulang', () => {
     localStorage.clear();
-    render(<Harness initial={[clock()]} />);
+    render(<Harness skin="windows" initial={[clock()]} />);
     expect(localStorage.getItem('ui-recent-tabs:rifal')).toBeNull();
-    render(<Harness initial={[clock()]} navTo="dashboard" />);                  // jendela Dashboard dibuka
+    render(<Harness skin="windows" initial={[clock()]} navTo="dashboard" />);                  // jendela Dashboard dibuka
     const read = () => JSON.parse(localStorage.getItem('ui-recent-tabs:rifal') ?? '[]') as { tab: string; ts: number }[];
     expect(read().map(r => r.tab)).toEqual(['dashboard']);
     const ts0 = read()[0].ts;

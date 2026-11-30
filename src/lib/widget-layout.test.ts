@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CELL, GAP, PAD, PITCH, addWidget, canAddWidget, canPlace, clampToGrid, findFreeSlot, fitToGrid, gridDims, moveWidget, nudgeWidget, rectsOverlap,
-  resizeWidget, sizeCells, snapToCell, spanPx, widgetBox, type Rect,
+  iconsInset, resizeWidget, sizeCells, snapToCell, spanPx, widgetBox, type Rect,
 } from './widget-layout';
 import { AREA_INSETS } from '@/components/desktop/window-reducer';
 import { MAX_WIDGETS, type WidgetInstance } from './widgets';
@@ -23,18 +23,36 @@ describe('konstanta dan ukuran', () => {
     expect(gridDims({ w: 1920, h: 1080, ...AREA_INSETS.windows })).toEqual({ cols: 15, rows: 8 });
     expect(gridDims({ w: 100, h: 50, top: 0, bottom: 48 })).toEqual({ cols: 0, rows: 0 });
   });
-  it('spanPx dan widgetBox (kolom dari kanan)', () => {
+  it('spanPx dan widgetBox (kolom dari kiri, setelah inset)', () => {
     expect(spanPx(2)).toBe(236);
-    expect(widgetBox(R(0, 0, 2, 2))).toEqual({ right: 12, top: 12, width: 236, height: 236 });
-    expect(widgetBox(R(2, 1, 4, 2))).toEqual({ right: 12 + 248, top: 12 + 124, width: 484, height: 236 });
+    expect(widgetBox(R(0, 0, 2, 2))).toEqual({ left: 12, top: 12, width: 236, height: 236 });
+    expect(widgetBox(R(2, 1, 4, 2))).toEqual({ left: 12 + 248, top: 12 + 124, width: 484, height: 236 });
+    expect(widgetBox(R(0, 0, 2, 2), 200)).toEqual({ left: 212, top: 12, width: 236, height: 236 });   // inset ikon meja
   });
-  it('snapToCell: kebalikan widgetBox (membulatkan ke sel terdekat)', () => {
-    const layerW = 1280; const cells = sizeCells('m');
-    const b = widgetBox(R(3, 2, 4, 2));
-    const left = layerW - b.right - b.width;
-    expect(snapToCell(left, b.top, cells, layerW)).toEqual({ col: 3, row: 2 });
-    expect(snapToCell(left + 30, b.top - 20, cells, layerW)).toEqual({ col: 3 - 0, row: 2 - 0 });   // < setengah pitch: tetap
-    expect(snapToCell(left - 70, b.top + 70, cells, layerW)).toEqual({ col: 4, row: 3 });
+  it('snapToCell: kebalikan widgetBox (membulatkan ke sel terdekat), dengan dan tanpa inset', () => {
+    const cells = sizeCells('m');
+    for (const inset of [0, 214]) {
+      const b = widgetBox(R(3, 2, 4, 2), inset);
+      expect(snapToCell(b.left, b.top, cells, inset)).toEqual({ col: 3, row: 2 });
+      expect(snapToCell(b.left + 30, b.top - 20, cells, inset)).toEqual({ col: 3, row: 2 });   // < setengah pitch: tetap
+      expect(snapToCell(b.left + 70, b.top + 70, cells, inset)).toEqual({ col: 4, row: 3 });
+      expect(snapToCell(b.left - 140, b.top, cells, inset).col).toBe(2);
+    }
+  });
+  it('gridDims memotong lebar yang dicadangkan di kiri (ikon meja)', () => {
+    const base = { w: 1280, h: 720, top: 0, bottom: 48 };
+    expect(gridDims(base).cols).toBe(10);
+    expect(gridDims({ ...base, left: 214 }).cols).toBe(8);   // (1280-214-24+12)/124 = 8,5
+    expect(gridDims({ ...base, left: 5000 }).cols).toBe(0);
+  });
+  it('iconsInset: nol bila tanpa ikon; ikon mengalir per kolom sesuai tinggi area', () => {
+    expect(iconsInset(0, 720)).toBe(0);
+    expect(iconsInset(Number.NaN, 720)).toBe(0);
+    // tinggi 720: baris = floor((720-10-54+4)/94) = 7; 8 ikon -> 2 kolom = 10 + 2*96 + 2 = 204
+    expect(iconsInset(8, 720)).toBe(204);
+    expect(iconsInset(7, 720)).toBe(10 + 96);   // satu kolom penuh
+    expect(iconsInset(3, 200)).toBe(10 + 3 * 96 + 2 * 2);   // area pendek: 1 baris per kolom -> 3 kolom
+    expect(iconsInset(5, Number.POSITIVE_INFINITY)).toBe(0);
   });
 });
 
