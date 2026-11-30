@@ -173,19 +173,29 @@ export { normalizeWidgets };
 // ── Geometri piksel (relatif terhadap lapisan widget; kolom dari kanan) ──
 
 export interface WidgetBox { right: number; top: number; width: number; height: number }
-export const spanPx = (n: number) => n * CELL + (n - 1) * GAP;
+export const spanPx = (n: number, cw: number = CELL) => n * cw + (n - 1) * GAP;
 
-export function widgetBox(r: Rect): WidgetBox {
-  return { right: PAD + r.col * PITCH, top: PAD + r.row * PITCH, width: spanPx(r.w), height: spanPx(r.h) };
+/**
+ * Lebar satu kolom agar grid mengisi area persis: margin kiri = margin kanan = PAD (sisa piksel dibagi ke lebar kolom,
+ * bukan menumpuk di satu sisi). Tinggi baris tetap CELL. Tanpa kolom -> CELL.
+ */
+export function cellWidth(area: GridArea): number {
+  const { cols } = gridDims(area);
+  if (cols < 1) return CELL;
+  return (area.w - (area.left ?? 0) - 2 * PAD + GAP) / cols - GAP;
+}
+
+export function widgetBox(r: Rect, cw: number = CELL): WidgetBox {
+  return { right: PAD + r.col * (cw + GAP), top: PAD + r.row * PITCH, width: spanPx(r.w, cw), height: spanPx(r.h) };
 }
 
 /**
  * Sel tujuan dari posisi piksel sisi kiri-atas kartu (relatif lapisan) saat diseret: dibulatkan ke sel terdekat. layerW = lebar lapisan.
  * Hasil belum dijepit (dipakai moveWidget/clampToGrid).
  */
-export function snapToCell(leftPx: number, topPx: number, cells: Cells, layerW: number): { col: number; row: number } {
-  const rightEdge = leftPx + spanPx(cells.w);
-  return { col: Math.round((layerW - PAD - rightEdge) / PITCH), row: Math.round((topPx - PAD) / PITCH) };
+export function snapToCell(leftPx: number, topPx: number, cells: Cells, layerW: number, cw: number = CELL): { col: number; row: number } {
+  const rightEdge = leftPx + spanPx(cells.w, cw);
+  return { col: Math.round((layerW - PAD - rightEdge) / (cw + GAP)), row: Math.round((topPx - PAD) / PITCH) };
 }
 
 // Geometri kolom ikon meja Windows (desktop.css .dsk-icons: left/top 10px, bottom 54px, baris 90px + celah 4px, kolom 96px + celah 2px).

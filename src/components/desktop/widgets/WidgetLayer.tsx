@@ -1,7 +1,7 @@
 'use client';
 
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
-import { canPlace, clampToGrid, fitToGrid, gridDims, moveWidget, nudgeWidget, snapToCell, sizeCells, widgetBox, type Rect } from '@/lib/widget-layout';
+import { canPlace, clampToGrid, fitToGrid, cellWidth, gridDims, moveWidget, nudgeWidget, snapToCell, sizeCells, widgetBox, type Rect } from '@/lib/widget-layout';
 import type { WinArea } from '../window-reducer';
 import WidgetCard from './WidgetCard';
 import { getWidgetDefinition, widgetAllowed, type DesktopWidgetsApi, type WidgetEnv } from './registry';
@@ -55,24 +55,25 @@ interface DragState { id: string; pointerId: number; sx: number; sy: number; act
 // wallpaper (menu klik kanan desktop tetap jalan); hanya kartu yang menangkap pointer. Posisi TAMPILAN dihitung fitToGrid dari posisi tersimpan.
 export default function WidgetLayer({ api, area, leftInset = 0, covered = false, onContext, openTab, env }: Props) {
   const grid = useMemo(() => gridDims({ ...area, left: leftInset }), [area, leftInset]);
+  const cw = useMemo(() => cellWidth({ ...area, left: leftInset }), [area, leftInset]);
   const layout = useMemo(() => fitToGrid(api.widgets, grid.cols, grid.rows), [api.widgets, grid]);
   const pageVisible = usePageVisible();
   const [drag, setDrag] = useState<{ id: string; target: { col: number; row: number }; valid: boolean } | null>(null);
   const dragRef = useRef<DragState | null>(null);
-  const latest = useRef({ layout, grid, area, api });
-  useEffect(() => { latest.current = { layout, grid, area, api }; });
+  const latest = useRef({ layout, grid, area, api, cw });
+  useEffect(() => { latest.current = { layout, grid, area, api, cw }; });
 
   // Hitung sel tujuan dari pergeseran piksel; valid bila bebas tabrakan di dalam grid.
   const evalTarget = useCallback((d: DragState) => {
-    const { layout: lay, grid: g, area: a, api: ap } = latest.current;
+    const { layout: lay, grid: g, area: a, api: ap, cw: c } = latest.current;
     const w = ap.widgets.find(x => x.id === d.id);
     const cur = lay.get(d.id);
     if (!w || !cur) return null;
     const cells = sizeCells(w.size);
-    const box = widgetBox(cur);
+    const box = widgetBox(cur, c);
     const left = a.w - box.right - box.width + d.dx;
     const top = box.top + d.dy;
-    const raw = snapToCell(left, top, cells, a.w);
+    const raw = snapToCell(left, top, cells, a.w, c);
     const rect = clampToGrid({ col: raw.col, row: raw.row, ...cells }, g.cols, g.rows);
     const others = [...lay.entries()].filter(([k, r]) => k !== d.id && r).map(([, r]) => r as Rect);
     return { col: rect.col, row: rect.row, valid: canPlace(rect, others, g.cols, g.rows) };
@@ -167,7 +168,7 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
     const def = getWidgetDefinition(w.type);
     const rect = layout.get(w.id);
     if (!def || !rect || !widgetAllowed(def, api.can)) return null;   // tidak muat / tanpa izin: disembunyikan, data tetap
-    const box = widgetBox(rect);
+    const box = widgetBox(rect, cw);
     const Body = def.Component;
     const config = def.sanitizeConfig(w.config);
     return (
@@ -198,7 +199,7 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
   const ghost = drag ? (() => {
     const w = api.widgets.find(x => x.id === drag.id);
     if (!w) return null;
-    const b = widgetBox({ col: drag.target.col, row: drag.target.row, ...sizeCells(w.size) });
+    const b = widgetBox({ col: drag.target.col, row: drag.target.row, ...sizeCells(w.size) }, cw);
     return <div className="dsk-wg-ghost" data-valid={drag.valid ? 'true' : 'false'} aria-hidden="true" style={{ right: b.right, top: b.top, width: b.width, height: b.height }} />;
   })() : null;
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CELL, GAP, PAD, PITCH, addWidget, canAddWidget, canPlace, clampToGrid, findFreeSlot, fitToGrid, gridDims, moveWidget, nudgeWidget, rectsOverlap,
-  iconsInset, resizeWidget, sizeCells, snapToCell, spanPx, widgetBox, type Rect,
+  cellWidth, iconsInset, resizeWidget, sizeCells, snapToCell, spanPx, widgetBox, type Rect,
 } from './widget-layout';
 import { AREA_INSETS } from '@/components/desktop/window-reducer';
 import { MAX_WIDGETS, type WidgetInstance } from './widgets';
@@ -198,5 +198,25 @@ describe('addWidget / canAddWidget', () => {
   it('widget tersembunyi (tidak muat) tidak menahan slot', () => {
     const hidden = [W('a', 0, 0, 'l', 'note')];
     expect(addWidget(hidden, 'clock', 3, 3).ok).toBe(true);
+  });
+});
+
+describe('cellWidth: margin kiri = kanan', () => {
+  const area = { w: 1500, h: 900, top: 28, bottom: 66 };
+  it('grid mengisi area persis: kartu paling kiri dan paling kanan berjarak PAD dari tepi', () => {
+    const { cols } = gridDims(area);
+    const cw = cellWidth(area);
+    expect(cw).toBeGreaterThanOrEqual(CELL);
+    const rightEdge = widgetBox({ col: 0, row: 0, w: 1, h: 1 }, cw).right;
+    const leftEdge = area.w - widgetBox({ col: cols - 1, row: 0, w: 1, h: 1 }, cw).right - cw;
+    expect(rightEdge).toBe(PAD);
+    expect(leftEdge).toBeCloseTo(PAD, 6);
+  });
+  it('dengan inset kiri (Windows) kolom tetap mengisi sisa area; tanpa kolom kembali CELL', () => {
+    const a = { ...area, left: 200 };
+    const { cols } = gridDims(a);
+    const cw = cellWidth(a);
+    expect(area.w - widgetBox({ col: cols - 1, row: 0, w: 1, h: 1 }, cw).right - cw).toBeCloseTo(200 + PAD, 6);
+    expect(cellWidth({ w: 10, h: 10, top: 0, bottom: 0 })).toBe(CELL);
   });
 });

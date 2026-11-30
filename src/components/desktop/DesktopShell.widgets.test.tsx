@@ -86,6 +86,7 @@ const typeInto = (el: HTMLTextAreaElement, v: string) => act(() => {
 });
 const vp = (skin: DesktopSkin) => gridDims(makeArea(window.innerWidth, window.innerHeight, skin));
 
+const cwOf = (id: string, cells: number) => (parseFloat(card(id).style.width) + 12) / cells - 12;   // lebar kolom hasil render (grid mengisi area)
 describe('lapisan widget: kapan tampil', () => {
   it('tanpa pengelola widget atau tanpa widget: tidak ada lapisan sama sekali (tampilan sama persis)', () => {
     render(<Harness noApi />); expect(q('.dsk-wg-layer')).toBeNull();
@@ -96,12 +97,14 @@ describe('lapisan widget: kapan tampil', () => {
     render(<Harness skin={skin} initial={[clock(), note('not00001', 2, 1, 'm', 'beli gula')]} />);
     expect(q('.dsk-wg-layer')).not.toBeNull();
     expect(qa('.dsk-wg')).toHaveLength(2);
-    const b = widgetBox({ col: 0, row: 0, w: 2, h: 2 });
-    expect(card('clk00001').style.right).toBe(`${widgetBox({ col: 0, row: 0, w: 2, h: 2 }).right}px`);
+    const cw = cwOf('clk00001', 2);
+    expect(cw).toBeGreaterThanOrEqual(112);
+    const b = widgetBox({ col: 0, row: 0, w: 2, h: 2 }, cw);
+    expect(card('clk00001').style.right).toBe(`${b.right}px`);
     expect(card('clk00001').style.top).toBe(`${b.top}px`);
     expect(card('clk00001').style.width).toBe(`${b.width}px`);
     expect(card('clk00001').getAttribute('aria-label')).toBe('Jam & tanggal');
-    expect(card('not00001').style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 4, h: 2 }).right}px`);
+    expect(card('not00001').style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 4, h: 2 }, cw).right}px`);
     expect((card('not00001').querySelector('textarea') as HTMLTextAreaElement).value).toBe('beli gula');
   });
 
@@ -136,7 +139,7 @@ describe('lapisan widget: kapan tampil', () => {
     expect(lastList[1]).toMatchObject({ col: 2, row: 0, size: 'm' });   // data tersimpan tidak berubah
     act(() => { window.innerWidth = w0; window.dispatchEvent(new Event('resize')); });
     expect(qa('.dsk-wg')).toHaveLength(2);
-    expect(card('not00001').style.right).toBe(`${widgetBox({ col: 2, row: 0, w: 4, h: 2 }).right}px`);
+    expect(card('not00001').style.right).toBe(`${widgetBox({ col: 2, row: 0, w: 4, h: 2 }, cwOf('not00001', 4)).right}px`);
   });
 });
 
@@ -264,14 +267,14 @@ describe('seret kartu', () => {
     const ghost = q('.dsk-wg-ghost')!;
     expect(ghost).not.toBeNull();
     expect(ghost.getAttribute('data-valid')).toBe('true');
-    expect(ghost.style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }).right}px`);
+    expect(ghost.style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }, cwOf('clk00001', 2)).right}px`);
     expect(card('clk00001').getAttribute('data-dragging')).toBe('true');
     expect(card('clk00001').style.transform).toContain('translate(');
     ptr(c, 'pointerup', startX - 2 * PITCH - 10, startY + PITCH + 5);
     expect(lastList[0]).toMatchObject({ col: 2, row: 1 });
     expect(q('.dsk-wg-ghost')).toBeNull();
     expect(card('clk00001').style.transform).toBe('');
-    expect(card('clk00001').style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }).right}px`);
+    expect(card('clk00001').style.right).toBe(`${widgetBox({ col: 2, row: 1, w: 2, h: 2 }, cwOf('clk00001', 2)).right}px`);
   });
 
   it('tujuan menimpa widget lain: pratinjau tidak valid, saat dilepas tidak berpindah', () => {
