@@ -1,4 +1,4 @@
-import type { WallpaperId } from '@/lib/appearance';
+import { DIM_ALPHA, isValidWallpaperUrl, type WallpaperDim, type WallpaperId } from '@/lib/appearance';
 
 // Latar desktop: ilustrasi vektor SVG (data URI) + gradasi CSS. Tanpa foto, tanpa jaringan, bebas lisensi.
 // Dipakai sebagai nilai CSS `background` untuk latar penuh DAN thumbnail 296x166 (viewBox 16:9, slice = cover).
@@ -186,16 +186,34 @@ function gradient(accent?: string): string {
   return `radial-gradient(900px 500px at 78% 8%, rgba(${r},${g},${b},.38), transparent 60%), radial-gradient(700px 480px at 6% 96%, rgba(${r2},${g2},${b2},.28), transparent 62%), linear-gradient(160deg, ${p.d(0.22)} 0%, ${p.d(0.13)} 55%, ${p.d(0.08)} 100%)`;
 }
 
-const ART: Record<Exclude<WallpaperId, 'gradient'>, (p: Pal) => string> = {
+const ART: Record<Exclude<WallpaperId, 'gradient' | 'custom'>, (p: Pal) => string> = {
   waves, network, geometric, nature, city, architecture, office, team,
 };
 
 // Escape minimum yang aman untuk url("...") berkutip ganda: SVG memakai kutip tunggal, jadi cukup % # < >.
 const encodeSvg = (s: string) => s.replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E');
 
+export interface CustomWallpaper { url?: string; dim?: WallpaperDim }
+/** Warna dasar bila foto gagal dimuat (jangan pernah layar putih): sama gelapnya dengan latar bawaan desktop. */
+export const CUSTOM_WALLPAPER_FALLBACK = '#1a0d06';
+
+// Foto sendiri: dari atas ke bawah = peredam kiri (ikon meja), peredam bawah (taskbar/dock), lapisan gelap rata sesuai `dim`, foto cover, warna fallback.
+// URL hanya dipasang bila lolos isValidWallpaperUrl (karakter aman saja: tanpa kutip/kurung/backslash/spasi/kontrol), sehingga url("...") tidak bisa
+// "keluar" dari kutipnya. URL tidak valid/kosong -> latar bawaan (gradasi), bukan foto.
+export function customWallpaperBackground(c: CustomWallpaper): string {
+  if (!isValidWallpaperUrl(c.url)) return gradient();
+  const a = DIM_ALPHA[c.dim ?? 'medium'] ?? DIM_ALPHA.medium;
+  return 'linear-gradient(to right, rgba(13,7,4,.55), rgba(13,7,4,0) 42%), '
+    + 'linear-gradient(to top, rgba(0,0,0,.4), rgba(0,0,0,0) 16%), '
+    + `linear-gradient(rgba(0,0,0,${a}), rgba(0,0,0,${a})), `
+    + `url("${c.url}") center / cover no-repeat, ${CUSTOM_WALLPAPER_FALLBACK}`;
+}
+
 // Mengembalikan nilai CSS `background` (shorthand lengkap, termasuk size/position) untuk latar desktop dan thumbnail.
-export function wallpaperBackground(id: WallpaperId, accent?: string): string {
+// `custom` hanya dipakai untuk id 'custom' (foto sendiri).
+export function wallpaperBackground(id: WallpaperId, accent?: string, custom?: CustomWallpaper): string {
   if (id === 'gradient') return gradient(accent);
+  if (id === 'custom') return customWallpaperBackground(custom ?? {});
   const draw = ART[id];
   const p = palette(accent);
   if (!draw) return gradient(accent);

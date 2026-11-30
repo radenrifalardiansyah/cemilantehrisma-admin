@@ -16,7 +16,7 @@ let host: HTMLDivElement; let root: Root;
 beforeEach(() => { vi.useFakeTimers(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.useRealTimers(); vi.restoreAllMocks(); });
 
-const props = (over: Partial<WidgetProps> = {}): WidgetProps => ({ id: 'w1', size: 's', config: {}, onConfigChange: () => {}, active: true, creds: 't', can: () => true, ...over });
+const props = (over: Partial<WidgetProps> = {}): WidgetProps => ({ id: 'w1', size: 's', config: {}, onConfigChange: () => {}, active: true, creds: 't', can: () => true, openTab: () => {}, ...over });
 const q = (sel: string) => document.querySelector<HTMLElement>(sel);
 
 describe('clockParts', () => {

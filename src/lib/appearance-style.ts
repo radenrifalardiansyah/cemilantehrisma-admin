@@ -1,4 +1,4 @@
-import { ACCENT_META, type Appearance } from '@/lib/appearance';
+import { ACCENT_META, isValidWallpaperUrl, type Appearance } from '@/lib/appearance';
 import { hexToShades } from '@/lib/color';
 import { wallpaperBackground } from '@/lib/wallpapers';
 
@@ -26,6 +26,9 @@ export function accentVars(hex: string): Record<string, string> {
 export function appearanceStyle(a: Appearance): Record<string, string> {
   const vars: Record<string, string> = {};
   if (a.accent !== 'brand') Object.assign(vars, accentVars(ACCENT_META[a.accent].swatch));
-  if (a.wallpaper !== 'gradient') vars['--dsk-wallpaper'] = wallpaperBackground(a.wallpaper, ACCENT_META[a.accent].swatch);
+  if (a.wallpaper === 'custom') {
+    // Foto sendiri: hanya bila URL valid; selain itu tanpa override (latar bawaan skin), tidak pernah layar kosong.
+    if (isValidWallpaperUrl(a.wallpaperUrl)) vars['--dsk-wallpaper'] = wallpaperBackground('custom', undefined, { url: a.wallpaperUrl, dim: a.wallpaperDim });
+  } else if (a.wallpaper !== 'gradient') vars['--dsk-wallpaper'] = wallpaperBackground(a.wallpaper, ACCENT_META[a.accent].swatch);
   return vars;
 }

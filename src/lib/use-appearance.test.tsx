@@ -157,3 +157,55 @@ describe('useAppearance', () => {
     expect(readCachedAppearance('c')?.accent).toBe('teal');
   });
 });
+
+describe('useAppearance: foto sendiri', () => {
+  const URL_OK = 'https://res.cloudinary.com/democloud/image/upload/v1/wallpaper/u-0a1b2c3d4e5f6a7b/abc123.jpg';
+  const PHOTO: Appearance = { ...DEFAULT_APPEARANCE, wallpaper: 'custom', wallpaperUrl: URL_OK, wallpaperDim: 'high' };
+  const body = () => JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).appearance;
+
+  it('hydrate dengan foto: draft/saved/cache memuat wallpaperUrl dan wallpaperDim (juga cache "last" untuk boot)', () => {
+    act(() => api.hydrate('u', PHOTO));
+    expect(api.saved).toEqual(PHOTO); expect(api.draft).toEqual(PHOTO);
+    expect(readCachedAppearance('u')).toEqual(PHOTO);
+    expect(readLastAppearance()).toEqual(PHOTO);
+    act(() => api.hydrate('u', null));
+    expect(api.saved).toEqual(PHOTO);                                  // dari cache
+  });
+
+  it('preview: custom + URL + dim ikut di draft; ganti dim saja menjaga URL; pindah ke latar lain membuang URL; kembali tanpa URL = bawaan', () => {
+    act(() => api.hydrate('u', null));
+    act(() => api.preview({ wallpaper: 'custom', wallpaperUrl: URL_OK }));
+    expect(api.draft).toMatchObject({ wallpaper: 'custom', wallpaperUrl: URL_OK, wallpaperDim: 'medium' });
+    act(() => api.preview({ wallpaperDim: 'low' }));
+    expect(api.draft).toMatchObject({ wallpaper: 'custom', wallpaperUrl: URL_OK, wallpaperDim: 'low' });
+    act(() => api.preview({ wallpaper: 'waves' }));
+    expect(api.draft.wallpaperUrl).toBeUndefined(); expect(api.draft.wallpaper).toBe('waves');
+    act(() => api.preview({ wallpaper: 'custom' }));                    // tanpa URL: tidak mungkin 'custom'
+    expect(api.draft.wallpaper).toBe('gradient');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('save: body memuat field baru; sukses mengisi cache; dirty ikut berubah bila hanya dim yang berubah', async () => {
+    act(() => api.hydrate('u', PHOTO));
+    act(() => api.preview({ wallpaperDim: 'low' }));
+    expect(api.dirty).toBe(true);
+    await act(async () => { await api.save(); });
+    expect(body()).toEqual({ ...PHOTO, wallpaperDim: 'low' });
+    expect(readCachedAppearance('u')).toEqual({ ...PHOTO, wallpaperDim: 'low' });
+  });
+
+  it('save gagal: kembali ke foto lama (draft, saved, cache tidak berubah)', async () => {
+    act(() => api.hydrate('u', PHOTO));
+    act(() => api.preview({ wallpaper: 'waves' }));
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+    await act(async () => { await api.save(); });
+    expect(api.saved).toEqual(PHOTO); expect(api.draft).toEqual(PHOTO);
+    expect(readCachedAppearance('u')).toEqual(PHOTO);
+  });
+
+  it('data lama di cache (4 field) tetap terbaca dengan dim default', () => {
+    localStorage.setItem('ui-appearance:u', JSON.stringify({ accent: 'rose', wallpaper: 'waves', density: 'compact', textSize: 'small' }));
+    act(() => api.hydrate('u', null));
+    expect(api.saved).toMatchObject({ accent: 'rose', wallpaperDim: 'medium' });
+  });
+});

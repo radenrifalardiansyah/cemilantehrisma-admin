@@ -15,9 +15,12 @@ interface Props {
   covered?: boolean;
   /** Klik kanan kartu / tombol menu / Shift+F10 / Delete: DesktopShell membuka menu widget. */
   onContext: (t: WidgetContextTarget) => void;
+  /** Buka jendela tab (dipakai klik di widget berdata). Opsional: tanpa ini klik tidak melakukan apa-apa. */
+  openTab?: (tab: string) => void;
 }
 
 const DRAG_THRESHOLD = 3;
+const noopOpenTab = () => {};
 const INTERACTIVE = 'textarea, input, select, button, a, [contenteditable="true"], [data-no-drag]';
 
 // Widget yang melempar galat tidak boleh menjatuhkan seluruh desktop: tampilkan pesan kecil di kartunya.
@@ -46,7 +49,7 @@ interface DragState { id: string; pointerId: number; sx: number; sy: number; act
 
 // Lapisan widget di atas wallpaper, di bawah ikon meja dan jendela (z-index 0; jendela >= 1). Wadah pointer-events:none: klik di ruang kosong tembus ke
 // wallpaper (menu klik kanan desktop tetap jalan); hanya kartu yang menangkap pointer. Posisi TAMPILAN dihitung fitToGrid dari posisi tersimpan.
-export default function WidgetLayer({ api, area, covered = false, onContext }: Props) {
+export default function WidgetLayer({ api, area, covered = false, onContext, openTab }: Props) {
   const grid = useMemo(() => gridDims(area), [area]);
   const layout = useMemo(() => fitToGrid(api.widgets, grid.cols, grid.rows), [api.widgets, grid]);
   const pageVisible = usePageVisible();
@@ -181,7 +184,7 @@ export default function WidgetLayer({ api, area, covered = false, onContext }: P
         onMenu={e => { const r = e.currentTarget.getBoundingClientRect(); openFrom(w.id, e.currentTarget, r.left, r.bottom); }}
       >
         <WidgetBoundary resetKey={JSON.stringify(config)}>
-          <Body id={w.id} size={w.size} config={config} active={pageVisible && !covered} creds={api.creds} can={api.can}
+          <Body id={w.id} size={w.size} config={config} active={pageVisible && !covered} creds={api.creds} can={api.can} openTab={openTab ?? noopOpenTab}
             onConfigChange={next => api.setConfig(w.id, def.sanitizeConfig(next))} />
         </WidgetBoundary>
       </WidgetCard>

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { requireSession } from '@/lib/rbac';
-import { uploadToCloudinary, cloudinaryConfigured } from '@/lib/cloudinary';
+import { uploadToCloudinary, cloudinaryConfigured, wallpaperFolderFor } from '@/lib/cloudinary';
 
 // Browser compresses before sending (max ~1200px, quality 0.82) so typical upload is 80–200 KB.
 // 900 KB is a hard guard in case someone uploads without the client-side compress path.
@@ -59,8 +59,22 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: 'Format gambar tidak didukung. Gunakan JPG, PNG, WebP, atau GIF.' }, { status: 400 });
   }
 
+  // Folder: allowlist. Bawaan 'uploads' (foto profil/produk/dll.). 'wallpaper' (foto latar Desktop) masuk ke folder per pengguna
+  // `wallpaper/u-<hash>` supaya terpisah dari aset lain dan hanya pemiliknya yang bisa memakai/menghapusnya. Nilai lain ditolak.
+  const requested = form.get('folder');
+  let folder = 'uploads';
+  if (requested !== null && requested !== '') {
+    if (requested !== 'wallpaper') return Response.json({ error: 'Folder unggahan tidak dikenal.' }, { status: 400 });
+    try { folder = wallpaperFolderFor(session.username); }
+    catch (err) {
+      // Gagal-aman: tanpa rahasia server tidak ada folder wallpaper (jangan jatuh ke folder tanpa rahasia). Hanya pesan yang dilog.
+      console.error('Folder wallpaper tidak tersedia:', err instanceof Error ? err.message : 'galat');
+      return Response.json({ error: 'Konfigurasi server belum lengkap. Foto latar tidak dapat diunggah.' }, { status: 500 });
+    }
+  }
+
   try {
-    const url = await uploadToCloudinary(buffer, file.name, 'uploads', detectedType);
+    const url = await uploadToCloudinary(buffer, file.name, folder, detectedType);
     return Response.json({ url });
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : 'Upload ke Cloudinary gagal.' }, { status: 502 });

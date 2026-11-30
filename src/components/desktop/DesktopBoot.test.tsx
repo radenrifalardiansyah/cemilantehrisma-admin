@@ -33,4 +33,20 @@ describe('DesktopBoot: pengaturan tampilan', () => {
     expect(el.style.getPropertyValue('--dsk-wallpaper')).toContain('data:image/svg+xml');
     expect(el.style.getPropertyValue('--accent')).toBe('#2D69A4');
   });
+  const URL_OK = 'https://res.cloudinary.com/democloud/image/upload/v1/wallpaper/u-0a1b2c3d4e5f6a7b/abc123.jpg';
+  it('foto sendiri: boot memakai --dsk-wallpaper foto (cache "last") di kedua skin, lengkap dengan lapisan dim dan fallback gelap; tanpa kilatan gradasi', () => {
+    for (const skin of ['windows', 'mac'] as const) {
+      const el = render(skin, { ...DEFAULT_APPEARANCE, wallpaper: 'custom', wallpaperUrl: URL_OK, wallpaperDim: 'high' });
+      const w = el.style.getPropertyValue('--dsk-wallpaper');
+      expect(w).toContain(`url("${URL_OK}")`);
+      expect(w).toContain('rgba(0,0,0,0.55)');
+      expect(w).toMatch(/#1a0d06$/);
+      expect(htmlOf(el)).toContain('var(--dsk-wallpaper');
+    }
+  });
+  it('foto sendiri dengan URL tidak valid: jatuh ke gradasi bawaan skin (bukan layar kosong)', () => {
+    const el = render('windows', { ...DEFAULT_APPEARANCE, wallpaper: 'custom', wallpaperUrl: 'javascript:alert(1)' });
+    expect(el.style.getPropertyValue('--dsk-wallpaper')).toBe('');
+    expect(htmlOf(el)).toContain('#3A1F10 0%');
+  });
 });

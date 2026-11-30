@@ -337,3 +337,10 @@ describe('widget tampilan depan: CSS sinkron dengan layout dan lapisan', () => {
     expect(block).toMatch(/prefers-reduced-motion/);
   });
 });
+
+describe('foto sendiri: CSS latar memakai variabel yang sama di kedua skin', () => {
+  it('Windows dan Mac memakai var(--dsk-wallpaper, ...) sebagai background (foto custom menimpa lewat variabel inline)', () => {
+    expect(css).toMatch(/\.dsk-root\[data-skin="windows"\] \{ background: var\(--dsk-wallpaper,/);
+    expect(css).toMatch(/\.dsk-root\[data-skin="mac"\] \{ background: var\(--dsk-wallpaper,/);
+  });
+});

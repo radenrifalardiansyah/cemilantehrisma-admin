@@ -1,0 +1,124 @@
+import type postgres from 'postgres';
+import { wibDateKey, wibDayEnd, wibDayStart } from '@/lib/date';
+import { fetchInstallmentPayments } from '@/lib/installment-payments-report';
+import { computeWalletBalances } from '@/lib/wallet-balances-core';
+
+// Data ringkas untuk widget Desktop (GET /api/widgets/summary). Murni sebisanya; query agregat kecil, tanpa N+1.
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- lihat catatan yang sama di src/lib/wallet-balance.ts
+type PgClient = postgres.ISql<{}>;
+
+export const WIDGET_ITEM_LIMIT = 8;
+
+// ── Penjualan hari ini ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// DEFINISI OMZET = Dashboard (analytics/overview): channel POS + Online. Pesanan dihitung bila status != 'baru' (sudah dikonfirmasi) dan != 'dibatalkan',
+// payment_status != 'belum_lunas', dan TIDAK punya cicilan; dibucket per hari WIB dari created_at. Pesanan ber-cicilan dihitung per pembayaran
+// (order_payments) di hari uang diterima, jadi tidak dobel. Rekap Mitra dan pemasukan lain TIDAK ikut (itu bukan penjualan kasir/online).
+export interface SalesOrderRow { total: number; status: string; paymentStatus: string; hasPayments: boolean; createdAt: Date }
+export interface SalesPaymentRow { amount: number; paidAt: Date }
+export interface SalesDay { revenue: number; count: number }
+export interface SalesSummary { date: string; today: SalesDay; yesterday: SalesDay }
+
+export const isRevenueOrder = (o: Pick<SalesOrderRow, 'status' | 'paymentStatus' | 'hasPayments'>) =>
+  o.status !== 'baru' && o.status !== 'dibatalkan' && o.paymentStatus !== 'belum_lunas' && !o.hasPayments;
+
+/** Kunci hari WIB untuk "sekarang" dan "kemarin" (WIB tanpa DST: mundur 24 jam persis satu hari kalender). */
+export function wibTodayYesterday(now: Date): { today: string; yesterday: string } {
+  return { today: wibDateKey(now), yesterday: wibDateKey(new Date(now.getTime() - 24 * 3600 * 1000)) };
+}
+
+export function bucketSales(orders: SalesOrderRow[], payments: SalesPaymentRow[], today: string, yesterday: string): SalesSummary {
+  const out: SalesSummary = { date: today, today: { revenue: 0, count: 0 }, yesterday: { revenue: 0, count: 0 } };
+  const add = (d: Date, amount: number) => {
+    const k = wibDateKey(d);
+    const day = k === today ? out.today : k === yesterday ? out.yesterday : null;
+    if (day) { day.revenue += amount; day.count += 1; }
+  };
+  for (const o of orders) if (isRevenueOrder(o)) add(o.createdAt, o.total);
+  for (const p of payments) add(p.paidAt, p.amount);
+  return out;
+}
+
+export async function getSalesSummary(sql: PgClient, now: Date = new Date()): Promise<SalesSummary> {
+  const { today, yesterday } = wibTodayYesterday(now);
+  const rows = await sql<{ total: string; status: string; payment_status: string; created_at: Date; has_payments: boolean }[]>`
+    select total, status, payment_status, created_at, exists(select 1 from order_payments p where p.order_id = orders.id) as has_payments from orders
+    where created_at >= ${wibDayStart(yesterday).toDate()} and created_at <= ${wibDayEnd(today).toDate()}
+  `;
+  const inst = await fetchInstallmentPayments(sql, yesterday, today);
+  return bucketSales(
+    rows.map(r => ({ total: Number(r.total) || 0, status: r.status, paymentStatus: r.payment_status, hasPayments: r.has_payments === true, createdAt: r.created_at })),
+    inst.map(p => ({ amount: p.amount, paidAt: new Date(p.paidAtSeconds * 1000) })),
+    today, yesterday,
+  );
+}
+
+// ── Pesanan perlu diproses ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// Pesanan online (source 'portal') yang belum selesai (status 'baru'), dikelompokkan menurut fulfillment_status (null = menunggu konfirmasi).
+export interface OrdersPending { waiting: number; processing: number; shipping: number; ready: number; unpaid: number }
+export async function getOrdersPending(sql: PgClient): Promise<OrdersPending> {
+  const [r] = await sql<{ waiting: string; processing: string; shipping: string; ready: string; unpaid: string }[]>`
+    select
+      count(*) filter (where fulfillment_status is null) as waiting,
+      count(*) filter (where fulfillment_status = 'diproses') as processing,
+      count(*) filter (where fulfillment_status = 'dikirim') as shipping,
+      count(*) filter (where fulfillment_status = 'siap_diambil') as ready,
+      count(*) filter (where payment_status = 'belum_lunas') as unpaid
+    from orders where source = 'portal' and status = 'baru'
+  `;
+  const n = (v: string | undefined) => Number(v) || 0;
+  return { waiting: n(r?.waiting), processing: n(r?.processing), shipping: n(r?.shipping), ready: n(r?.ready), unpaid: n(r?.unpaid) };
+}
+
+// ── Stok menipis ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Aturan ambang yang SAMA dengan Dashboard/ProductsTab/MaterialsTab (lib/stock-threshold.ts + stock-helpers.ts): stok > 0, batas minimum > 0, stok <= batas
+// (produk "Buka PO" dilewati). Diurutkan dari yang paling tipis (stok/batas).
+export interface LowItem { id: string; name: string; qty: number; min: number; unit?: string }
+export interface LowList { count: number; items: LowItem[] }
+export interface LowStock { products: LowList; materials?: LowList }
+
+export async function getLowStock(sql: PgClient, withMaterials: boolean): Promise<LowStock> {
+  const prod = await sql<{ id: string; name: string; stock_qty: string; min_stock: string; total: string }[]>`
+    select id, name, stock_qty, min_stock, count(*) over() as total from products
+    where not open_po and min_stock > 0 and stock_qty > 0 and stock_qty <= min_stock
+    order by (stock_qty::numeric / nullif(min_stock, 0)) asc, name asc, id asc limit ${WIDGET_ITEM_LIMIT}
+  `;
+  const out: LowStock = {
+    products: { count: Number(prod[0]?.total) || 0, items: prod.map(r => ({ id: r.id, name: r.name, qty: Number(r.stock_qty) || 0, min: Number(r.min_stock) || 0 })) },
+  };
+  if (withMaterials) {
+    const mat = await sql<{ id: string; name: string; unit: string | null; stock_qty: string; min_stock: string; total: string }[]>`
+      select id, name, unit, stock_qty, min_stock, count(*) over() as total from raw_materials
+      where min_stock > 0 and stock_qty > 0 and stock_qty <= min_stock
+      order by (stock_qty::numeric / nullif(min_stock, 0)) asc, name asc, id asc limit ${WIDGET_ITEM_LIMIT}
+    `;
+    out.materials = { count: Number(mat[0]?.total) || 0, items: mat.map(r => ({ id: r.id, name: r.name, unit: r.unit ?? '', qty: Number(r.stock_qty) || 0, min: Number(r.min_stock) || 0 })) };
+  }
+  return out;
+}
+
+// ── Saldo dompet ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Dompet AKTIF saja (dompet nonaktif tidak ikut, sama dengan aturan saldo di WA), saldo dari logika yang sama dengan /api/wallets/balances; bisa negatif.
+export interface WalletLine { id: string; name: string; color: string; balance: number }
+export interface WalletSummary { wallets: WalletLine[]; total: number }
+// Cache in-process singkat KHUSUS hasil widget (saldo = agregat bisnis, bukan per pengguna, jadi satu kunci). Hanya optimasi beban (scan seluruh riwayat tiap
+// 60 dtk per pengguna per jendela): bukan sumber kebenaran, TTL pendek, aman di serverless (tiap instance punya cache sendiri). PEMANGGIL WAJIB memeriksa izin
+// 'wallets' view SEBELUM memanggil ini, supaya pengguna tanpa izin tidak pernah membaca isi cache. /api/wallets/balances TIDAK memakai cache ini.
+export const WALLET_SUMMARY_TTL_MS = 15_000;
+let walletCache: { at: number; value: Promise<WalletSummary> } | null = null;
+export function resetWalletSummaryCache() { walletCache = null; }
+export function getWalletSummaryCached(sql: PgClient): Promise<WalletSummary> {
+  const now = Date.now();
+  if (walletCache && now - walletCache.at < WALLET_SUMMARY_TTL_MS) return walletCache.value;
+  const value = getWalletSummary(sql);
+  const entry = { at: now, value };
+  walletCache = entry;
+  value.catch(() => { if (walletCache === entry) walletCache = null; });   // galat tidak di-cache
+  return value;
+}
+
+export async function getWalletSummary(sql: PgClient): Promise<WalletSummary> {
+  const rows = await sql<{ id: string; name: string; color: string | null }[]>`select id, name, color from wallets where is_active order by sort_order asc, name asc`;
+  const { balances } = await computeWalletBalances(sql);
+  const wallets = rows.map(w => ({ id: w.id, name: w.name, color: w.color ?? '#D4691E', balance: balances[w.id] ?? 0 }));
+  return { wallets, total: wallets.reduce((s, w) => s + w.balance, 0) };
+}

@@ -309,6 +309,37 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-note { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 13px; line-height: 1.45; user-select: text; cursor: text; touch-action: auto; }
 .dsk-wg-note::placeholder { color: rgba(255,255,255,.5); }
 .dsk-wg-fail { font-size: 12px; opacity: .8; }
+/* widget berdata (W2): elemen klik adalah <button> bergaya tautan (tidak memulai seret kartu); angka tabular; kontras teks putih di atas kartu gelap */
+.dsk-wg-data { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; position: relative; overflow: hidden; }
+.dsk-wg-link { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: auto; }
+.dsk-wg-link:hover { background: rgba(255,255,255,.1); }
+.dsk-wg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dsk-wg-stat { flex-shrink: 0; }
+.dsk-wg-big { font-size: 28px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsk-wg[data-size="s"] .dsk-wg-big { font-size: 24px; }
+.dsk-wg-big[data-neg="true"], .dsk-wg-rval[data-neg="true"] { color: #FFB4A8; }
+.dsk-wg-sub { font-size: 11.5px; color: rgba(255,255,255,.78); font-variant-numeric: tabular-nums; }
+.dsk-wg-delta { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.85); }
+.dsk-wg-delta[data-dir="up"] { color: var(--accent); }
+.dsk-wg-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.dsk-wg-chip { padding: 3px 8px; border-radius: 99px; background: rgba(255,255,255,.12); font-size: 11px; color: rgba(255,255,255,.88); }
+.dsk-wg-chip b { font-variant-numeric: tabular-nums; margin-left: 2px; }
+.dsk-wg-chip[data-hot="true"] { background: color-mix(in srgb, var(--accent) 35%, transparent); color: #fff; }
+.dsk-wg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow: hidden; }
+.dsk-wg-row { flex-direction: row; align-items: center; gap: 8px; padding: 4px 6px; font-size: 12px; }
+.dsk-wg-rname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsk-wg-rval { flex-shrink: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dsk-wg-rval small { font-weight: 500; opacity: .75; margin-left: 1px; }
+.dsk-wg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.dsk-wg-skel { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.dsk-wg-skel i { display: block; height: 14px; border-radius: 6px; background: rgba(255,255,255,.14); }
+.dsk-wg-skel i:first-child { width: 70%; height: 24px; }
+.dsk-wg-skel i:last-child { width: 45%; }
+.dsk-wg-note-msg { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 12px; color: rgba(255,255,255,.85); }
+.dsk-wg-retry { padding: 2px 8px; border: 0; border-radius: 6px; background: rgba(255,255,255,.16); color: #fff; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; touch-action: auto; }
+.dsk-wg-retry:hover { background: rgba(255,255,255,.26); }
+.dsk-wg-stale { position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: rgba(255,255,255,.7); }
+@media (prefers-reduced-motion: reduce) { .dsk-wg-link { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .dsk-wg { transition: none; } }
 
 /* ── Pengaturan tampilan Desktop (warna dasar, latar, kerapatan, ukuran teks). SEMUA di bawah .dsk-root: tidak bocor ke Klasik. ──

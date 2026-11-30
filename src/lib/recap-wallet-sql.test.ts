@@ -16,8 +16,8 @@ describe('pembaca saldo kas: rekap ber-cicilan dihitung per pembayaran, bukan to
     expect(s).toContain('from consignment_recap_payments where wallet_id = ${walletId} and not voided');
     expect(s).toContain('or exists(select 1 from consignment_recap_payments where wallet_id = ${walletId})'); // dompet berreferensi tak boleh dihapus
   });
-  it('GET /api/wallets/balances', () => {
-    const s = read('src/app/api/wallets/balances/route.ts');
+  it('GET /api/wallets/balances (query dipindah ke lib/wallet-balances-core.ts, dipakai juga widget Saldo Dompet)', () => {
+    const s = read('src/lib/wallet-balances-core.ts');
     expect(s).toContain(`from consignment_recaps r where payment_status != 'belum_lunas' and ${NO_ACTIVE} \${byCreatedAt}`);
     expect(s).toContain("from consignment_recap_payments where not voided ${byPaidAt}");
   });

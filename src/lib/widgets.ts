@@ -51,6 +51,14 @@ const BAD_CTRL_G = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 export const CLOCK_FORMATS = ['hm', 'hms'] as const;
 
+// Widget berdata tanpa pengaturan: config selalu {} (objek kosong atau tanpa config diterima; kunci apa pun ditolak). Izin hanya untuk UI; DATA dijaga
+// /api/widgets/summary per section.
+const noConfigSpec = (defaultSize: WidgetSize, allowedSizes: readonly WidgetSize[], feature: string): WidgetSpec => ({
+  defaultSize, allowedSizes, defaultConfig: {}, permission: { feature, action: 'view' },
+  strictConfig: raw => (raw === undefined || (isPlainObject(raw) && Object.keys(raw).length === 0) ? {} : null),
+  cleanConfig: () => ({}),
+});
+
 export const WIDGET_SPECS: Record<string, WidgetSpec> = {
   clock: {
     defaultSize: 's',
@@ -89,6 +97,10 @@ export const WIDGET_SPECS: Record<string, WidgetSpec> = {
       return { text: t };
     },
   },
+  'sales-today': noConfigSpec('s', ['s', 'm'], 'dashboard'),
+  'orders-pending': noConfigSpec('s', ['s', 'm'], 'orders'),
+  'low-stock': noConfigSpec('m', ['m', 'l'], 'products'),
+  'wallet-balance': noConfigSpec('m', ['m', 'l'], 'wallets'),
 };
 
 export const isWidgetType = (t: unknown): t is string => typeof t === 'string' && Object.prototype.hasOwnProperty.call(WIDGET_SPECS, t);

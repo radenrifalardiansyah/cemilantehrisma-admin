@@ -1,9 +1,13 @@
 import type { ComponentType } from 'react';
-import { Clock as ClockIcon, StickyNote, type LucideIcon } from 'lucide-react';
+import { Clock as ClockIcon, ClipboardList, PackageMinus, StickyNote, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
 import { WIDGET_SPECS, type WidgetConfig, type WidgetInstance, type WidgetSize } from '@/lib/widgets';
 import type { Action } from '@/types/rbac';
 import ClockWidget from './ClockWidget';
 import NoteWidget from './NoteWidget';
+import SalesTodayWidget from './SalesTodayWidget';
+import OrdersPendingWidget from './OrdersPendingWidget';
+import LowStockWidget from './LowStockWidget';
+import WalletBalanceWidget from './WalletBalanceWidget';
 
 /*
  * REGISTRY WIDGET (kontrak untuk menambah widget baru; widget berdata W2 memakai ini)
@@ -28,6 +32,7 @@ import NoteWidget from './NoteWidget';
  *                   berhenti polling bila false (pakai useWidgetPolling). Server tidak memeriksa izin per type: widget berdata WAJIB menegakkan izin di endpoint datanya.
  *   creds           header auth ('x-admin-auth') seperti tab lain.
  *   can(feature, action)  cek izin pengguna (super-admin selalu true).
+ *   openTab(tab)    buka/fokus jendela tab itu (dipakai klik di widget berdata; elemen kliknya harus <button>/<a> supaya tidak memulai seret).
  * Component dirender di dalam kartu yang sudah tahu cara diseret; elemen interaktif (textarea, input, button, a, [data-no-drag]) TIDAK memulai seret.
  * Jangan memakai position:fixed di dalam widget (kartu boleh ber-transform saat diseret).
  */
@@ -40,6 +45,8 @@ export interface WidgetProps {
   active: boolean;
   creds: string;
   can: (feature: string, action: Action) => boolean;
+  /** Buka jendela tab tertentu (klik pada widget berdata), mis. openTab('orders'). */
+  openTab: (tab: string) => void;
 }
 
 export interface WidgetDefinition {
@@ -80,6 +87,10 @@ function define(type: string, v: { label: string; icon: LucideIcon; Component: C
 
 define('clock', { label: 'Jam & tanggal', icon: ClockIcon, Component: ClockWidget });
 define('note', { label: 'Catatan tempel', icon: StickyNote, Component: NoteWidget });
+define('sales-today', { label: 'Penjualan hari ini', icon: TrendingUp, Component: SalesTodayWidget });
+define('orders-pending', { label: 'Pesanan perlu diproses', icon: ClipboardList, Component: OrdersPendingWidget });
+define('low-stock', { label: 'Stok menipis', icon: PackageMinus, Component: LowStockWidget });
+define('wallet-balance', { label: 'Saldo dompet', icon: Wallet, Component: WalletBalanceWidget });
 
 export const getWidgetDefinition = (type: string): WidgetDefinition | undefined =>
   Object.prototype.hasOwnProperty.call(WIDGET_REGISTRY, type) ? WIDGET_REGISTRY[type] : undefined;

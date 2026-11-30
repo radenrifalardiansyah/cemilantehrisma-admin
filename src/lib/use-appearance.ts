@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useToast } from '@/components/Toast';
 import {
-  DEFAULT_APPEARANCE, readCachedAppearance, resolveAppearance, sameAppearance, writeCachedAppearance, writeLastAppearance,
+  DEFAULT_APPEARANCE, isSavableAppearance, normalizeAppearance, readCachedAppearance, resolveAppearance, sameAppearance, writeCachedAppearance, writeLastAppearance,
   type Appearance,
 } from '@/lib/appearance';
 
@@ -30,13 +30,15 @@ export function useAppearance(creds: string) {
     setDraft(next);
   }, []);
 
-  const preview = useCallback((patch: Partial<Appearance>) => setDraft(d => ({ ...d, ...patch })), []);
+  // Draft selalu dinormalkan: berpindah dari 'custom' ke latar lain membuang wallpaperUrl (server menolak URL tanpa 'custom').
+  const preview = useCallback((patch: Partial<Appearance>) => setDraft(d => normalizeAppearance({ ...d, ...patch })), []);
   const cancel = useCallback(() => setDraft(confirmed.current), []);
   const reset = useCallback(() => setDraft(DEFAULT_APPEARANCE), []);
 
   const save = useCallback(async (): Promise<boolean> => {
     const next = draft;
     if (sameAppearance(next, confirmed.current)) return true;
+    if (!isSavableAppearance(next)) { toast.error('Pilih foto latar terlebih dulu.'); return false; }
     const mine = ++seq.current;
     const previous = confirmed.current;
     setSaved(next);

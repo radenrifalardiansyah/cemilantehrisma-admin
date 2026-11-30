@@ -1,11 +1,13 @@
 'use client';
 
-import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, Palette, Rows2, Rows3, Rows4, X } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, ImagePlus, Loader2, Palette, Rows2, Rows3, Rows4, X } from 'lucide-react';
 import Modal from '@/components/Modal';
+import ImageCropperModal from '@/components/ImageCropperModal';
+import { compressToJpeg, IMAGE_ACCEPT, validateImageFile } from '@/lib/image-compress';
 import {
-  ACCENTS, ACCENT_META, DENSITIES, DENSITY_LABELS, TEXT_SIZES, TEXT_SIZE_LABELS, WALLPAPER_IDS, WALLPAPER_LABELS,
-  type Appearance,
+  ACCENTS, ACCENT_META, DENSITIES, DENSITY_LABELS, TEXT_SIZES, TEXT_SIZE_LABELS, WALLPAPER_DIM_LABELS, WALLPAPER_IDS, WALLPAPER_LABELS,
+  type Appearance, type WallpaperDim,
 } from '@/lib/appearance';
 import { wallpaperBackground } from '@/lib/wallpapers';
 
@@ -20,7 +22,13 @@ export interface AppearanceDialogProps {
   onSave: () => void;
   onCancel: () => void;
   onReset: () => void;
+  /** Unggah hasil crop+kompres (JPEG) lewat jalur aplikasi (folder 'wallpaper'); mengembalikan URL. Tanpa prop ini kotak "Foto sendiri" tidak tampil (kecuali sudah ada foto). `signal` dibatalkan saat dialog ditutup. */
+  onUploadWallpaper?: (blob: Blob, signal?: AbortSignal) => Promise<string>;
 }
+
+const DIM_IDS = ['low', 'medium', 'high'] as const satisfies readonly WallpaperDim[];
+const ERR_FORMAT = 'Format tidak didukung. Gunakan JPG, PNG, atau WebP.';
+const ERR_SIZE = 'Foto terlalu besar (maksimal 15 MB).';
 
 const DENSITY_ICONS = { compact: Rows4, standard: Rows3, relaxed: Rows2 } as const;
 const TEXT_SIZE_PX = { small: 12, standard: 15, large: 19 } as const;
@@ -30,8 +38,11 @@ const sectionLabel: CSSProperties = {
 };
 
 // Radiogroup dengan roving tabindex: hanya pilihan terpilih yang dapat di-Tab, panah memindah + memilih.
-function RadioGroup<T extends string>({ label, ids, value, onPick, className, children }: {
+function RadioGroup<T extends string>({ label, ids, value, onPick, className, focusOnly, disabled, children }: {
   label: string; ids: readonly T[]; value: T; onPick: (id: T) => void; className: string;
+  /** Panah yang mendarat di id ini hanya memfokus (tidak memilih); Enter/Spasi tetap lewat onClick. */
+  focusOnly?: (id: T) => boolean;
+  disabled?: boolean;
   children: (id: T, selected: boolean, props: {
     role: 'radio'; 'aria-checked': boolean; tabIndex: number; onClick: () => void; type: 'button';
   }) => ReactNode;
@@ -39,10 +50,12 @@ function RadioGroup<T extends string>({ label, ids, value, onPick, className, ch
   const ref = useRef<HTMLDivElement>(null);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    if (!dir) return;
+    if (!dir || disabled) return;
     e.preventDefault();
-    const next = ids[(ids.indexOf(value) + dir + ids.length) % ids.length];
-    onPick(next);
+    const from = (e.target as HTMLElement).closest('[role="radio"]');
+    const at = from ? Array.from(ref.current?.querySelectorAll('[role="radio"]') ?? []).indexOf(from) : -1;
+    const next = ids[((at >= 0 ? at : ids.indexOf(value)) + dir + ids.length) % ids.length];
+    if (!focusOnly?.(next)) onPick(next);
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[ids.indexOf(next)]?.focus());
   };
   return (
@@ -60,12 +73,67 @@ const optionBase: CSSProperties = {
 };
 const borderOf = (on: boolean) => `1.5px solid ${on ? 'var(--accent)' : 'var(--border)'}`;
 
-export default function AppearanceDialog({ value, saved, busy, onChange, onSave, onCancel, onReset }: AppearanceDialogProps) {
-  const unchanged = (Object.keys(value) as (keyof Appearance)[]).every(k => value[k] === saved[k]);
+export default function AppearanceDialog({ value, saved, busy, onChange, onSave, onCancel, onReset, onUploadWallpaper }: AppearanceDialogProps) {
+  const norm = (a: Appearance) => ({ ...a, wallpaperUrl: a.wallpaperUrl ?? null, wallpaperDim: a.wallpaperDim ?? 'medium' });
+  const nv = norm(value), ns = norm(saved);
+  const unchanged = (Object.keys(nv) as (keyof typeof nv)[]).every(k => nv[k] === ns[k]);
   const accentSwatch = ACCENT_META[value.accent].swatch;
 
+  // ── Foto sendiri ──
+  const [lastUrl, setLastUrl] = useState(value.wallpaperUrl);          // foto terakhir (juga bila latar sempat diganti)
+  const photoUrl = value.wallpaperUrl ?? lastUrl;
+  const [pending, setPending] = useState<File | null>(null);            // berkas menunggu crop
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; abortRef.current?.abort(); };   // dialog ditutup: batalkan unggahan, abaikan hasilnya
+  }, []);
+  const wallpaperIds = WALLPAPER_IDS.filter(id => id !== 'custom' || onUploadWallpaper || photoUrl);
+
+  const onFile = (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file) return;
+    const bad = validateImageFile(file);
+    if (bad) { setPhotoError(bad === 'format' ? ERR_FORMAT : ERR_SIZE); return; }
+    setPhotoError('');
+    setPending(file);
+  };
+  const upload = async (cropped: File) => {
+    if (!onUploadWallpaper) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setUploading(true);
+    setPhotoError('');
+    try {
+      const blob = await compressToJpeg(cropped);
+      const url = await onUploadWallpaper(blob, ac.signal);
+      if (!aliveRef.current || ac.signal.aborted) return;
+      setLastUrl(url);
+      onChange({ wallpaper: 'custom', wallpaperUrl: url });
+    } catch (e) {
+      if (!aliveRef.current || ac.signal.aborted) return;
+      setPhotoError(e instanceof Error && e.message === 'too-large' ? 'Foto terlalu besar setelah dikompres. Coba foto lain.' : 'Gagal mengunggah foto. Coba lagi.');
+    } finally {
+      if (aliveRef.current) setUploading(false);
+      if (abortRef.current === ac) abortRef.current = null;
+    }
+  };
+  const pickWallpaper = (id: Appearance['wallpaper']) => {
+    if (id !== 'custom') return onChange({ wallpaper: id });
+    if (uploading) return;
+    if (photoUrl) onChange({ wallpaper: 'custom', wallpaperUrl: photoUrl });
+    else fileRef.current?.click();
+  };
+  const removePhoto = () => { setLastUrl(undefined); setPhotoError(''); onChange({ wallpaper: 'gradient', wallpaperUrl: undefined }); };
+  const customOn = value.wallpaper === 'custom';
+
   return (
-    <Modal onClose={busy ? undefined : onCancel} className="modal-md dsk-ap-dialog">
+    <>
+    <Modal onClose={busy || uploading ? undefined : onCancel} className="modal-md dsk-ap-dialog">
       <div className="modal-accent" />
       <span className="modal-handle" />
       <div className="modal-header">
@@ -96,20 +164,71 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
 
         <section>
           <div style={sectionLabel}>LATAR DESKTOP</div>
-          <RadioGroup label="Latar desktop" ids={WALLPAPER_IDS} value={value.wallpaper} onPick={wallpaper => onChange({ wallpaper })} className="grid grid-cols-3 gap-x-2.5 gap-y-3">
-            {(id, on, p) => (
-              <button key={id} {...p} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'center', fontFamily: 'inherit', minHeight: 44 }}>
-                <span style={{ position: 'relative', display: 'block', aspectRatio: '16 / 9', borderRadius: 10, overflow: 'hidden', background: wallpaperBackground(id, id === 'gradient' ? undefined : accentSwatch), boxShadow: on ? '0 0 0 2px var(--surface), 0 0 0 4px var(--accent)' : 'inset 0 0 0 1px var(--border)', transition: 'box-shadow .15s' }}>
-                  {on && (
-                    <span aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.28)' }}>
-                      <span style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--accent)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={14} strokeWidth={3} /></span>
-                    </span>
-                  )}
+          <RadioGroup label="Latar desktop" ids={wallpaperIds} value={value.wallpaper} onPick={pickWallpaper} focusOnly={id => id === 'custom' && !photoUrl}
+            className="grid grid-cols-3 gap-x-2.5 gap-y-3">
+            {(id, on, p) => {
+              const tileShadow = on ? '0 0 0 2px var(--surface), 0 0 0 4px var(--accent)' : 'inset 0 0 0 1px var(--border)';
+              const check = on && (
+                <span aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.28)' }}>
+                  <span style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--accent)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={14} strokeWidth={3} /></span>
                 </span>
-                <span style={{ display: 'block', marginTop: 6, fontSize: 12, fontWeight: on ? 700 : 500, color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}>{WALLPAPER_LABELS[id]}</span>
-              </button>
-            )}
+              );
+              if (id === 'custom') {
+                const smallBtn: CSSProperties = { background: 'none', border: 0, padding: '6px 4px', minHeight: 32, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textDecoration: 'underline', textUnderlineOffset: 2 };
+                return (
+                  <div key={id}>
+                    <button {...p} disabled={uploading} aria-label={photoUrl ? 'Foto sendiri' : 'Foto sendiri: unggah foto'}
+                      style={{ background: 'none', border: 0, padding: 0, cursor: uploading ? 'progress' : 'pointer', textAlign: 'center', fontFamily: 'inherit', minHeight: 44, width: '100%' }}>
+                      <span style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', aspectRatio: '16 / 9', borderRadius: 10, overflow: 'hidden', background: 'var(--surface-2)', color: 'var(--text-muted)', boxShadow: photoUrl ? tileShadow : on ? tileShadow : 'inset 0 0 0 1.5px var(--border)', border: photoUrl ? 0 : '1.5px dashed var(--border)', transition: 'box-shadow .15s' }}>
+                        {photoUrl
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={photoUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+                          : <ImagePlus size={20} aria-hidden />}
+                        {check}
+                        {uploading && (
+                          <span aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.45)', color: '#fff' }}>
+                            <Loader2 size={20} className="animate-spin" />
+                          </span>
+                        )}
+                      </span>
+                      <span style={{ display: 'block', marginTop: 6, fontSize: 12, fontWeight: on ? 700 : 500, color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                        {uploading ? 'Mengunggah...' : photoUrl ? 'Foto sendiri' : 'Unggah foto'}
+                      </span>
+                    </button>
+                    {photoUrl && !uploading && (
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
+                        <button type="button" style={smallBtn} aria-label="Ganti foto wallpaper" onClick={() => fileRef.current?.click()}>Ganti</button>
+                        <button type="button" style={smallBtn} aria-label="Hapus foto wallpaper" onClick={removePhoto}>Hapus</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <button key={id} {...p} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'center', fontFamily: 'inherit', minHeight: 44 }}>
+                  <span style={{ position: 'relative', display: 'block', aspectRatio: '16 / 9', borderRadius: 10, overflow: 'hidden', background: wallpaperBackground(id, id === 'gradient' ? undefined : accentSwatch), boxShadow: tileShadow, transition: 'box-shadow .15s' }}>
+                    {check}
+                  </span>
+                  <span style={{ display: 'block', marginTop: 6, fontSize: 12, fontWeight: on ? 700 : 500, color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}>{WALLPAPER_LABELS[id]}</span>
+                </button>
+              );
+            }}
           </RadioGroup>
+          <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} hidden aria-hidden tabIndex={-1} onChange={e => onFile(e.target.files?.[0])} />
+          {photoError && <p role="alert" style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--danger)' }}>{photoError}</p>}
+          {(onUploadWallpaper || photoUrl) && (
+            <div style={{ marginTop: 14 }}>
+              <div style={sectionLabel}>KEGELAPAN FOTO</div>
+              <RadioGroup label="Kegelapan foto" ids={DIM_IDS} value={value.wallpaperDim ?? 'medium'} onPick={wallpaperDim => onChange({ wallpaperDim })} disabled={!customOn} className="grid grid-cols-3 gap-2">
+                {(id, on, p) => (
+                  <button key={id} {...p} disabled={!customOn} style={{ ...optionBase, padding: '8px 6px', border: borderOf(on && customOn), background: on && customOn ? 'var(--accent-bg)' : 'var(--surface)', color: on && customOn ? 'var(--accent)' : 'var(--text-primary)', fontSize: 13, fontWeight: on ? 700 : 500, opacity: customOn ? 1 : 0.5, cursor: customOn ? 'pointer' : 'not-allowed' }}>
+                    {WALLPAPER_DIM_LABELS[id]}
+                  </button>
+                )}
+              </RadioGroup>
+              {!customOn && <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>Pilih Foto sendiri dulu.</p>}
+            </div>
+          )}
         </section>
 
         <section>
@@ -144,14 +263,19 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
       </div>
 
       <div className="modal-footer" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" onClick={onReset} disabled={busy} className="dsk-ap-reset" style={{ background: 'none', border: 0, padding: '10px 4px', minHeight: 40, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', textDecoration: 'underline', textUnderlineOffset: 3, opacity: busy ? 0.4 : 1 }}>
+        <button type="button" onClick={onReset} disabled={busy || uploading} className="dsk-ap-reset" style={{ background: 'none', border: 0, padding: '10px 4px', minHeight: 40, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', textDecoration: 'underline', textUnderlineOffset: 3, opacity: busy ? 0.4 : 1 }}>
           Kembalikan default
         </button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 10 }}>
           <button type="button" onClick={onCancel} disabled={busy} className="btn-ghost" style={{ minHeight: 40 }}>Batal</button>
-          <button type="button" onClick={onSave} disabled={busy || unchanged} className="btn-primary" style={{ minHeight: 40 }}>{busy ? 'Menyimpan...' : 'Simpan'}</button>
+          <button type="button" onClick={onSave} disabled={busy || uploading || unchanged} className="btn-primary" style={{ minHeight: 40 }}>{busy ? 'Menyimpan...' : 'Simpan'}</button>
         </div>
       </div>
     </Modal>
+      {pending && (
+        <ImageCropperModal file={pending} aspect={16 / 9} outputSize={1920} keepAlpha={false} title="Atur foto wallpaper" subtitle="Geser dan zoom agar sesuai bingkai layar."
+          onCancel={() => setPending(null)} onConfirm={f => { setPending(null); void upload(f); }} />
+      )}
+    </>
   );
 }

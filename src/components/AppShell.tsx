@@ -30,7 +30,7 @@ import type { DesktopActions } from '@/components/desktop/DesktopShell';
 import type { DesktopWidgetsApi } from '@/components/desktop/widgets/registry';
 import AppearanceDialog from '@/components/desktop/AppearanceDialog';
 import { appearanceStyle } from '@/lib/appearance-style';
-import type { Appearance } from '@/lib/appearance';
+import { isValidWallpaperUrl, type Appearance } from '@/lib/appearance';
 import { getClientMessaging } from '@/lib/firebase-client';
 import type { ModuleDoc, MenuDoc } from '@/types/rbac';
 
@@ -247,6 +247,24 @@ export default function AppShell({
   // Slot topbar jendela Kasir; undefined = tidak ada jendela Kasir (TopbarPortal memakai #topbar-slot seperti Klasik).
   const [posTopbarSlot, setPosTopbarSlot] = useState<HTMLElement | null | undefined>(undefined);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  // Unggah foto latar (sudah dikompres Sindy di dialog) ke folder 'wallpaper' milik pengguna; mengembalikan URL yang sudah tervalidasi. Melempar Error bila gagal.
+  const uploadWallpaper = useCallback(async (blob: Blob, signal?: AbortSignal): Promise<string> => {
+    const form = new FormData();
+    form.append('file', blob, 'wallpaper.jpg');
+    form.append('folder', 'wallpaper');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30_000);
+    const onAbort = () => ctrl.abort();
+    signal?.addEventListener('abort', onAbort);
+    if (signal?.aborted) ctrl.abort();
+    try {
+      const r = await fetch('/api/upload', { method: 'POST', headers: { 'x-admin-auth': creds }, body: form, signal: ctrl.signal });
+      if (!r.ok) throw new Error(`upload ${r.status}`);
+      const { url } = await r.json() as { url?: unknown };
+      if (!isValidWallpaperUrl(url)) throw new Error('URL hasil unggah tidak valid');
+      return url;
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
+  }, [creds]);
   // Slot tray taskbar Windows / menu bar Mac untuk tombol chat; null/undefined sampai taskbar terpasang.
   const [chatSlot, setChatSlot] = useState<HTMLElement | null>(null);
   const chatTray = desktopShown ? chatSlot : undefined;
@@ -1080,7 +1098,7 @@ export default function AppShell({
         <div style={{ display: 'contents', ...appearanceStyle(appearance.draft) } as React.CSSProperties}>
           <AppearanceDialog
             value={appearance.draft} saved={appearance.saved} busy={appearance.busy}
-            onChange={appearance.preview} onReset={appearance.reset}
+            onChange={appearance.preview} onReset={appearance.reset} onUploadWallpaper={uploadWallpaper}
             onCancel={() => { appearance.cancel(); setAppearanceOpen(false); }}
             onSave={() => { void appearance.save().then(ok => { if (ok) setAppearanceOpen(false); }); }}
           />
