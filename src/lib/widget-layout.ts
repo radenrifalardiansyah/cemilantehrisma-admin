@@ -4,9 +4,10 @@ import { MAX_WIDGETS, WIDGET_SPECS, isWidgetType, newWidgetId, normalizeWidgets,
 //
 // KEPUTUSAN GRID
 // - Sel 112px, celah 12px (pitch 124px), margin area 12px. Konstanta dicatat di sini dan dipakai komponen; tidak ada duplikat di CSS.
-// - Kolom dihitung dari tepi KIRI area widget (col 0 = kolom paling kiri), baris dari atas. Area widget dimulai setelah `left` (px yang dicadangkan):
-//   di Windows ikon meja mengalir dari kiri, jadi `left` = lebar kolom ikon (iconsInset) supaya kartu tidak tertutup ikon; di Mac `left` = 0.
-//   (Dulu kolom dihitung dari kanan: di layar lebar timbul ruang kosong di kiri dan kartu bisa menyeberang ke area ikon.)
+// - Kolom dihitung dari tepi KANAN (col 0 = kolom paling kanan, menempel ke tepi kanan dengan margin 12px), baris dari atas: kartu paling kanan selalu
+//   rapat ke kanan sehingga jarak ke tepi layar rapi, dan posisi tersimpan stabil saat lebar layar berubah.
+//   Di Windows ikon meja mengalir dari kiri: `left` (px dicadangkan, iconsInset) hanya MENGURANGI jumlah kolom yang tersedia (gridDims), sehingga
+//   kolom paling kiri berhenti sebelum area ikon dan tidak ada kartu yang tertutup ikon. Di Mac `left` = 0.
 // - Ukuran: s = 2x2 sel, m = 4x2, l = 4x3.
 // - Area grid = area kerja desktop (WinArea): di bawah menu bar Mac (top) dan di atas taskbar/dock (bottom), inset sama dengan AREA_INSETS window manager.
 // - Posisi tersimpan (col,row) adalah posisi DIINGINKAN. Layar kecil hanya mengubah TAMPILAN lewat fitToGrid (jepit/geser ke slot bebas terdekat/
@@ -53,7 +54,7 @@ export function canPlace(rect: Rect, others: readonly Rect[], cols: number, rows
 }
 
 /**
- * Slot kosong untuk widget berukuran `cells`. Tanpa `near`: urutan baris lalu kolom (baris 0 dari kolom paling kiri). Dengan `near`: slot dengan jarak
+ * Slot kosong untuk widget berukuran `cells`. Tanpa `near`: urutan baris lalu kolom (baris 0 dari kolom paling kanan). Dengan `near`: slot dengan jarak
  * Manhattan terkecil ke titik itu (seri: baris lalu kolom). null bila tidak ada.
  */
 export function findFreeSlot(cells: Cells, others: readonly Rect[], cols: number, rows: number, near?: { col: number; row: number }): { col: number; row: number } | null {
@@ -169,21 +170,22 @@ export function canAddWidget(widgets: readonly WidgetInstance[], type: string, c
 
 export { normalizeWidgets };
 
-// ── Geometri piksel (relatif terhadap lapisan widget; kolom dari kiri setelah `inset` px) ──
+// ── Geometri piksel (relatif terhadap lapisan widget; kolom dari kanan) ──
 
-export interface WidgetBox { left: number; top: number; width: number; height: number }
+export interface WidgetBox { right: number; top: number; width: number; height: number }
 export const spanPx = (n: number) => n * CELL + (n - 1) * GAP;
 
-export function widgetBox(r: Rect, inset = 0): WidgetBox {
-  return { left: inset + PAD + r.col * PITCH, top: PAD + r.row * PITCH, width: spanPx(r.w), height: spanPx(r.h) };
+export function widgetBox(r: Rect): WidgetBox {
+  return { right: PAD + r.col * PITCH, top: PAD + r.row * PITCH, width: spanPx(r.w), height: spanPx(r.h) };
 }
 
 /**
- * Sel tujuan dari posisi piksel sisi kiri-atas kartu (relatif lapisan) saat diseret: dibulatkan ke sel terdekat. inset = px yang dicadangkan di kiri.
+ * Sel tujuan dari posisi piksel sisi kiri-atas kartu (relatif lapisan) saat diseret: dibulatkan ke sel terdekat. layerW = lebar lapisan.
  * Hasil belum dijepit (dipakai moveWidget/clampToGrid).
  */
-export function snapToCell(leftPx: number, topPx: number, _cells: Cells, inset = 0): { col: number; row: number } {
-  return { col: Math.round((leftPx - inset - PAD) / PITCH), row: Math.round((topPx - PAD) / PITCH) };
+export function snapToCell(leftPx: number, topPx: number, cells: Cells, layerW: number): { col: number; row: number } {
+  const rightEdge = leftPx + spanPx(cells.w);
+  return { col: Math.round((layerW - PAD - rightEdge) / PITCH), row: Math.round((topPx - PAD) / PITCH) };
 }
 
 // Geometri kolom ikon meja Windows (desktop.css .dsk-icons: left/top 10px, bottom 54px, baris 90px + celah 4px, kolom 96px + celah 2px).

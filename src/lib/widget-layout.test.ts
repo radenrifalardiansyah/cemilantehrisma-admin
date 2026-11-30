@@ -23,21 +23,18 @@ describe('konstanta dan ukuran', () => {
     expect(gridDims({ w: 1920, h: 1080, ...AREA_INSETS.windows })).toEqual({ cols: 15, rows: 8 });
     expect(gridDims({ w: 100, h: 50, top: 0, bottom: 48 })).toEqual({ cols: 0, rows: 0 });
   });
-  it('spanPx dan widgetBox (kolom dari kiri, setelah inset)', () => {
+  it('spanPx dan widgetBox (kolom dari kanan)', () => {
     expect(spanPx(2)).toBe(236);
-    expect(widgetBox(R(0, 0, 2, 2))).toEqual({ left: 12, top: 12, width: 236, height: 236 });
-    expect(widgetBox(R(2, 1, 4, 2))).toEqual({ left: 12 + 248, top: 12 + 124, width: 484, height: 236 });
-    expect(widgetBox(R(0, 0, 2, 2), 200)).toEqual({ left: 212, top: 12, width: 236, height: 236 });   // inset ikon meja
+    expect(widgetBox(R(0, 0, 2, 2))).toEqual({ right: 12, top: 12, width: 236, height: 236 });
+    expect(widgetBox(R(2, 1, 4, 2))).toEqual({ right: 12 + 248, top: 12 + 124, width: 484, height: 236 });
   });
-  it('snapToCell: kebalikan widgetBox (membulatkan ke sel terdekat), dengan dan tanpa inset', () => {
-    const cells = sizeCells('m');
-    for (const inset of [0, 214]) {
-      const b = widgetBox(R(3, 2, 4, 2), inset);
-      expect(snapToCell(b.left, b.top, cells, inset)).toEqual({ col: 3, row: 2 });
-      expect(snapToCell(b.left + 30, b.top - 20, cells, inset)).toEqual({ col: 3, row: 2 });   // < setengah pitch: tetap
-      expect(snapToCell(b.left + 70, b.top + 70, cells, inset)).toEqual({ col: 4, row: 3 });
-      expect(snapToCell(b.left - 140, b.top, cells, inset).col).toBe(2);
-    }
+  it('snapToCell: kebalikan widgetBox (membulatkan ke sel terdekat)', () => {
+    const layerW = 1280; const cells = sizeCells('m');
+    const b = widgetBox(R(3, 2, 4, 2));
+    const left = layerW - b.right - b.width;
+    expect(snapToCell(left, b.top, cells, layerW)).toEqual({ col: 3, row: 2 });
+    expect(snapToCell(left + 30, b.top - 20, cells, layerW)).toEqual({ col: 3, row: 2 });   // < setengah pitch: tetap
+    expect(snapToCell(left - 70, b.top + 70, cells, layerW)).toEqual({ col: 4, row: 3 });
   });
   it('gridDims memotong lebar yang dicadangkan di kiri (ikon meja)', () => {
     const base = { w: 1280, h: 720, top: 0, bottom: 48 };

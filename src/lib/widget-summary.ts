@@ -1,6 +1,7 @@
 import type postgres from 'postgres';
 import { wibDateKey, wibDayEnd, wibDayStart } from '@/lib/date';
 import { fetchInstallmentPayments } from '@/lib/installment-payments-report';
+import { fetchRecapPaymentRecords } from '@/lib/recap-payments-report';
 import { computeWalletBalances } from '@/lib/wallet-balances-core';
 import { buildAgenda, type AgendaDue } from '@/lib/agenda';
 import { buildReceivableItems, type ReceivableRawRow } from '@/lib/mitra-receivables-core';
@@ -13,13 +14,17 @@ type PgClient = postgres.ISql<{}>;
 export const WIDGET_ITEM_LIMIT = 8;
 
 // ── Penjualan hari ini ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-// DEFINISI OMZET = Dashboard (analytics/overview): channel POS + Online. Pesanan dihitung bila status != 'baru' (sudah dikonfirmasi) dan != 'dibatalkan',
-// payment_status != 'belum_lunas', dan TIDAK punya cicilan; dibucket per hari WIB dari created_at. Pesanan ber-cicilan dihitung per pembayaran
-// (order_payments) di hari uang diterima, jadi tidak dobel. Rekap Mitra dan pemasukan lain TIDAK ikut (itu bukan penjualan kasir/online).
+// DEFINISI OMZET = Dashboard (analytics/overview): channel POS + Online + KONSINYASI (rekap Mitra). Pesanan dihitung bila status != 'baru' (sudah
+// dikonfirmasi) dan != 'dibatalkan', payment_status != 'belum_lunas', dan TIDAK punya cicilan; dibucket per hari WIB dari created_at. Pesanan ber-cicilan
+// dihitung per pembayaran (order_payments) di hari uang diterima, jadi tidak dobel. Konsinyasi: rekap yang belum 'belum_lunas' dan TANPA pembayaran
+// dihitung total_revenue pada hari rekap dibuat; rekap yang punya pembayaran dihitung per pembayaran (nominal + biaya lain sebanding, seperti Dashboard)
+// pada hari uang diterima. Pemasukan lain (income) TIDAK ikut. `consignment` = bagian konsinyasi dari total (untuk rincian di widget).
 export interface SalesOrderRow { total: number; status: string; paymentStatus: string; hasPayments: boolean; createdAt: Date }
 export interface SalesPaymentRow { amount: number; paidAt: Date }
 export interface SalesDay { revenue: number; count: number }
-export interface SalesSummary { date: string; today: SalesDay; yesterday: SalesDay }
+export interface SalesRecapRow { totalRevenue: number; paymentStatus: string; hasPayments: boolean; createdAt: Date }
+export interface SalesRecapPaymentRow { amount: number; paidAt: Date }   // amount = totalRevenue + totalOtherCosts hasil skala pembayaran (kotor, sama dengan Dashboard)
+export interface SalesSummary { date: string; today: SalesDay; yesterday: SalesDay; consignment: { today: SalesDay; yesterday: SalesDay } }
 
 export const isRevenueOrder = (o: Pick<SalesOrderRow, 'status' | 'paymentStatus' | 'hasPayments'>) =>
   o.status !== 'baru' && o.status !== 'dibatalkan' && o.paymentStatus !== 'belum_lunas' && !o.hasPayments;
@@ -29,15 +34,28 @@ export function wibTodayYesterday(now: Date): { today: string; yesterday: string
   return { today: wibDateKey(now), yesterday: wibDateKey(new Date(now.getTime() - 24 * 3600 * 1000)) };
 }
 
-export function bucketSales(orders: SalesOrderRow[], payments: SalesPaymentRow[], today: string, yesterday: string): SalesSummary {
-  const out: SalesSummary = { date: today, today: { revenue: 0, count: 0 }, yesterday: { revenue: 0, count: 0 } };
-  const add = (d: Date, amount: number) => {
+/** Rekap konsinyasi yang diakui sebagai omzet pada tanggal rekap: bukan 'belum_lunas' dan tanpa pembayaran (yang berpembayaran dihitung per pembayaran). */
+export const isRevenueRecap = (r: Pick<SalesRecapRow, 'paymentStatus' | 'hasPayments'>) => r.paymentStatus !== 'belum_lunas' && !r.hasPayments;
+
+export function bucketSales(
+  orders: SalesOrderRow[], payments: SalesPaymentRow[], today: string, yesterday: string,
+  recaps: SalesRecapRow[] = [], recapPayments: SalesRecapPaymentRow[] = [],
+): SalesSummary {
+  const out: SalesSummary = {
+    date: today, today: { revenue: 0, count: 0 }, yesterday: { revenue: 0, count: 0 },
+    consignment: { today: { revenue: 0, count: 0 }, yesterday: { revenue: 0, count: 0 } },
+  };
+  const add = (d: Date, amount: number, consignment = false) => {
     const k = wibDateKey(d);
-    const day = k === today ? out.today : k === yesterday ? out.yesterday : null;
-    if (day) { day.revenue += amount; day.count += 1; }
+    const slot = k === today ? 'today' : k === yesterday ? 'yesterday' : null;
+    if (!slot) return;
+    out[slot].revenue += amount; out[slot].count += 1;
+    if (consignment) { out.consignment[slot].revenue += amount; out.consignment[slot].count += 1; }
   };
   for (const o of orders) if (isRevenueOrder(o)) add(o.createdAt, o.total);
   for (const p of payments) add(p.paidAt, p.amount);
+  for (const r of recaps) if (isRevenueRecap(r)) add(r.createdAt, r.totalRevenue, true);
+  for (const p of recapPayments) add(p.paidAt, p.amount, true);
   return out;
 }
 
@@ -48,10 +66,20 @@ export async function getSalesSummary(sql: PgClient, now: Date = new Date()): Pr
     where created_at >= ${wibDayStart(yesterday).toDate()} and created_at <= ${wibDayEnd(today).toDate()}
   `;
   const inst = await fetchInstallmentPayments(sql, yesterday, today);
+  // Konsinyasi (rekap Mitra): sama dengan analytics/overview. Berurutan (bukan paralel): pola proyek untuk PgBouncer.
+  const recapRows = await sql<{ total_revenue: string; payment_status: string; created_at: Date; has_payments: boolean }[]>`
+    select total_revenue, payment_status, created_at,
+      exists(select 1 from consignment_recap_payments p where p.recap_id = consignment_recaps.id and not p.voided) as has_payments
+    from consignment_recaps
+    where created_at >= ${wibDayStart(yesterday).toDate()} and created_at <= ${wibDayEnd(today).toDate()}
+  `;
+  const recapPays = await fetchRecapPaymentRecords(sql, yesterday, today);
   return bucketSales(
     rows.map(r => ({ total: Number(r.total) || 0, status: r.status, paymentStatus: r.payment_status, hasPayments: r.has_payments === true, createdAt: r.created_at })),
     inst.map(p => ({ amount: p.amount, paidAt: new Date(p.paidAtSeconds * 1000) })),
     today, yesterday,
+    recapRows.map(r => ({ totalRevenue: Number(r.total_revenue) || 0, paymentStatus: r.payment_status, hasPayments: r.has_payments === true, createdAt: r.created_at })),
+    recapPays.map(p => ({ amount: p.totalRevenue + p.totalOtherCosts, paidAt: new Date(p.paidAtSeconds * 1000) })),
   );
 }
 

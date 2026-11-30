@@ -34,6 +34,7 @@ const mount = async (ui: ReactElement) => { await act(async () => { root.render(
 const text = () => document.body.textContent ?? '';
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 
+const SALES_KONS = { sales: { date: '2026-11-26', today: { revenue: 1250000, count: 7 }, yesterday: { revenue: 1000000, count: 5 }, consignment: { today: { revenue: 300000, count: 2 }, yesterday: { revenue: 0, count: 0 } } } };
 const SALES = { sales: { date: '2026-11-26', today: { revenue: 1250000, count: 7 }, yesterday: { revenue: 1000000, count: 5 } } };
 const ORDERS = { orders: { waiting: 3, processing: 2, shipping: 1, ready: 4, unpaid: 2 } };
 const LOW = { lowstock: { products: { count: 2, items: [{ id: 'p1', name: 'Teh Melati', qty: 3, min: 10 }, { id: 'p2', name: 'Keripik', qty: 8, min: 10 }] }, materials: { count: 1, items: [{ id: 'm1', name: 'Gula', unit: 'kg', qty: 1, min: 5 }] } } };
@@ -205,6 +206,18 @@ describe('logika murni widget', () => {
     expect(text()).not.toContain('Kemarin:');
     await act(async () => { root.render(<SalesTodayWidget {...props({ size: 'm' })} />); });
     expect(text()).toContain('Kemarin:');
+  });
+  it('SalesToday: baris Konsinyasi tampil pada ukuran m bila ada rincian, tidak pada s, dan aman tanpa rincian', async () => {
+    body = SALES_KONS;
+    await mount(<SalesTodayWidget {...props({ size: 's' })} />);
+    expect(text()).not.toContain('Konsinyasi:');
+    await act(async () => { root.render(<SalesTodayWidget {...props({ size: 'm' })} />); });
+    expect(text()).toContain('Konsinyasi:');
+    expect(text()).toContain(formatRp(300000));
+    body = { sales: { date: 'x', today: { revenue: 500, count: 1 }, yesterday: { revenue: 1000, count: 4 } } };
+    await act(async () => { root.render(<SalesTodayWidget {...props({ size: 'm', creds: 'k2' })} />); });
+    await flush(60_000);
+    expect(text()).not.toContain('Konsinyasi:');
   });
   it('LowStock: batas baris 5 pada m dan 8 pada l; produk-saja bila tanpa bahan baku; aman bila kosong', async () => {
     const items = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, name: `Produk ${i}`, qty: i + 1, min: 20 }));

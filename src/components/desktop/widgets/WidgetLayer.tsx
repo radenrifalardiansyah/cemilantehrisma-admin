@@ -59,20 +59,20 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
   const pageVisible = usePageVisible();
   const [drag, setDrag] = useState<{ id: string; target: { col: number; row: number }; valid: boolean } | null>(null);
   const dragRef = useRef<DragState | null>(null);
-  const latest = useRef({ layout, grid, area, api, inset: leftInset });
-  useEffect(() => { latest.current = { layout, grid, area, api, inset: leftInset }; });
+  const latest = useRef({ layout, grid, area, api });
+  useEffect(() => { latest.current = { layout, grid, area, api }; });
 
   // Hitung sel tujuan dari pergeseran piksel; valid bila bebas tabrakan di dalam grid.
   const evalTarget = useCallback((d: DragState) => {
-    const { layout: lay, grid: g, api: ap, inset } = latest.current;
+    const { layout: lay, grid: g, area: a, api: ap } = latest.current;
     const w = ap.widgets.find(x => x.id === d.id);
     const cur = lay.get(d.id);
     if (!w || !cur) return null;
     const cells = sizeCells(w.size);
-    const box = widgetBox(cur, inset);
-    const left = box.left + d.dx;
+    const box = widgetBox(cur);
+    const left = a.w - box.right - box.width + d.dx;
     const top = box.top + d.dy;
-    const raw = snapToCell(left, top, cells, inset);
+    const raw = snapToCell(left, top, cells, a.w);
     const rect = clampToGrid({ col: raw.col, row: raw.row, ...cells }, g.cols, g.rows);
     const others = [...lay.entries()].filter(([k, r]) => k !== d.id && r).map(([, r]) => r as Rect);
     return { col: rect.col, row: rect.row, valid: canPlace(rect, others, g.cols, g.rows) };
@@ -150,7 +150,7 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
     if (e.target !== e.currentTarget) return;   // hanya saat kartunya sendiri yang fokus (bukan textarea di dalamnya)
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.startsWith('Arrow')) {
       e.preventDefault();   // juga mencegah pintasan jendela Alt+panah (use-desktop-shortcuts menghormati defaultPrevented)
-      const dCol = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;   // kolom dihitung dari kiri
+      const dCol = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0;   // kolom dihitung dari kanan
       const dRow = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
       const { grid: g } = latest.current;
       api.apply(list => { const r = nudgeWidget(list, id, dCol, dRow, g.cols, g.rows); return r.ok ? r.widgets : null; });
@@ -167,14 +167,14 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
     const def = getWidgetDefinition(w.type);
     const rect = layout.get(w.id);
     if (!def || !rect || !widgetAllowed(def, api.can)) return null;   // tidak muat / tanpa izin: disembunyikan, data tetap
-    const box = widgetBox(rect, leftInset);
+    const box = widgetBox(rect);
     const Body = def.Component;
     const config = def.sanitizeConfig(w.config);
     return (
       <WidgetCard
         key={w.id} Icon={def.icon} title={def.label} size={w.size} dragging={drag?.id === w.id}
         data-widget-id={w.id} data-type={w.type}
-        style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+        style={{ right: box.right, top: box.top, width: box.width, height: box.height }}
         onPointerDown={e => onPointerDown(w.id, e)} onPointerMove={e => onPointerMove(w.id, e)} onPointerUp={e => onPointerUp(w.id, e)}
         onPointerCancel={e => onCancel(w.id, e)} onLostPointerCapture={e => onCancel(w.id, e)}
         onKeyDown={e => onKeyDown(w.id, e)}
@@ -198,8 +198,8 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
   const ghost = drag ? (() => {
     const w = api.widgets.find(x => x.id === drag.id);
     if (!w) return null;
-    const b = widgetBox({ col: drag.target.col, row: drag.target.row, ...sizeCells(w.size) }, leftInset);
-    return <div className="dsk-wg-ghost" data-valid={drag.valid ? 'true' : 'false'} aria-hidden="true" style={{ left: b.left, top: b.top, width: b.width, height: b.height }} />;
+    const b = widgetBox({ col: drag.target.col, row: drag.target.row, ...sizeCells(w.size) });
+    return <div className="dsk-wg-ghost" data-valid={drag.valid ? 'true' : 'false'} aria-hidden="true" style={{ right: b.right, top: b.top, width: b.width, height: b.height }} />;
   })() : null;
 
   return (

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isRevenueOrder } from '@/lib/widget-summary';
+import { isRevenueOrder, isRevenueRecap } from '@/lib/widget-summary';
 
 // Penjaga drift: widget "Penjualan hari ini" menyalin predikat omzet dari analytics/overview. Bila salah satu berubah tanpa yang lain,
 // angka widget dan Dashboard akan berbeda. Dibaca sebagai teks (predikat overview adalah ekspresi inline, tidak diekspor).
@@ -23,5 +23,15 @@ describe('widget-summary vs Dashboard (analytics/overview)', () => {
     expect(o).toContain('not open_po and min_stock > 0 and stock_qty > 0 and stock_qty <= min_stock');
     expect(w).toContain('where not open_po and min_stock > 0 and stock_qty > 0 and stock_qty <= min_stock');
     expect(w).toContain('where min_stock > 0 and stock_qty > 0 and stock_qty <= min_stock');
+  });
+  it('konsinyasi: predikat rekap di overview masih persis (bukan belum_lunas; rekap berpembayaran dihitung per pembayaran dengan nominal + biaya lain)', () => {
+    const src = read('src/app/api/analytics/overview/route.ts');
+    expect(src).toContain("const countedRecaps = recaps.filter(r => r.paymentStatus !== 'belum_lunas');");
+    expect(src).toContain('...recapDocs.filter(r => !r.hasPayments),');
+    expect(src).toContain('totalRevenue: p.totalRevenue + p.totalOtherCosts');
+    for (const paymentStatus of ['lunas', 'sebagian', 'belum_lunas']) for (const hasPayments of [true, false]) {
+      const dashboard = !hasPayments && paymentStatus !== 'belum_lunas';
+      expect(isRevenueRecap({ paymentStatus, hasPayments }), `${paymentStatus}/${hasPayments}`).toBe(dashboard);
+    }
   });
 });

@@ -4,7 +4,7 @@ vi.mock('@/lib/wallet-balances-core', () => ({ computeWalletBalances: vi.fn(asyn
 vi.mock('@/lib/payables-pg', () => ({ loadPayableRows: vi.fn(async () => [{ id: 'p1', supplierId: 's', supplierName: 'Toko Gula', poNumber: null, grNumber: null, date: '2026-10-01', total: 500, paid: 100, dueDate: '2026-11-20', walletId: null, remaining: 400, state: 'sebagian', dueStatus: 'later', dueDays: 5 }]) }));
 vi.mock('@/lib/installment-payments-report', () => ({ fetchInstallmentPayments: vi.fn(async () => []) }));
 
-import { bucketSales, getOrdersPending, getWalletSummary, getWalletSummaryCached, getLowStock, isRevenueOrder, resetWalletSummaryCache, wibTodayYesterday, WALLET_SUMMARY_TTL_MS } from './widget-summary';
+import { bucketSales, isRevenueRecap, getOrdersPending, getWalletSummary, getWalletSummaryCached, getLowStock, isRevenueOrder, resetWalletSummaryCache, wibTodayYesterday, WALLET_SUMMARY_TTL_MS } from './widget-summary';
 import { computeWalletBalances } from '@/lib/wallet-balances-core';
 import { loadPayableRows } from '@/lib/payables-pg';
 import { getAgenda } from './widget-summary';
@@ -56,6 +56,48 @@ describe('bucketSales: batas hari WIB', () => {
   });
   it('pesanan tidak sah tidak masuk; kosong menghasilkan nol', () => {
     expect(bucketSales([order({ status: 'baru' }), order({ status: 'dibatalkan' })], [], T, Y).today).toEqual({ revenue: 0, count: 0 });
+  });
+});
+
+describe('bucketSales: konsinyasi (rekap Mitra) sama dengan Dashboard', () => {
+  const T = '2026-11-26', Y = '2026-11-25';
+  const recap = (o: Partial<{ totalRevenue: number; paymentStatus: string; hasPayments: boolean; createdAt: Date }> = {}) =>
+    ({ totalRevenue: 100_000, paymentStatus: 'lunas', hasPayments: false, createdAt: at('2026-11-26T10:00:00+07:00'), ...o });
+  it('isRevenueRecap: belum_lunas tidak dihitung; rekap yang punya pembayaran dihitung per pembayaran, bukan lewat total rekap', () => {
+    expect(isRevenueRecap({ paymentStatus: 'lunas', hasPayments: false })).toBe(true);
+    expect(isRevenueRecap({ paymentStatus: 'sebagian', hasPayments: false })).toBe(true);      // selain belum_lunas dihitung (seperti overview)
+    expect(isRevenueRecap({ paymentStatus: 'belum_lunas', hasPayments: false })).toBe(false);
+    expect(isRevenueRecap({ paymentStatus: 'lunas', hasPayments: true })).toBe(false);
+  });
+  it('rekap lunas ikut total hari rekap dibuat dan tercatat di rincian konsinyasi; pesanan POS/Online tidak masuk rincian konsinyasi', () => {
+    const s = bucketSales([order({ total: 50_000 })], [], T, Y, [recap({ totalRevenue: 250_000 })]);
+    expect(s.today).toEqual({ revenue: 300_000, count: 2 });
+    expect(s.consignment.today).toEqual({ revenue: 250_000, count: 1 });
+    expect(s.consignment.yesterday).toEqual({ revenue: 0, count: 0 });
+  });
+  it('rekap belum lunas dan rekap yang punya pembayaran TIDAK dihitung lewat total rekap; pembayarannya dihitung di hari uang diterima', () => {
+    const s = bucketSales([], [], T, Y,
+      [recap({ paymentStatus: 'belum_lunas' }), recap({ hasPayments: true, totalRevenue: 900_000 })],
+      [{ amount: 400_000, paidAt: at('2026-11-25T15:00:00+07:00') }, { amount: 500_000, paidAt: at('2026-11-26T09:00:00+07:00') }]);
+    expect(s.yesterday).toEqual({ revenue: 400_000, count: 1 });
+    expect(s.today).toEqual({ revenue: 500_000, count: 1 });
+    expect(s.consignment.today).toEqual({ revenue: 500_000, count: 1 });
+    expect(s.consignment.yesterday).toEqual({ revenue: 400_000, count: 1 });
+  });
+  it('batas hari WIB untuk rekap: 23:59 WIB kemarin vs 00:01 WIB hari ini; hari lain tidak ikut', () => {
+    const s = bucketSales([], [], T, Y, [
+      recap({ totalRevenue: 1, createdAt: at('2026-11-25T23:59:00+07:00') }),
+      recap({ totalRevenue: 2, createdAt: at('2026-11-26T00:01:00+07:00') }),
+      recap({ totalRevenue: 4, createdAt: at('2026-11-27T00:01:00+07:00') }),
+      recap({ totalRevenue: 8, createdAt: at('2026-11-24T23:59:00+07:00') }),
+    ]);
+    expect(s.yesterday).toEqual({ revenue: 1, count: 1 });
+    expect(s.today).toEqual({ revenue: 2, count: 1 });
+  });
+  it('tanpa data konsinyasi: perilaku lama tidak berubah dan rincian konsinyasi nol', () => {
+    const s = bucketSales([order({ total: 70 })], [], T, Y);
+    expect(s.today).toEqual({ revenue: 70, count: 1 });
+    expect(s.consignment).toEqual({ today: { revenue: 0, count: 0 }, yesterday: { revenue: 0, count: 0 } });
   });
 });
 
