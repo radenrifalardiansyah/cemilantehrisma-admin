@@ -20,6 +20,7 @@ vi.mock('@/lib/widget-summary', () => {
     getSalesSummary: run('sales', { date: '2026-11-26', today: { revenue: 100, count: 2 }, yesterday: { revenue: 50, count: 1 } }),
     getOrdersPending: run('orders', { waiting: 1, processing: 2, shipping: 3, ready: 4, unpaid: 5 }),
     getLowStock: vi.fn(async (_s: unknown, withMat: boolean) => { h.calls.push(withMat ? 'lowstock+materials' : 'lowstock'); return { products: { count: 1, items: [] }, ...(withMat ? { materials: { count: 0, items: [] } } : {}) }; }),
+    getAgenda: vi.fn(async (_s: unknown, o: { from: string; to: string; receivables: boolean; payables: boolean }) => { h.calls.push(`agenda:${o.receivables ? 'R' : ''}${o.payables ? 'P' : ''}:${o.from}:${o.to}`); if (h.fail === 'agenda') throw new Error('db'); return { items: [] }; }),
     getWalletSummaryCached: run('wallets', { wallets: [], total: 0 }),
   };
 });
@@ -27,7 +28,7 @@ vi.mock('@/lib/widget-summary', () => {
 import { GET } from './route';
 
 const req = (qs: string) => ({ url: `http://x/api/widgets/summary${qs}` }) as unknown as NextRequest;
-const ALL = ['dashboard', 'orders', 'products', 'materials', 'wallets'].map(f => `${f}:view`);
+const ALL = ['dashboard', 'orders', 'products', 'materials', 'wallets', 'consignment'].map(f => `${f}:view`);
 
 describe('GET /api/widgets/summary', () => {
   beforeEach(() => { h.user = { username: 'rifal', role: 'staff' }; h.perms = new Set(ALL); h.stale = false; h.calls = []; h.fail = null; vi.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -89,7 +90,7 @@ describe('GET /api/widgets/summary', () => {
     ['?sections=sales,hantu', 'campuran dengan section asing'],
     ['?sections=sales&sections=orders', 'sections berulang'],
     ['?sections=sales&x=1', 'parameter asing'],
-    ['?sections=sales,orders,lowstock,wallets,sales', 'terlalu banyak'],
+    ['?sections=sales,orders,lowstock,wallets,agenda,sales', 'terlalu banyak'],
     ['?sections=__proto__', 'nama prototipe'],
     [`?sections=${'a'.repeat(100)}`, 'terlalu panjang'],
   ])('%s ditolak 400 (%s) tanpa query', async (qs) => {
@@ -104,5 +105,55 @@ describe('GET /api/widgets/summary', () => {
     const { sections } = await res.json();
     expect(sections.orders).toEqual({ error: true });
     expect(sections.sales.today).toBeDefined();
+  });
+
+  describe('section agenda', () => {
+    const Q = '?sections=agenda&from=2026-11-01&to=2026-11-30';
+    it('mengembalikan items; kedua sumber bila punya kedua izin (piutang: consignment, hutang: materials)', async () => {
+      const res = await GET(req(Q));
+      expect(res.status).toBe(200);
+      expect((await res.json()).sections.agenda).toEqual({ items: [] });
+      expect(h.calls).toEqual(['agenda:RP:2026-11-01:2026-11-30']);
+    });
+    it('hanya satu izin -> hanya sumber itu', async () => {
+      h.perms.delete('materials:view');
+      await GET(req(Q));
+      h.perms.add('materials:view'); h.perms.delete('consignment:view');
+      await GET(req(Q));
+      expect(h.calls).toEqual(['agenda:R:2026-11-01:2026-11-30', 'agenda:P:2026-11-01:2026-11-30']);
+    });
+    it('tanpa izin ke keduanya: { forbidden: true } tanpa query', async () => {
+      h.perms.delete('materials:view'); h.perms.delete('consignment:view');
+      const { sections } = await (await GET(req(Q))).json();
+      expect(sections.agenda).toEqual({ forbidden: true });
+      expect(h.calls).toHaveLength(0);
+    });
+    it('galat query -> { error: true } dan section lain tetap jalan', async () => {
+      h.fail = 'agenda';
+      const { sections } = await (await GET(req(`${Q}&sections=x`.replace('&sections=x', '')) )).json();
+      expect(sections.agenda).toEqual({ error: true });
+    });
+    it('bisa digabung dengan section lain', async () => {
+      const { sections } = await (await GET(req('?sections=sales,agenda&from=2026-11-01&to=2026-11-30'))).json();
+      expect(Object.keys(sections).sort()).toEqual(['agenda', 'sales']);
+    });
+    it.each([
+      ['?sections=agenda', 'tanpa from/to'],
+      ['?sections=agenda&from=2026-11-01', 'tanpa to'],
+      ['?sections=agenda&to=2026-11-30', 'tanpa from'],
+      ['?sections=agenda&from=2026-11-30&to=2026-11-01', 'from > to'],
+      ['?sections=agenda&from=2026-02-31&to=2026-03-10', 'tanggal tidak ada'],
+      ['?sections=agenda&from=2026-1-1&to=2026-11-30', 'format salah'],
+      ['?sections=agenda&from=2026-01-01&to=2026-03-05', 'rentang 63 hari'],
+      ['?sections=agenda&from=2026-11-01&from=2026-11-02&to=2026-11-30', 'from berulang'],
+      ['?sections=agenda&from=2026-11-01&to=2026-11-30&x=1', 'parameter asing'],
+      ['?sections=sales&from=2026-11-01&to=2026-11-30', 'from/to tanpa agenda'],
+    ])('%s ditolak 400 (%s) tanpa query', async qs => {
+      expect((await GET(req(qs))).status).toBe(400);
+      expect(h.calls).toHaveLength(0);
+    });
+    it('rentang tepat 62 hari diterima', async () => {
+      expect((await GET(req('?sections=agenda&from=2026-01-01&to=2026-03-04'))).status).toBe(200);
+    });
   });
 });

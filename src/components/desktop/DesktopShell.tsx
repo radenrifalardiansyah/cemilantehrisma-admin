@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppWindow } from 'lucide-react';
 import { type UiLayout } from '@/lib/ui-layout';
 import { DEFAULT_PINS } from '@/lib/pins';
@@ -11,7 +11,8 @@ import ContextMenu, { menuPointFromEvent, type MenuItem } from './ContextMenu';
 import ShortcutsDialog from './ShortcutsDialog';
 import { desktopMenu, itemMenu, widgetMenu } from './context-menu-items';
 import WidgetLayer, { type WidgetContextTarget } from './widgets/WidgetLayer';
-import { getWidgetDefinition, listWidgetDefinitions, widgetAllowed, type DesktopWidgetsApi } from './widgets/registry';
+import { getWidgetDefinition, listWidgetDefinitions, widgetAllowed, type DesktopWidgetsApi, type WidgetEnv } from './widgets/registry';
+import { recordRecentTab } from '@/lib/recent-tabs';
 import { addWidget, canAddWidget, gridDims, resizeWidget } from '@/lib/widget-layout';
 import { useDesktopShortcuts } from './use-desktop-shortcuts';
 import FullscreenButton from './FullscreenButton';
@@ -19,12 +20,15 @@ import { useFullscreen } from '@/lib/use-fullscreen';
 import AppMenuPanel from './AppMenuPanel';
 import DesktopIcons from './DesktopIcons';
 import Dock from './Dock';
-import MenuBar from './MenuBar';
+import MenuBar, { STORE_NAME } from './MenuBar';
 import Taskbar from './Taskbar';
 import WindowFrame from './WindowFrame';
 import { MODULE_PALETTE, type DesktopGroup, type DesktopItem } from './types';
 import { focusedTabId, type DesktopSkin, type WmAction, type WmState } from './window-reducer';
 import './desktop.css';
+
+// Tipe widget yang tidak lagi ditawarkan di menu "Tambah widget" (Jam sudah menyatu di kartu Sambutan). Widget yang sudah tersimpan tetap valid dan tampil.
+const HIDDEN_FROM_ADD: ReadonlySet<string> = new Set(['clock']);
 
 export interface DesktopActions {
   open: (tab: string) => void;
@@ -57,6 +61,8 @@ interface Props {
   /** Isi tiap jendela (sudah di-memo oleh pemanggil supaya geser/fokus jendela tidak merender ulang isi tab). */
   content: Record<string, ReactNode>;
   username: string;
+  /** Nama lengkap profil; sapaan widget Sambutan memakai nama depannya (fallback username). */
+  fullName?: string;
   avatar: string | null;
   roleLabel: string;
   storeUrl: string;
@@ -103,6 +109,15 @@ export default function DesktopShell(p: Props) {
   const itemFor = (tab: string): DesktopItem =>
     itemByTab.get(tab) ?? { tab, label: tab, Icon: AppWindow, color: MODULE_PALETTE[0], windowed: true, badge: 0 };
 
+  // Catat "terakhir dibuka" (kartu Sambutan) setiap kali sebuah jendela BARU muncul (dibuka pengguna lewat ikon/dock/menu/navigasi); memulihkan jendela yang
+  // dikecilkan tidak dihitung. Hanya menulis localStorage + event (tanpa state/render tambahan). Jendela yang sudah ada saat mount tidak dicatat.
+  const seenTabs = useRef<Set<string>>(new Set(wm.windows.map(w => w.tabId)));
+  useEffect(() => {
+    const now = new Set(wm.windows.map(w => w.tabId));
+    for (const t of now) if (!seenTabs.current.has(t)) recordRecentTab(p.username, t);
+    seenTabs.current = now;
+  }, [wm.windows, p.username]);
+
   const focused = focusedTabId(wm);
   const openTabs = useMemo(() => new Set(wm.windows.map(w => w.tabId)), [wm.windows]);
   // zIndex dirender sebagai peringkat (1..n) supaya counter z tidak pernah menembus taskbar/dock (5000).
@@ -136,7 +151,7 @@ export default function DesktopShell(p: Props) {
     if (!ok) wg.notify?.('Ruang tidak cukup untuk widget baru.');
   };
   const widgetAddEntries = () => (wg
-    ? listWidgetDefinitions().filter(d => widgetAllowed(d, wg.can)).map(d => ({ type: d.type, label: d.label, Icon: d.icon, disabled: !canAddWidget(wg.widgets, d.type, grid.cols, grid.rows) }))
+    ? listWidgetDefinitions().filter(d => !HIDDEN_FROM_ADD.has(d.type) && widgetAllowed(d, wg.can)).map(d => ({ type: d.type, label: d.label, Icon: d.icon, disabled: !canAddWidget(wg.widgets, d.type, grid.cols, grid.rows) }))
     : undefined);
   const openWidgetMenu = (t: WidgetContextTarget) => {
     const w = wg?.widgets.find(x => x.id === t.id);
@@ -180,6 +195,17 @@ export default function DesktopShell(p: Props) {
     },
   });
 
+  // Konteks untuk widget Sambutan: nama (nama lengkap profil bila ada, selain itu username), menu yang boleh dibuka, dan aksi cari/personalisasi.
+  const widgetEnv = useMemo<WidgetEnv>(() => ({
+    username: p.username, displayName: p.fullName, storeName: STORE_NAME,
+    lookup: tab => { const it = itemByTab.get(tab); return it && it.windowed ? { label: it.label, Icon: it.Icon, color: it.color } : undefined; },
+    openSearch: () => {
+      const input = document.querySelector<HTMLInputElement>('.dsk-menu input[type="search"]');
+      if (input) input.focus(); else setMenuOpen(true);
+    },
+    openAppearance: p.onOpenAppearance,
+  }), [p.username, p.fullName, p.onOpenAppearance, itemByTab]);
+
   const account = (side: 'up' | 'down') => (
     <AccountMenu username={p.username} avatar={p.avatar} roleLabel={p.roleLabel} storeUrl={p.storeUrl} side={side}
       onEditProfile={p.onEditProfile} onAbout={p.onAbout} onLogout={p.onLogout} onAppearance={p.onOpenAppearance}
@@ -189,7 +215,7 @@ export default function DesktopShell(p: Props) {
   return (
     <div className="dsk-root" data-skin={skin} data-density={ap.density} data-text={ap.textSize} style={appearanceStyle(ap) as React.CSSProperties}
       onContextMenu={onRootContextMenu}>
-      {wg && wg.widgets.length > 0 && <WidgetLayer api={wg} area={wm.area} covered={wm.windows.some(w => w.maximized && !w.minimized)} onContext={openWidgetMenu} openTab={actions.open} />}
+      {wg && wg.widgets.length > 0 && <WidgetLayer api={wg} area={wm.area} covered={wm.windows.some(w => w.maximized && !w.minimized)} onContext={openWidgetMenu} openTab={actions.open} env={widgetEnv} />}
 
       {skin === 'windows' && <DesktopIcons items={shortcutItems} onOpen={i => actions.open(i.tab)} onItemContext={(i, e) => openItemMenu(i.tab, e)} />}
 

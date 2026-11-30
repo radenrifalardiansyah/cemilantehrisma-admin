@@ -4,7 +4,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Erro
 import { canPlace, clampToGrid, fitToGrid, gridDims, moveWidget, nudgeWidget, snapToCell, sizeCells, widgetBox, type Rect } from '@/lib/widget-layout';
 import type { WinArea } from '../window-reducer';
 import WidgetCard from './WidgetCard';
-import { getWidgetDefinition, widgetAllowed, type DesktopWidgetsApi } from './registry';
+import { getWidgetDefinition, widgetAllowed, type DesktopWidgetsApi, type WidgetEnv } from './registry';
 
 export interface WidgetContextTarget { id: string; x: number; y: number; trigger: HTMLElement }
 
@@ -17,6 +17,8 @@ interface Props {
   onContext: (t: WidgetContextTarget) => void;
   /** Buka jendela tab (dipakai klik di widget berdata). Opsional: tanpa ini klik tidak melakukan apa-apa. */
   openTab?: (tab: string) => void;
+  /** Konteks shell untuk widget Sambutan (nama, menu, aksi). */
+  env?: WidgetEnv;
 }
 
 const DRAG_THRESHOLD = 3;
@@ -49,7 +51,7 @@ interface DragState { id: string; pointerId: number; sx: number; sy: number; act
 
 // Lapisan widget di atas wallpaper, di bawah ikon meja dan jendela (z-index 0; jendela >= 1). Wadah pointer-events:none: klik di ruang kosong tembus ke
 // wallpaper (menu klik kanan desktop tetap jalan); hanya kartu yang menangkap pointer. Posisi TAMPILAN dihitung fitToGrid dari posisi tersimpan.
-export default function WidgetLayer({ api, area, covered = false, onContext, openTab }: Props) {
+export default function WidgetLayer({ api, area, covered = false, onContext, openTab, env }: Props) {
   const grid = useMemo(() => gridDims(area), [area]);
   const layout = useMemo(() => fitToGrid(api.widgets, grid.cols, grid.rows), [api.widgets, grid]);
   const pageVisible = usePageVisible();
@@ -184,7 +186,7 @@ export default function WidgetLayer({ api, area, covered = false, onContext, ope
         onMenu={e => { const r = e.currentTarget.getBoundingClientRect(); openFrom(w.id, e.currentTarget, r.left, r.bottom); }}
       >
         <WidgetBoundary resetKey={JSON.stringify(config)}>
-          <Body id={w.id} size={w.size} config={config} active={pageVisible && !covered} creds={api.creds} can={api.can} openTab={openTab ?? noopOpenTab}
+          <Body id={w.id} size={w.size} config={config} active={pageVisible && !covered} creds={api.creds} can={api.can} openTab={openTab ?? noopOpenTab} env={env}
             onConfigChange={next => api.setConfig(w.id, def.sanitizeConfig(next))} />
         </WidgetBoundary>
       </WidgetCard>

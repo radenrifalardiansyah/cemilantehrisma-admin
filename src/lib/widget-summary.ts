@@ -2,6 +2,9 @@ import type postgres from 'postgres';
 import { wibDateKey, wibDayEnd, wibDayStart } from '@/lib/date';
 import { fetchInstallmentPayments } from '@/lib/installment-payments-report';
 import { computeWalletBalances } from '@/lib/wallet-balances-core';
+import { buildAgenda, type AgendaDue } from '@/lib/agenda';
+import { buildReceivableItems, type ReceivableRawRow } from '@/lib/mitra-receivables-core';
+import { loadPayableRows } from '@/lib/payables-pg';
 
 // Data ringkas untuk widget Desktop (GET /api/widgets/summary). Murni sebisanya; query agregat kecil, tanpa N+1.
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- lihat catatan yang sama di src/lib/wallet-balance.ts
@@ -121,4 +124,30 @@ export async function getWalletSummary(sql: PgClient): Promise<WalletSummary> {
   const { balances } = await computeWalletBalances(sql);
   const wallets = rows.map(w => ({ id: w.id, name: w.name, color: w.color ?? '#D4691E', balance: balances[w.id] ?? 0 }));
   return { wallets, total: wallets.reduce((s, w) => s + w.balance, 0) };
+}
+
+// ── Agenda jatuh tempo (widget Kalender) ───────────────────────────────────────────────────────────────────────────────────────────
+// Definisi sumber, overdue, dan urutan: lihat src/lib/agenda.ts. Piutang memakai query yang sama dengan GET /api/consignment/receivables (hanya dengan
+// jatuh tempo); hutang memakai loadPayableRows (sama dengan Hutang Supplier). Tanpa N+1: satu query per sumber, dibatasi LIMIT.
+export const AGENDA_SOURCE_LIMIT = 1000;
+export async function getAgenda(sql: PgClient, opts: { from: string; to: string; receivables: boolean; payables: boolean }, now: Date = new Date()): Promise<{ items: AgendaDue[] }> {
+  let receivables = null;
+  if (opts.receivables) {
+    const rows = await sql<{ id: string; location_id: string; location_name: string | null; total_revenue: string; paid_amount: string; due_date: Date; wallet_id: string | null; created_at: Date }[]>`
+      select r.id, r.location_id, r.location_name, r.total_revenue, r.due_date, r.wallet_id, r.created_at,
+        coalesce((select sum(p.amount) from consignment_recap_payments p where p.recap_id = r.id and not p.voided), 0) as paid_amount
+      from consignment_recaps r
+      where r.payment_status = 'belum_lunas' and r.due_date is not null
+      order by r.due_date asc limit ${AGENDA_SOURCE_LIMIT}
+    `;
+    const raws: ReceivableRawRow[] = rows.map(r => ({
+      recapId: r.id, locationId: r.location_id, locationName: r.location_name ?? '', date: wibDateKey(new Date(r.created_at)),
+      total: Number(r.total_revenue), paid: Number(r.paid_amount) || 0,
+      // due_date tersimpan 00:00 UTC untuk 'yyyy-mm-dd' -> hari kalender WIB yang sama (sama dengan route receivables).
+      dueDate: wibDateKey(new Date(r.due_date)), walletId: r.wallet_id,
+    }));
+    receivables = buildReceivableItems(raws, now);
+  }
+  const payables = opts.payables ? (await loadPayableRows(now)).filter(p => p.dueDate).slice(0, AGENDA_SOURCE_LIMIT) : null;
+  return { items: buildAgenda({ receivables, payables, from: opts.from, to: opts.to, today: wibDateKey(now) }) };
 }

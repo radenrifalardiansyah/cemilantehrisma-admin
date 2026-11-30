@@ -330,9 +330,11 @@ describe('widget tampilan depan: CSS sinkron dengan layout dan lapisan', () => {
     expect(shell.indexOf('<WidgetLayer')).toBeLessThan(shell.indexOf('<WindowFrame'));
   });
 
-  it('tanpa backdrop-filter dan transform di kartu diam (aturan leluhur position:fixed); ada prefers-reduced-motion; sebelum penanda Personalisasi', () => {
+  it('backdrop-filter hanya pada kartu berkelas .dsk-wg-glass (bukan lapisan/leluhur lain) dan transform tidak di kartu diam; ada prefers-reduced-motion; sebelum penanda Personalisasi', () => {
     const block = wgBlock();
-    expect(block).not.toMatch(/backdrop-filter/);
+    expect(rule('.dsk-wg-layer')).not.toMatch(/backdrop-filter/);
+    expect(rule('.dsk-wg')).not.toMatch(/backdrop-filter/);
+    for (const m of block.matchAll(/([^{}]+)\{([^{}]*backdrop-filter[^{}]*)\}/g)) expect(m[1], 'selector ber-backdrop-filter').toContain('.dsk-wg-glass');
     expect(rule('.dsk-wg')).not.toMatch(/(^|[\s;{])transform:/);
     expect(block).toMatch(/prefers-reduced-motion/);
   });

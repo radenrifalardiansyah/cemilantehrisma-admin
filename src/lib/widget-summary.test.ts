@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/wallet-balances-core', () => ({ computeWalletBalances: vi.fn(async () => ({ balances: { a: 1500, b: -200, n: 999999 }, unassigned: 0, totalTx: 0 })) }));
+vi.mock('@/lib/payables-pg', () => ({ loadPayableRows: vi.fn(async () => [{ id: 'p1', supplierId: 's', supplierName: 'Toko Gula', poNumber: null, grNumber: null, date: '2026-10-01', total: 500, paid: 100, dueDate: '2026-11-20', walletId: null, remaining: 400, state: 'sebagian', dueStatus: 'later', dueDays: 5 }]) }));
 vi.mock('@/lib/installment-payments-report', () => ({ fetchInstallmentPayments: vi.fn(async () => []) }));
 
 import { bucketSales, getOrdersPending, getWalletSummary, getWalletSummaryCached, getLowStock, isRevenueOrder, resetWalletSummaryCache, wibTodayYesterday, WALLET_SUMMARY_TTL_MS } from './widget-summary';
 import { computeWalletBalances } from '@/lib/wallet-balances-core';
+import { loadPayableRows } from '@/lib/payables-pg';
+import { getAgenda } from './widget-summary';
 
 const at = (iso: string) => new Date(iso);
 const order = (over: Partial<{ total: number; status: string; paymentStatus: string; hasPayments: boolean; createdAt: Date }> = {}) =>
@@ -141,5 +144,36 @@ describe('getWalletSummaryCached (cache singkat 15 dtk, khusus widget)', () => {
       await getWalletSummaryCached(sql);
       expect(compute).toHaveBeenCalledTimes(2);
     } finally { teardown(); }
+  });
+});
+
+describe('getAgenda (sumber server)', () => {
+  const NOW = new Date('2026-11-15T10:00:00+07:00');
+  const recapRows = [
+    { id: 'r1', location_id: 'l1', location_name: 'Mitra A', total_revenue: '1000', paid_amount: '250', due_date: new Date('2026-11-20T00:00:00Z'), wallet_id: null, created_at: new Date('2026-10-01T03:00:00Z') },
+    { id: 'r2', location_id: 'l1', location_name: 'Mitra A', total_revenue: '500', paid_amount: '500', due_date: new Date('2026-11-21T00:00:00Z'), wallet_id: null, created_at: new Date('2026-10-02T03:00:00Z') },   // lunas
+  ];
+  it('piutang: due_date (00:00 UTC) dibaca sebagai hari kalender WIB yang sama; sisa dihitung; yang lunas tidak muncul; query berfilter belum lunas + punya jatuh tempo', async () => {
+    const qs: string[] = [];
+    const sql = fakeSql(q => { qs.push(q); return recapRows; });
+    const r = await getAgenda(sql, { from: '2026-11-01', to: '2026-11-30', receivables: true, payables: false }, NOW);
+    expect(r.items).toEqual([{ date: '2026-11-20', kind: 'receivable', title: 'Piutang Mitra A', amount: 750, tab: 'consignment', overdue: false }]);
+    expect(qs[0]).toContain("payment_status = 'belum_lunas' and r.due_date is not null");
+    expect(qs[0]).toContain('limit');
+    expect(loadPayableRows).not.toHaveBeenCalled();
+  });
+  it('hutang saja: tidak menjalankan query piutang; memakai sisa pembelian', async () => {
+    const qs: string[] = [];
+    vi.mocked(loadPayableRows).mockClear();
+    const r = await getAgenda(fakeSql(q => { qs.push(q); return []; }), { from: '2026-11-01', to: '2026-11-30', receivables: false, payables: true }, NOW);
+    expect(qs).toHaveLength(0);
+    expect(r.items).toEqual([{ date: '2026-11-20', kind: 'payable', title: 'Hutang Toko Gula', amount: 400, tab: 'materials', overdue: false }]);
+  });
+  it('hari WIB: jatuh tempo 23:59 WIB tanggal X tetap tanggal X, dan "hari ini" ditentukan WIB (bukan UTC)', async () => {
+    // 2026-11-15T17:30Z = 00:30 WIB tanggal 16 -> hari ini 16, jatuh tempo 15 sudah overdue
+    const r = await getAgenda(fakeSql(() => [{ ...recapRows[0], due_date: new Date('2026-11-15T00:00:00Z') }]), { from: '2026-11-01', to: '2026-11-30', receivables: true, payables: false }, new Date('2026-11-15T17:30:00Z'));
+    expect(r.items[0]).toMatchObject({ date: '2026-11-15', overdue: true });
+    const r2 = await getAgenda(fakeSql(() => [{ ...recapRows[0], due_date: new Date('2026-11-15T00:00:00Z') }]), { from: '2026-11-01', to: '2026-11-30', receivables: true, payables: false }, new Date('2026-11-15T16:30:00Z'));
+    expect(r2.items[0]).toMatchObject({ date: '2026-11-15', overdue: false });   // 23:30 WIB tanggal 15 = hari jatuh tempo, belum overdue
   });
 });

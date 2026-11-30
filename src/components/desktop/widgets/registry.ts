@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Clock as ClockIcon, ClipboardList, PackageMinus, StickyNote, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Clock as ClockIcon, ClipboardList, Hand, PackageMinus, StickyNote, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
 import { WIDGET_SPECS, type WidgetConfig, type WidgetInstance, type WidgetSize } from '@/lib/widgets';
 import type { Action } from '@/types/rbac';
 import ClockWidget from './ClockWidget';
@@ -8,6 +8,8 @@ import SalesTodayWidget from './SalesTodayWidget';
 import OrdersPendingWidget from './OrdersPendingWidget';
 import LowStockWidget from './LowStockWidget';
 import WalletBalanceWidget from './WalletBalanceWidget';
+import WelcomeWidget from './WelcomeWidget';
+import CalendarWidget from './CalendarWidget';
 
 /*
  * REGISTRY WIDGET (kontrak untuk menambah widget baru; widget berdata W2 memakai ini)
@@ -37,6 +39,18 @@ import WalletBalanceWidget from './WalletBalanceWidget';
  * Jangan memakai position:fixed di dalam widget (kartu boleh ber-transform saat diseret).
  */
 
+/** Konteks desktop untuk widget yang perlu tahu pengguna/menu/aksi shell (opsional: widget lain mengabaikannya). */
+export interface WidgetEnv {
+  username?: string;
+  /** Nama lengkap bila ada; sapaan memakai nama depannya, selain itu username. */
+  displayName?: string;
+  storeName: string;
+  /** Label+ikon+warna menu bila tab ada di nav pengguna dan berjendela; undefined = disaring. */
+  lookup: (tab: string) => { label: string; Icon: LucideIcon; color: string } | undefined;
+  openSearch?: () => void;
+  openAppearance?: () => void;
+}
+
 export interface WidgetProps {
   id: string;
   size: WidgetSize;
@@ -47,6 +61,7 @@ export interface WidgetProps {
   can: (feature: string, action: Action) => boolean;
   /** Buka jendela tab tertentu (klik pada widget berdata), mis. openTab('orders'). */
   openTab: (tab: string) => void;
+  env?: WidgetEnv;
 }
 
 export interface WidgetDefinition {
@@ -91,6 +106,8 @@ define('sales-today', { label: 'Penjualan hari ini', icon: TrendingUp, Component
 define('orders-pending', { label: 'Pesanan perlu diproses', icon: ClipboardList, Component: OrdersPendingWidget });
 define('low-stock', { label: 'Stok menipis', icon: PackageMinus, Component: LowStockWidget });
 define('wallet-balance', { label: 'Saldo dompet', icon: Wallet, Component: WalletBalanceWidget });
+define('welcome', { label: 'Sambutan', icon: Hand, Component: WelcomeWidget });
+define('calendar', { label: 'Kalender & agenda', icon: CalendarDays, Component: CalendarWidget });
 
 export const getWidgetDefinition = (type: string): WidgetDefinition | undefined =>
   Object.prototype.hasOwnProperty.call(WIDGET_REGISTRY, type) ? WIDGET_REGISTRY[type] : undefined;

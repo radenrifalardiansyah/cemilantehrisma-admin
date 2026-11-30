@@ -160,6 +160,8 @@ interface AppShellProps {
   role?: string;
   email?: string | null;
   avatar?: string | null;
+  /** Nama lengkap profil (sapaan widget Sambutan memakai nama depannya). */
+  fullName?: string;
   onProfileUpdated?: (patch: { email: string | null; avatar: string | null }) => void;
   modules: ModuleDoc[];
   menus: MenuDoc[];
@@ -191,7 +193,7 @@ interface AppShellProps {
 export default function AppShell({
   activeTab, setActiveTab, onLogout, onForceLogout,
   hasCart, cartCount, children, topbarActions,
-  username = 'Admin', superAdmin = false, creds, role = '', email = null, avatar = null,
+  username = 'Admin', superAdmin = false, creds, role = '', email = null, avatar = null, fullName,
   onProfileUpdated, modules, menus, badges = {}, onOpenNotification,
   layout = 'classic', wide = false, layoutBusy = false, onLayoutChange, renderWindowTab, navNonce = 0, renderPos, appearance, pins, widgets,
 }: AppShellProps) {
@@ -1075,7 +1077,7 @@ export default function AppShell({
         <Suspense fallback={<DesktopBoot skin={layout === 'mac' ? 'mac' : 'windows'} appearance={appearance?.draft} />}>
         <DesktopShell
           skin={layout === 'mac' ? 'mac' : 'windows'} layout={layout} layoutBusy={layoutBusy}
-          pins={pins?.effective} onTogglePin={pins?.toggle} widgets={widgets}
+          pins={pins?.effective} onTogglePin={pins?.toggle} widgets={widgets} fullName={fullName}
           appearance={appearance?.draft} onOpenAppearance={appearance ? () => setAppearanceOpen(true) : undefined}
           wm={wm} groups={desktopGroups} content={windowContent}
           username={username} avatar={avatar} roleLabel={superAdmin ? 'Super Admin' : (role || 'Administrator')} storeUrl={MAIN_APP}

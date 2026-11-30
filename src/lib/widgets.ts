@@ -7,6 +7,8 @@
 //   2. Daftarkan komponennya di src/components/desktop/widgets/registry.ts (label, ikon, Component). Tes registry memastikan kunci registry == WIDGET_SPECS.
 // Penyimpanan: kolom profiles.ui_widgets (jsonb nullable). null = belum memilih = tanpa widget.
 
+import { isISODate } from '@/lib/holidays-id';
+
 export type WidgetSize = 's' | 'm' | 'l';
 export const WIDGET_SIZES: readonly WidgetSize[] = ['s', 'm', 'l'];
 export type WidgetConfig = Record<string, unknown>;
@@ -27,8 +29,11 @@ export const MAX_WIDGETS = 12;
 /** Batas koordinat tersimpan (col/row harus < nilai ini): jauh di atas grid layar sungguhan, hanya menolak sampah. */
 export const MAX_COORD = 40;
 export const MAX_NOTE_CHARS = 500;
-/** Batas panjang JSON config per widget (karakter). Catatan 500 karakter dengan escape terburuk (tanda kutip/baris baru) ~1010. */
-export const MAX_CONFIG_JSON = 1100;
+/**
+ * Batas panjang JSON config per widget (karakter). Catatan 500 karakter dengan escape terburuk (tanda kutip/baris baru) ~1010; kalender: 40 agenda x 80
+ * karakter dengan escape terburuk (tanda kutip/backslash) ~8350. Dinaikkan dari 1100 untuk kalender; batas teks tiap tipe tetap berlaku.
+ */
+export const MAX_CONFIG_JSON = 9000;
 
 export interface WidgetSpec {
   defaultSize: WidgetSize;
@@ -58,6 +63,26 @@ const noConfigSpec = (defaultSize: WidgetSize, allowedSizes: readonly WidgetSize
   strictConfig: raw => (raw === undefined || (isPlainObject(raw) && Object.keys(raw).length === 0) ? {} : null),
   cleanConfig: () => ({}),
 });
+
+// ── Kalender: catatan agenda pribadi per tanggal (config.notes). ──
+export interface AgendaNote { id: string /* 8 karakter [a-z0-9] */; date: string /* YYYY-MM-DD valid */; text: string /* 1..MAX_AGENDA_TEXT, tanpa karakter kontrol */ }
+export const MAX_AGENDA_NOTES = 40;
+export const MAX_AGENDA_TEXT = 80;
+const AGENDA_ID_RE = /^[a-z0-9]{8}$/;
+// Semua karakter kontrol ditolak (termasuk baris baru: agenda satu baris).
+const AGENDA_BAD_CTRL = /[\u0000-\u001F\u007F]/;
+const AGENDA_BAD_CTRL_G = /[\u0000-\u001F\u007F]/g;
+
+function strictAgenda(raw: unknown): AgendaNote | null {
+  if (!isPlainObject(raw)) return null;
+  if (Object.keys(raw).some(k => k !== 'id' && k !== 'date' && k !== 'text')) return null;
+  const { id, date, text } = raw;
+  if (typeof id !== 'string' || !AGENDA_ID_RE.test(id) || !isISODate(date)) return null;
+  if (typeof text !== 'string' || text.trim().length === 0 || text.length > MAX_AGENDA_TEXT || AGENDA_BAD_CTRL.test(text)) return null;
+  return { id, date, text };
+}
+
+export const CALENDAR_DEFAULT_CONFIG: { notes: AgendaNote[] } = { notes: [] };
 
 export const WIDGET_SPECS: Record<string, WidgetSpec> = {
   clock: {
@@ -95,6 +120,40 @@ export const WIDGET_SPECS: Record<string, WidgetSpec> = {
     cleanConfig(raw) {
       const t = isPlainObject(raw) && typeof raw.text === 'string' ? raw.text.replace(BAD_CTRL_G, '').slice(0, MAX_NOTE_CHARS) : '';
       return { text: t };
+    },
+  },
+  // Kartu Sambutan: tanpa pengaturan (jam, sapaan, "Lanjutkan pekerjaan" dari menu terakhir dibuka di perangkat ini).
+  welcome: { ...noConfigSpec('m', ['m', 'l'], ''), permission: undefined },
+  calendar: {
+    defaultSize: 'm',
+    allowedSizes: ['m', 'l'],
+    defaultConfig: CALENDAR_DEFAULT_CONFIG,
+    strictConfig(raw) {
+      if (raw === undefined) return { notes: [] };
+      if (!isPlainObject(raw) || Object.keys(raw).some(k => k !== 'notes')) return null;
+      if (!('notes' in raw)) return { notes: [] };
+      if (!Array.isArray(raw.notes) || raw.notes.length > MAX_AGENDA_NOTES) return null;
+      const seen = new Set<string>();
+      const notes: AgendaNote[] = [];
+      for (const n of raw.notes) {
+        const ok = strictAgenda(n);
+        if (!ok || seen.has(ok.id)) return null;
+        seen.add(ok.id); notes.push(ok);
+      }
+      return { notes };
+    },
+    cleanConfig(raw) {
+      const list = isPlainObject(raw) && Array.isArray(raw.notes) ? raw.notes : [];
+      const seen = new Set<string>();
+      const notes: AgendaNote[] = [];
+      for (const n of list) {
+        if (notes.length >= MAX_AGENDA_NOTES) break;
+        if (!isPlainObject(n) || typeof n.id !== 'string' || !AGENDA_ID_RE.test(n.id) || seen.has(n.id) || !isISODate(n.date) || typeof n.text !== 'string') continue;
+        const text = n.text.replace(AGENDA_BAD_CTRL_G, '').slice(0, MAX_AGENDA_TEXT);
+        if (text.trim().length === 0) continue;
+        seen.add(n.id); notes.push({ id: n.id, date: n.date, text });
+      }
+      return { notes };
     },
   },
   'sales-today': noConfigSpec('s', ['s', 'm'], 'dashboard'),

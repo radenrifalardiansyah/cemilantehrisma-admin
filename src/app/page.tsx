@@ -354,7 +354,7 @@ export default function AdminPage() {
   // LoginRequestWatcher.tsx). Lihat ForceLogoutOverlay.tsx. Beda dari loginErr: ini muncul SETELAH
   // sempat authed, bukan saat mengisi form login.
   const [forceLogoutReason, setForceLogoutReason] = useState<string | null>(null);
-  const [authUser, setAuthUser] = useState<{ username: string; role: string; email: string | null; avatar: string | null } | null>(null);
+  const [authUser, setAuthUser] = useState<{ username: string; role: string; email: string | null; avatar: string | null; fullName?: string } | null>(null);
   const [permissions, setPermissions] = useState<Record<string, Partial<Record<Action, boolean>>>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
   const [modules, setModules] = useState<ModuleDoc[]>([]);
@@ -774,7 +774,7 @@ export default function AdminPage() {
     if (res.status === 401) return false;
     if (!res.ok) throw new Error(`/api/me ${res.status}`);
     const { user, permissions, superAdmin } = await res.json() as {
-      user: { username: string; role: string; email: string | null; avatar: string | null; uiLayout?: string | null; uiAppearance?: unknown; uiPins?: unknown; uiWidgets?: unknown };
+      user: { username: string; role: string; email: string | null; avatar: string | null; fullName?: string; uiLayout?: string | null; uiAppearance?: unknown; uiPins?: unknown; uiWidgets?: unknown };
       permissions: Record<string, Partial<Record<Action, boolean>>>;
       superAdmin: boolean;
     };
@@ -1884,6 +1884,7 @@ export default function AdminPage() {
       role={authUser?.role}
       email={authUser?.email ?? null}
       avatar={authUser?.avatar ?? null}
+      fullName={authUser?.fullName}
       onProfileUpdated={patch => setAuthUser(u => u ? { ...u, ...patch } : u)}
       modules={modules}
       menus={menus}

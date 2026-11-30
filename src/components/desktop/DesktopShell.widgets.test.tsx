@@ -17,12 +17,13 @@ vi.mock('next/image', () => ({ default: () => null }));
 const groups: DesktopGroup[] = [{ id: 'm1', label: 'Utama', items: [{ tab: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard, color: '#D4691E', windowed: true, badge: 0 }] }];
 
 const clock = (id = 'clk00001', col = 0, row = 0, size: 's' | 'm' = 's'): WidgetInstance => ({ id, type: 'clock', col, row, size, config: {} });
+const welcome = (id = 'wel00001', col = 0, row = 0): WidgetInstance => ({ id, type: 'welcome', col, row, size: 'm', config: {} });
 const note = (id = 'not00001', col = 2, row = 0, size: 'm' | 'l' = 'm', text = ''): WidgetInstance => ({ id, type: 'note', col, row, size, config: { text } });
 
 const notes: string[] = [];
 let lastList: readonly WidgetInstance[] = [];
 
-function Harness({ skin = 'windows', initial = [], noApi = false, navTo }: { skin?: DesktopSkin; initial?: WidgetInstance[]; noApi?: boolean; navTo?: string }) {
+function Harness({ skin = 'windows', initial = [], noApi = false, navTo, fullName }: { skin?: DesktopSkin; initial?: WidgetInstance[]; noApi?: boolean; navTo?: string; fullName?: string }) {
   const { wm, dispatch } = useWindowManager({ enabled: true, skin, activeTab: navTo ?? 'dashboard', navNonce: navTo ? 1 : 0 });
   const [list, setList] = useState<WidgetInstance[]>(initial);
   useEffect(() => { lastList = list; });
@@ -39,7 +40,7 @@ function Harness({ skin = 'windows', initial = [], noApi = false, navTo }: { ski
     resize: (t, r) => dispatch({ type: 'resize', tabId: t, ...r }), arrange: () => dispatch({ type: 'arrange' }), closeAll: () => dispatch({ type: 'closeAll' }), dispatch,
   };
   return (
-    <DesktopShell skin={skin} layout={skin} wm={wm} groups={groups} content={{ dashboard: <div>Isi</div> }} username="rifal" avatar={null} roleLabel="Admin" storeUrl="https://x"
+    <DesktopShell skin={skin} layout={skin} wm={wm} groups={groups} content={{ dashboard: <div>Isi</div> }} username="rifal" fullName={fullName} avatar={null} roleLabel="Admin" storeUrl="https://x"
       renderBell={() => <button aria-label="Notifikasi">bel</button>} actions={actions} widgets={noApi ? undefined : api}
       onPickMenu={() => {}} onChangeLayout={() => {}} onEditProfile={() => {}} onAbout={() => {}} onLogout={() => {}} />
   );
@@ -130,17 +131,26 @@ describe('tambah widget lewat klik kanan wallpaper', () => {
   it('menu desktop memuat "Tambah widget: ..."; memilihnya menambah di slot bebas pertama; wallpaper tetap menu desktop', () => {
     render(<Harness />);
     rightClick(q('.dsk-root')!);
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Tambah widget: Jam & tanggal', 'Tambah widget: Catatan tempel']));
+    expect(menuLabels()).toEqual(expect.arrayContaining(['Tambah widget: Catatan tempel']));
     expect(menuLabels().some(l => l.includes('Personalisasi') || l.includes('Pintasan keyboard'))).toBe(true);
-    click(menuItem('Tambah widget: Jam & tanggal'));
+    click(menuItem('Tambah widget: Catatan tempel'));
     expect(q('.dsk-ctx')).toBeNull();
     expect(lastList).toHaveLength(1);
-    expect(lastList[0]).toMatchObject({ type: 'clock', col: 0, row: 0, size: 's' });
+    expect(lastList[0]).toMatchObject({ type: 'note', col: 0, row: 0, size: 'm', config: { text: '' } });
+    expect(lastList[0].id).toMatch(/^[a-z0-9]{8}$/);
     expect(qa('.dsk-wg')).toHaveLength(1);
     rightClick(q('.dsk-root')!);
     click(menuItem('Tambah widget: Catatan tempel'));
-    expect(lastList[1]).toMatchObject({ type: 'note', col: 2, row: 0, size: 'm', config: { text: '' } });
-    expect(lastList[1].id).toMatch(/^[a-z0-9]{8}$/);
+    expect(lastList[1]).toMatchObject({ type: 'note', col: 4, row: 0, size: 'm' });
+  });
+
+  it('"Jam & tanggal" tidak ditawarkan lagi di menu tambah, tetapi widget jam yang sudah tersimpan tetap tampil dan valid', () => {
+    render(<Harness initial={[clock()]} />);
+    expect(qa('.dsk-wg')).toHaveLength(1);
+    expect(card('clk00001').getAttribute('aria-label')).toBe('Jam & tanggal');
+    rightClick(q('.dsk-root')!);
+    expect(menuLabels().some(l => l.includes('Jam & tanggal'))).toBe(false);
+    expect(menuLabels()).toContain('Tambah widget: Catatan tempel');
   });
 
   it('klik kanan area kosong di antara widget (target = wallpaper) tetap menu desktop; klik kanan kartu = menu widget saja', () => {
@@ -157,7 +167,6 @@ describe('tambah widget lewat klik kanan wallpaper', () => {
     render(<Harness initial={full} />);
     expect(vp('windows')).toEqual({ cols: 8, rows: 5 });
     rightClick(q('.dsk-root')!);
-    expect((menuItem('Tambah widget: Jam & tanggal') as HTMLButtonElement).disabled).toBe(true);
     expect((menuItem('Tambah widget: Catatan tempel') as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -166,7 +175,7 @@ describe('tambah widget lewat klik kanan wallpaper', () => {
     const many = Array.from({ length: MAX_WIDGETS }, (_, i) => clock(`c${i}`, 0, 0));
     render(<Harness initial={many} />);
     rightClick(q('.dsk-root')!);
-    expect((menuItem('Tambah widget: Jam & tanggal') as HTMLButtonElement).disabled).toBe(true);
+    expect((menuItem('Tambah widget: Catatan tempel') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -378,5 +387,36 @@ describe('active widget mengikuti "wallpaper terlihat"', () => {
       click(q('.dsk-win .dsk-wb[aria-label="Pulihkan"]'));            // pulihkan
       expect(vi.getTimerCount()).toBe(running);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('pencatatan "terakhir dibuka" (kartu Sambutan)', () => {
+  it('jendela baru yang muncul dicatat per pengguna; jendela yang sudah ada saat mount, dikecilkan lalu dipulihkan, atau fokus ulang tidak dicatat ulang', () => {
+    localStorage.clear();
+    render(<Harness initial={[clock()]} />);
+    expect(localStorage.getItem('ui-recent-tabs:rifal')).toBeNull();
+    render(<Harness initial={[clock()]} navTo="dashboard" />);                  // jendela Dashboard dibuka
+    const read = () => JSON.parse(localStorage.getItem('ui-recent-tabs:rifal') ?? '[]') as { tab: string; ts: number }[];
+    expect(read().map(r => r.tab)).toEqual(['dashboard']);
+    const ts0 = read()[0].ts;
+    click(q('.dsk-win .dsk-wb[aria-label="Kecilkan"]'));
+    click(q('.dsk-tbtn[aria-label="Dashboard"]'));                               // pulihkan: bukan dibuka dari nol
+    expect(read()).toHaveLength(1); expect(read()[0].ts).toBe(ts0);
+    click(q('.dsk-win .dsk-wb.x'));                                              // tutup, lalu buka lagi: dicatat
+    expect(qa('.dsk-win')).toHaveLength(0);
+    click(q('button[aria-label="Buka Dashboard"]'));
+    expect(read().map(r => r.tab)).toEqual(['dashboard']);                       // unik per tab
+    expect(read()[0].ts).toBeGreaterThanOrEqual(ts0);
+  });
+  it('sapaan kartu Sambutan memakai nama depan dari nama lengkap profil, bukan username', () => {
+    render(<Harness initial={[welcome()]} fullName="Budi Santoso" />);
+    const greet = card('wel00001').textContent ?? '';
+    expect(greet).toMatch(/Selamat (pagi|siang|sore|malam), Budi/);
+    expect(greet).not.toContain('Santoso');
+    expect(greet.toLowerCase()).not.toContain('rifal');
+  });
+  it('tanpa nama lengkap, sapaan memakai username (fallback)', () => {
+    render(<Harness initial={[welcome()]} />);
+    expect(card('wel00001').textContent ?? '').toMatch(/Selamat (pagi|siang|sore|malam), [Rr]ifal/);
   });
 });
