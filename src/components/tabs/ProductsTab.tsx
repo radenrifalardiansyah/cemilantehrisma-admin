@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Reorder } from 'framer-motion';
 import Image from 'next/image';
 import {
-  Plus, Pencil, Trash2, X, Check, Loader2, ImagePlus,
+  Plus, Pencil, Copy, Trash2, X, Check, Loader2, ImagePlus,
   Package, Search, QrCode,
   ChevronLeft, ChevronRight, ImageIcon, Upload,
   Eye, EyeOff,
@@ -374,6 +374,17 @@ export default function ProductsTab({ creds }: { creds: string }) {
   // ── Product CRUD ──────────────────────────────────────────────────
   const openNew   = () => { setEditing({ id: '', ...EMPTY_PRODUCT, category: categories[0]?.id ?? '' }); setIsNew(true); };
   const openEdit  = (p: FireProduct) => { setEditing({ ...p }); setIsNew(false); };
+  // Salin produk: buka form "Tambah Produk" berisi data produk asal. Yang TIDAK ikut disalin: id, kode (SKU/barcode
+  // harus unik per produk), QR (dibuat dari id baru), stok (mulai 0, koreksi lewat menu Stok), urutan, dan status
+  // tayang (salinan draft sampai ditinjau). Foto memakai URL yang sama (hapus produk tidak menghapus aset).
+  const openCopy  = (p: FireProduct) => {
+    setEditing({
+      ...EMPTY_PRODUCT, ...p, id: '', name: `${p.name} (Salinan)`, code: '', qrUrl: undefined, order: undefined,
+      details: p.details.length ? [...p.details] : [''], imageUrls: [...p.imageUrls],
+      stockQty: 0, stock: p.openPO ? 'open_po' : 'habis', published: false,
+    });
+    setIsNew(true);
+  };
   const closeEdit = () => { setEditing(null); setIsNew(false); };
 
   const handleDetailChange = (idx: number, val: string) => {
@@ -1044,6 +1055,11 @@ export default function ProductsTab({ creds }: { creds: string }) {
                                 <Pencil size={13} />
                               </button>
                             </Tooltip>
+                            <Tooltip label="Salin produk">
+                              <button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-2" style={{ color: 'var(--text-secondary)' }}>
+                                <Copy size={13} />
+                              </button>
+                            </Tooltip>
                             <Tooltip label="Hapus">
                               <button aria-label="Hapus" onClick={() => del(p.id, p.name)} className="btn-ghost p-2" style={{ color: 'var(--danger)' }}>
                                 <Trash2 size={13} />
@@ -1136,6 +1152,11 @@ export default function ProductsTab({ creds }: { creds: string }) {
                               <Tooltip label="Edit">
                                 <button aria-label="Edit" onClick={() => openEdit(p)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}>
                                   <Pencil size={12} />
+                                </button>
+                              </Tooltip>
+                              <Tooltip label="Salin produk">
+                                <button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-1.5" style={{ color: 'var(--text-secondary)' }}>
+                                  <Copy size={12} />
                                 </button>
                               </Tooltip>
                               <Tooltip label="Hapus">
