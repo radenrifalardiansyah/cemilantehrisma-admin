@@ -391,6 +391,8 @@ export default function AdminPage() {
   // Naik tiap "Buka jurnal" supaya jendela Dompet Lapak yang sudah terbuka (termasuk yang sedang di ringkasan) memuat ulang pilihan lapaknya.
   const [journalSeq, setJournalSeq] = useState(0);
   const [highlightInvoice, setHighlightInvoice] = useState<string | null>(null);
+  // Naik tiap "Tambah Pesanan PO" di PO Berperiode: Kasir menyalakan mode Pesanan PO saat tab dibuka.
+  const [poKasirNonce, setPoKasirNonce] = useState(0);
   const [highlightOrderId, setHighlightOrderId] = useState<string | null>(null);
   const [highlightMaterialId, setHighlightMaterialId] = useState<string | null>(null);
   // Permintaan membuka sub-tab Bahan Baku (banner/notifikasi Hutang Supplier).
@@ -1837,7 +1839,7 @@ export default function AdminPage() {
       )}
       {tab === 'mitra-report' && <MitraDailyReportTab creds={creds} />}
       {tab === 'wa-forward' && <WaForwardTab creds={creds} can={(a: Action) => can('wa-forward', a)} />}
-      {tab === 'po-periods' && <PoPeriodsTab creds={creds} can={(a: Action) => can('po-periods', a)} onOpenOrder={invoiceNo => { setHighlightInvoice(invoiceNo); setActiveTab('orders'); }} />}
+      {tab === 'po-periods' && <PoPeriodsTab creds={creds} can={(a: Action) => can('po-periods', a)} onOpenOrder={invoiceNo => { setHighlightInvoice(invoiceNo); setActiveTab('orders'); }} onAddOrder={can('pos', 'create') ? () => { setPoKasirNonce(n => n + 1); setActiveTab('pos'); } : undefined} />}
       {tab === 'consign'    && <TitipJualTab  creds={creds} mode="main" can={(a: Action) => can('consign', a)} onOpenJournal={id => { setJournalStallId(id); setJournalSeq(n => n + 1); setActiveTab('consign-journal'); }} />}
       {tab === 'consign-opname' && <TitipJualTab creds={creds} mode="opname" can={(a: Action) => can('consign-opname', a)} />}
       {tab === 'consign-journal' && <TitipJualTab creds={creds} mode="journal" can={(a: Action) => can('consign-journal', a)} journalStallId={journalStallId} journalSeq={journalSeq} />}
@@ -1916,6 +1918,7 @@ export default function AdminPage() {
           onGoToOrders={() => setActiveTab('orders')}
           onRefresh={() => fetchDash()}
           onRefreshStock={refreshPosStock}
+          poRequestNonce={poKasirNonce}
         />
       )}
     >

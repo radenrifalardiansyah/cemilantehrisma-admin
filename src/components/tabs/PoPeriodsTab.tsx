@@ -178,7 +178,7 @@ function usePager<T>(items: T[], unit: string) {
   return { rows: items.slice(offset, offset + size), offset, node };
 }
 
-export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: string; can: (a: Action) => boolean; onOpenOrder?: (invoiceNo: string) => void }) {
+export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { creds: string; can: (a: Action) => boolean; onOpenOrder?: (invoiceNo: string) => void; onAddOrder?: () => void }) {
   const toast = useToast();
   const confirm = useConfirm();
   const canCreate = can('create'), canEdit = can('edit'), canDelete = can('delete');
@@ -327,7 +327,7 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
       <>
         {topbar}
         <PeriodDetailView key={detailId} creds={creds} id={detailId} rev={detailRev} summary={row} canEdit={canEdit} canDelete={canDelete} busy={busy}
-          onBack={() => setDetailId(null)} onAction={runAction} onEdit={openEdit} onDelete={deletePeriod} onOpenOrder={onOpenOrder} />
+          onBack={() => setDetailId(null)} onAction={runAction} onEdit={openEdit} onDelete={deletePeriod} onOpenOrder={onOpenOrder} onAddOrder={onAddOrder} />
         {formModal}
         {reopenModal}
       </>
@@ -408,10 +408,10 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
 }
 
 // ───────────────────────── Detail periode ─────────────────────────
-function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, onBack, onAction, onEdit, onDelete, onOpenOrder }: {
+function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, onBack, onAction, onEdit, onDelete, onOpenOrder, onAddOrder }: {
   creds: string; id: string; rev: number; summary?: PeriodRow; canEdit: boolean; canDelete: boolean; busy: string | null;
   onBack: () => void; onAction: (p: ActionTarget, a: 'open' | 'close' | 'reopen') => void;
-  onEdit: (id: string) => void; onDelete: (p: { id: string; name: string }) => void; onOpenOrder?: (invoiceNo: string) => void;
+  onEdit: (id: string) => void; onDelete: (p: { id: string; name: string }) => void; onOpenOrder?: (invoiceNo: string) => void; onAddOrder?: () => void;
 }) {
   const [detail, setDetail] = useState<PeriodDetail | null>(null);
   const [error, setError] = useState('');
@@ -496,6 +496,11 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
                     {p.status === 'open' && (
                       <Tooltip label={detail ? 'Bagikan pengumuman PO ke WhatsApp (pilih grup atau kontak)' : 'Memuat produk…'}>
                         <button onClick={shareAnnouncement} disabled={!detail || !p.effectiveOpen} className="btn-primary text-xs"><MessageCircle size={13} /> Bagikan WA</button>
+                      </Tooltip>
+                    )}
+                    {onAddOrder && p.status === 'open' && (
+                      <Tooltip label={p.effectiveOpen ? 'Input pesanan PO manual lewat Kasir (mode Pesanan PO)' : 'Periode belum/sudah di luar jam buka: tidak bisa menerima pesanan'}>
+                        <button onClick={onAddOrder} disabled={!p.effectiveOpen} className="btn-primary text-xs"><Plus size={13} /> Tambah Pesanan PO</button>
                       </Tooltip>
                     )}
                     {p.status !== 'draft' && (

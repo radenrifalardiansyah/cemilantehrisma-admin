@@ -343,11 +343,13 @@ interface PosTabProps {
   onGoToOrders: () => void;
   onRefresh: () => Promise<void> | void;
   onRefreshStock: () => Promise<void> | void;
+  /** Naik = permintaan menyalakan mode Pesanan PO (dari tombol "Tambah Pesanan PO" di PO Berperiode). */
+  poRequestNonce?: number;
 }
 
 export default function PosTab({
   creds, posProducts, posCategories, resellerList, customerList, bankOptions,
-  isActive, productsLoading = false, username, onCartChange, onGoToOrders, onRefresh, onRefreshStock,
+  isActive, productsLoading = false, username, onCartChange, onGoToOrders, onRefresh, onRefreshStock, poRequestNonce = 0,
 }: PosTabProps) {
   const [posView,      setPosView]      = useState<PosView>('products');
   const [activeCat,    setActiveCat]    = useState<string>('semua');
@@ -866,6 +868,18 @@ export default function PosTab({
       if (!period && poOnRef.current) { poOnRef.current = false; setPoOn(false); setCart([]); toast.error('Periode PO sudah tutup. Keranjang PO dikosongkan.'); }
     })
     .catch(() => { /* jaringan: pertahankan data terakhir */ });
+  // Permintaan dari PO Berperiode ("Tambah Pesanan PO"): nyalakan mode PO. Keranjang non-PO yang sedang berisi tidak dibuang diam-diam.
+  const handledPoRequest = useRef(0);
+  useEffect(() => {
+    if (poRequestNonce === handledPoRequest.current) return;
+    handledPoRequest.current = poRequestNonce;
+    loadPoActive();
+    if (poOnRef.current) return;
+    if (hasCart) { toast.error('Keranjang masih berisi. Kosongkan dulu, lalu nyalakan "Pesanan PO" untuk menambah pesanan PO.'); return; }
+    poOnRef.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reaksi terhadap permintaan eksternal (nonce dari PO Berperiode), bukan state turunan
+    setPoOn(true); setCatalogMode('toko'); setActiveCat('semua');
+  }, [poRequestNonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const pollStock = () => { if (isActive) { Promise.resolve(onRefreshStock()).catch(() => {}); loadConsignCatalog(); loadPoActive(); } };
   useVisiblePolling(pollStock, STOCK_POLL_MS, [isActive]);
 
