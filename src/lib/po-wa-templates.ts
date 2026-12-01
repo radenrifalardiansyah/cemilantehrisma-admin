@@ -137,3 +137,51 @@ export function buildPoAnnouncement(p: PoAnnouncePeriod, items: PoAnnounceItem[]
 
 /** Tautan bagikan WhatsApp (tanpa nomor): pemilik memilih kontak/grup di WhatsApp lalu menekan Kirim sendiri. */
 export const poShareLink = (message: string) => `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+
+// ── Rekap pesanan PO untuk admin (kirim WA ke nomor admin/toko): siapa saja yang pesan dan produk apa yang harus disiapkan. ──
+
+export interface PoAdminOrder {
+  customerName: string; customerPhone?: string | null;
+  items: { name: string; weight?: string; qty: number }[];
+  total: number; status: string; paymentStatus: string;
+}
+
+const isDone = (status: string) => status === 'selesai' || status === 'done';
+const byName = (a: string, b: string) => a.localeCompare(b, 'id', { sensitivity: 'base', numeric: true });
+
+/** Total per produk yang MASIH harus disiapkan (pesanan belum selesai), urut abjad. */
+export function poPrepTotals(orders: PoAdminOrder[]): { label: string; qty: number }[] {
+  const m = new Map<string, number>();
+  for (const o of orders) {
+    if (o.status === 'dibatalkan' || isDone(o.status)) continue;
+    for (const it of o.items) {
+      const label = `${it.name}${it.weight ? ` (${it.weight})` : ''}`;
+      m.set(label, (m.get(label) ?? 0) + it.qty);
+    }
+  }
+  return [...m].map(([label, qty]) => ({ label, qty })).sort((a, b) => byName(a.label, b.label));
+}
+
+/**
+ * Pesan rekap untuk admin. `maxEncoded` membatasi panjang setelah URL-encode (tautan WhatsApp terlalu panjang bisa gagal):
+ * bila daftar pemesan terlalu panjang, yang dikirim hanya ringkasan produk + jumlah pemesan.
+ */
+export function buildPoAdminSummary(p: PoWaPeriod & { closesAt?: string | null }, orders: PoAdminOrder[], now: Date = new Date(), maxEncoded = 5500): string {
+  const active = orders.filter(o => o.status !== 'dibatalkan');
+  const prep = poPrepTotals(active);
+  const prepQty = prep.reduce((n, x) => n + x.qty, 0);
+  const pickup = pickupLine(p);
+  const head = [`*REKAP PO ${p.name}*`, `Per ${formatWibDateTime(now.toISOString())}`, `Pemesan: ${active.length} pesanan`];
+  const prepBlock = prep.length === 0
+    ? ['*Yang perlu disiapkan*', 'Belum ada pesanan yang perlu disiapkan.']
+    : ['*Yang perlu disiapkan*', ...prep.map(x => `- ${x.label}: ${x.qty} pcs`), `Total: ${prepQty} pcs`];
+  const tail = [pickup].filter(Boolean);
+  const peopleLines = [...active].map((o, i) => {
+    const items = o.items.map(it => `${it.name}${it.weight ? ` (${it.weight})` : ''} x${it.qty}`).join(', ');
+    const flags = [isDone(o.status) ? 'selesai' : '', o.paymentStatus === 'lunas' ? 'lunas' : 'belum lunas'].filter(Boolean).join(', ');
+    return `${i + 1}. ${o.customerName}: ${items} - ${rp(o.total)} (${flags})`;
+  });
+  const full = [...head, '', '*Daftar pemesan*', ...peopleLines, '', ...prepBlock, '', ...tail].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (encodeURIComponent(full).length <= maxEncoded) return full;
+  return [...head, '', ...prepBlock, '', 'Daftar pemesan lengkap ada di menu PO Berperiode > Peserta (atau ekspor Excel).', '', ...tail].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}

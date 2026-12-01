@@ -11,7 +11,7 @@ import TopbarPortal from '@/components/TopbarPortal';
 import PageLoader from '@/components/PageLoader';
 import Pagination from '@/components/Pagination';
 import ViewToggle from '@/components/ViewToggle';
-import { useViewMode } from '@/lib/useViewMode';
+import { useViewMode, type ViewMode } from '@/lib/useViewMode';
 import { HEADER_BTN_H } from '@/lib/ui-constants';
 import Modal from '@/components/Modal';
 import Field from '@/components/Field';
@@ -25,8 +25,8 @@ import {
   buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, poDiscountPct, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
   type FormItem, type PeriodForm, type PoStatus,
 } from '@/lib/po-periods-ui';
-import { buildPoAnnouncement, buildPoMessage, formatPickupDate, poShareLink, poWaLink, type PoWaKind } from '@/lib/po-wa-templates';
-import { SITE_URL } from '@/lib/branding';
+import { buildPoAdminSummary, buildPoAnnouncement, buildPoMessage, formatPickupDate, poShareLink, poWaLink, type PoWaKind } from '@/lib/po-wa-templates';
+import { SITE_URL, WHATSAPP_NUMBER } from '@/lib/branding';
 
 interface PeriodRow {
   id: string; name: string; opensAt: string; closesAt: string; status: PoStatus; effectiveOpen: boolean;
@@ -416,6 +416,13 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
   const [detail, setDetail] = useState<PeriodDetail | null>(null);
   const [error, setError] = useState('');
   const [sub, setSub] = useState<SubTab>('ringkasan');
+  const [itemsView, setItemsView] = useViewMode('po-items');
+  const [partView, setPartView] = useViewMode('po-participants');
+  const [recapView, setRecapView] = useViewMode('po-recap');
+  const view = sub === 'ringkasan' ? itemsView : sub === 'peserta' ? partView : recapView;
+  const setView = sub === 'ringkasan' ? setItemsView : sub === 'peserta' ? setPartView : setRecapView;
+  const [sendingAdmin, setSendingAdmin] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     let alive = true;
@@ -430,6 +437,27 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
   const badge = p ? periodBadge(p) : null;
   const orderCount = summary?.orderCount ?? 0;
   // Pengumuman PO untuk dibagikan (tanpa nomor tujuan): pemilik memilih grup/kontak di WhatsApp lalu menekan Kirim sendiri.
+  // Rekap untuk admin: siapa saja yang pesan dan produk apa yang harus disiapkan. Data diambil segar saat diklik; WhatsApp dibuka
+  // ke nomor WA toko (Pengaturan) dengan pesan terisi, admin yang menekan Kirim (tidak ada pengiriman otomatis).
+  const sendToAdmin = async () => {
+    if (!detail) return;
+    setSendingAdmin(true);
+    try {
+      const [ro, rs] = await Promise.all([
+        fetch(`/api/po-periods/${detail.id}/orders`, { headers: { 'x-admin-auth': creds }, cache: 'no-store' }),
+        fetch('/api/settings', { headers: { 'x-admin-auth': creds }, cache: 'no-store' }).catch(() => null),
+      ]);
+      const od = await ro.json().catch(() => ({}));
+      if (!ro.ok) { toast.error(od.error ?? 'Gagal memuat pesanan PO.'); return; }
+      const settings = rs && rs.ok ? ((await rs.json().catch(() => ({}))) as { settings?: { whatsapp?: string } }).settings : undefined;
+      const text = buildPoAdminSummary(
+        { name: detail.name, pickupDate: toDateOnly(detail.pickupDate), pickupNote: detail.pickupNote, paymentNote: detail.paymentNote },
+        (od.orders ?? []) as Participant[],
+      );
+      const link = poWaLink(settings?.whatsapp?.trim() || WHATSAPP_NUMBER, text) ?? poShareLink(text);
+      window.open(link, '_blank', 'noopener,noreferrer');
+    } catch { toast.error('Gagal menyiapkan rekap. Periksa koneksi lalu coba lagi.'); } finally { setSendingAdmin(false); }
+  };
   const shareAnnouncement = () => {
     if (!detail) return;
     const text = buildPoAnnouncement(
@@ -470,6 +498,11 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
                         <button onClick={shareAnnouncement} disabled={!detail || !p.effectiveOpen} className="btn-primary text-xs"><MessageCircle size={13} /> Bagikan WA</button>
                       </Tooltip>
                     )}
+                    {p.status !== 'draft' && (
+                      <Tooltip label="Kirim rekap pemesan dan produk yang harus disiapkan ke WhatsApp admin">
+                        <button onClick={sendToAdmin} disabled={!detail || sendingAdmin} className="btn-ghost text-xs">{sendingAdmin ? <Loader2 size={13} className="animate-spin" /> : <MessageCircle size={13} />} Kirim WA ke Admin</button>
+                      </Tooltip>
+                    )}
                     {canEdit && p.status === 'open' && <button onClick={() => onAction(p, 'close')} disabled={!!busy} className="btn-ghost text-xs"><Square size={13} /> Tutup</button>}
                     {canEdit && p.status === 'closed' && <button onClick={() => onAction(p, 'reopen')} disabled={!!busy} className="btn-primary text-xs"><RotateCcw size={13} /> Buka kembali</button>}
                     {canDelete && (
@@ -487,15 +520,18 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
                 )}
               </div>
 
-              <div className="flex gap-2 overflow-x-auto thin-scrollbar" role="tablist" aria-label="Bagian periode">
-                {([['ringkasan', 'Produk & Kuota'], ['peserta', 'Peserta'], ['rekap', 'Rekap Produksi']] as const).map(([k, label]) => (
-                  <button key={k} role="tab" aria-selected={sub === k} className={`tab-chip ${sub === k ? 'active' : ''}`} onClick={() => setSub(k)}>{label}</button>
-                ))}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex gap-2 overflow-x-auto thin-scrollbar" role="tablist" aria-label="Bagian periode">
+                  {([['ringkasan', 'Produk & Kuota'], ['peserta', 'Peserta'], ['rekap', 'Rekap Produksi']] as const).map(([k, label]) => (
+                    <button key={k} role="tab" aria-selected={sub === k} className={`tab-chip ${sub === k ? 'active' : ''}`} onClick={() => setSub(k)}>{label}</button>
+                  ))}
+                </div>
+                <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
               </div>
 
-              {sub === 'ringkasan' && <ItemsPanel detail={detail} error={error} />}
-              {sub === 'peserta' && detail && <ParticipantsPanel creds={creds} detail={detail} rev={rev} onOpenOrder={onOpenOrder} />}
-              {sub === 'rekap' && detail && <RecapPanel creds={creds} detail={detail} rev={rev} />}
+              {sub === 'ringkasan' && <ItemsPanel detail={detail} error={error} view={itemsView} />}
+              {sub === 'peserta' && detail && <ParticipantsPanel creds={creds} detail={detail} rev={rev} view={partView} onOpenOrder={onOpenOrder} />}
+              {sub === 'rekap' && detail && <RecapPanel creds={creds} detail={detail} rev={rev} view={recapView} />}
               {sub !== 'ringkasan' && !detail && (error ? <div className="card p-6 text-center text-sm" style={{ color: 'var(--danger)' }}>{error}</div> : <PageLoader compact />)}
             </>
           )}
@@ -547,14 +583,12 @@ function ReopenModal({ target, onClose, onConfirm }: { target: ActionTarget; onC
   );
 }
 
-function ItemsPanel({ detail, error }: { detail: PeriodDetail | null; error: string }) {
-  const [view, setView] = useViewMode('po-items');
+function ItemsPanel({ detail, error, view }: { detail: PeriodDetail | null; error: string; view: ViewMode }) {
   const pager = usePager(detail?.items ?? [], 'produk');
   if (!detail) return error ? <div className="card p-6 text-center text-sm" style={{ color: 'var(--danger)' }}>{error}</div> : <PageLoader compact />;
   if (detail.items.length === 0) return <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini. Pakai Ubah untuk menambahkan produk dan kuota.</div>;
   return (
     <div className="space-y-3">
-      <div className="flex justify-end"><ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} /></div>
       <ListShell view={view}>
         {pager.rows.map((i, idx) => {
           const pct = poDiscountPct(i.catalogPrice, i.priceOverride);
@@ -582,13 +616,12 @@ function ItemsPanel({ detail, error }: { detail: PeriodDetail | null; error: str
 }
 
 // ───────────────────────── Peserta ─────────────────────────
-function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string; detail: PeriodDetail; rev: number; onOpenOrder?: (invoiceNo: string) => void }) {
+function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: string; detail: PeriodDetail; rev: number; view: ViewMode; onOpenOrder?: (invoiceNo: string) => void }) {
   const [rows, setRows] = useState<Participant[] | null>(null);
   const [error, setError] = useState('');
   const [withCancelled, setWithCancelled] = useState(false);
   const [kind, setKind] = useState<PoWaKind>('confirm');
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [view, setView] = useViewMode('po-participants');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -632,7 +665,6 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
           <input type="checkbox" checked={withCancelled} onChange={e => setWithCancelled(e.target.checked)} /> Tampilkan yang dibatalkan
         </label>
         <div className="ml-auto flex items-center gap-2 flex-wrap">
-          <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
           <button onClick={() => setBulkOpen(true)} disabled={reachable.length === 0} className="btn-primary text-sm"><MessageCircle size={14} /> Kirim ke semua peserta ({reachable.length})</button>
         </div>
       </div>
@@ -729,12 +761,11 @@ function BulkWaModal({ kind, targets, onClose }: { kind: PoWaKind; targets: { id
 }
 
 // ───────────────────────── Rekap produksi ─────────────────────────
-function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetail; rev: number }) {
+function RecapPanel({ creds, detail, rev, view }: { creds: string; detail: PeriodDetail; rev: number; view: ViewMode }) {
   const toast = useToast();
   const [data, setData] = useState<{ recap: RecapRow[]; totals: RecapTotals } | null>(null);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
-  const [view, setView] = useViewMode('po-recap');
   const pager = usePager(data?.recap ?? [], 'produk');
 
   const seq = useRef(0);
@@ -775,7 +806,6 @@ function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetai
           {totals.shortage > 0 && <span style={{ color: 'var(--danger)' }}>Kurang stok <b className="tabular text-sm">{totals.shortage}</b></span>}
         </div>
         <div className="ml-auto flex items-center gap-2 flex-wrap">
-          <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
           <button onClick={exportExcel} disabled={exporting} className="btn-ghost text-sm">{exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Ekspor Excel</button>
         </div>
       </div>

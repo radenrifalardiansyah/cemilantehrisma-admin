@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPoClosedMessage, buildPoConfirmMessage, buildPoMessage, buildPoReadyMessage, buildPoAnnouncement, formatPickupDate, formatWibDateTime, poShareLink, poWaLink } from './po-wa-templates';
+import { buildPoClosedMessage, buildPoConfirmMessage, buildPoMessage, buildPoReadyMessage, buildPoAdminSummary, buildPoAnnouncement, poPrepTotals, formatPickupDate, formatWibDateTime, poShareLink, poWaLink } from './po-wa-templates';
 
 const period = { name: 'Lebaran 2027', pickupDate: '2027-03-08', pickupNote: 'di toko pukul 09.00-15.00', paymentNote: 'Bayar saat ambil atau transfer BCA 123' };
 const order = { customerName: 'Sari', invoiceNo: 'INV-1', total: 45000, items: [{ name: 'Nastar', weight: '500g', qty: 2, subtotal: 40000 }, { name: 'Kastengel', qty: 1, subtotal: 5000 }] };
@@ -109,5 +109,39 @@ describe('buildPoAnnouncement urutan', () => {
     const lines = m.split('\n').filter(l => /^\d+\. /.test(l));
     expect(lines.map(l => l.replace(/^\d+\. /, '').split(' (')[0])).toEqual(['keripik Basreng', 'Mie Kremes BBQ', 'Mie Kremes Original']);
     expect(lines[0].startsWith('1. ')).toBe(true);
+  });
+});
+
+describe('rekap PO untuk admin', () => {
+  const o = (name: string, items: { name: string; weight?: string; qty: number }[], extra: Partial<{ total: number; status: string; paymentStatus: string }> = {}) =>
+    ({ customerName: name, items, total: 30000, status: 'baru', paymentStatus: 'belum_lunas', ...extra });
+  const orders = [
+    o('Sari', [{ name: 'Mie Kremes BBQ', weight: '150g', qty: 2 }, { name: 'Keripik Basreng', weight: '180 gram', qty: 1 }]),
+    o('Budi', [{ name: 'Mie Kremes BBQ', weight: '150g', qty: 3 }], { paymentStatus: 'lunas' }),
+    o('Selesai', [{ name: 'Mie Kremes BBQ', weight: '150g', qty: 9 }], { status: 'selesai' }),
+    o('Batal', [{ name: 'Mie Kremes BBQ', weight: '150g', qty: 7 }], { status: 'dibatalkan' }),
+  ];
+  it('total siapkan: abaikan dibatalkan dan selesai, urut abjad', () => {
+    expect(poPrepTotals(orders)).toEqual([{ label: 'Keripik Basreng (180 gram)', qty: 1 }, { label: 'Mie Kremes BBQ (150g)', qty: 5 }]);
+  });
+  it('memuat daftar pemesan (tanpa yang dibatalkan) dan produk yang perlu disiapkan', () => {
+    const m = buildPoAdminSummary({ name: 'Desember Ceria' }, orders, new Date('2026-12-01T05:00:00.000Z'));
+    expect(m).toContain('*REKAP PO Desember Ceria*');
+    expect(m).toContain('Pemesan: 3 pesanan');
+    expect(m).toContain('1. Sari: Mie Kremes BBQ (150g) x2, Keripik Basreng (180 gram) x1');
+    expect(m).toContain('(lunas)');
+    expect(m).not.toContain('Batal');
+    expect(m).toContain('- Mie Kremes BBQ (150g): 5 pcs');
+    expect(m).toContain('Total: 6 pcs');
+  });
+  it('terlalu panjang: hanya ringkasan produk, daftar pemesan dilewati', () => {
+    const many = Array.from({ length: 200 }, (_, i) => o(`Pembeli ${i}`, [{ name: 'Mie Kremes BBQ', weight: '150g', qty: 1 }]));
+    const m = buildPoAdminSummary({ name: 'X' }, many, new Date('2026-12-01T05:00:00.000Z'));
+    expect(m).not.toContain('*Daftar pemesan*');
+    expect(m).toContain('Mie Kremes BBQ (150g): 200 pcs');
+    expect(encodeURIComponent(m).length).toBeLessThan(5500);
+  });
+  it('tanpa pesanan: tetap menghasilkan pesan yang jelas', () => {
+    expect(buildPoAdminSummary({ name: 'X' }, [], new Date())).toContain('Belum ada pesanan yang perlu disiapkan.');
   });
 });
