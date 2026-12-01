@@ -41,7 +41,7 @@ interface Participant {
 interface RecapRow { productId: string; productName: string; quota: number; ordered: number; pending: number; remaining: number; warehouseStock: number; shortage: number }
 interface RecapTotals { quota: number; ordered: number; pending: number; remaining: number; shortage: number; orders: number }
 type ActionTarget = { id: string; name: string; opensAt: string; closesAt: string };
-interface ProductOpt { id: string; name: string; weight: string; price: number; stockQty: number }
+interface ProductOpt { id: string; name: string; weight: string; price: number; stockQty: number; published?: boolean }
 
 type SubTab = 'ringkasan' | 'peserta' | 'rekap';
 
@@ -675,7 +675,7 @@ function PeriodFormModal({ creds, mode, status, value, onChange, onClose, onSave
         const d = await r.json().catch(() => ({}));
         if (!alive) return;
         if (!r.ok) { setProdError(d.error ?? 'Gagal memuat produk.'); return; }
-        setProducts((d.products as ProductOpt[]).map(p => ({ id: p.id, name: p.name, weight: p.weight, price: p.price, stockQty: p.stockQty })));
+        setProducts((d.products as ProductOpt[]).map(p => ({ id: p.id, name: p.name, weight: p.weight, price: p.price, stockQty: p.stockQty ?? 0, published: p.published })));
       })
       .catch(() => { if (alive) setProdError('Gagal memuat produk.'); });
     return () => { alive = false; };
@@ -696,6 +696,13 @@ function PeriodFormModal({ creds, mode, status, value, onChange, onClose, onSave
     set({ items: v.items.map((it, i) => (i === idx ? { ...it, productId: p.id, name: p.name, weight: p.weight, catalogPrice: p.price, warehouseStock: p.stockQty, used: 0 } : it)) });
   };
   const patchRow = (idx: number, patch: Partial<FormItem>) => set({ items: v.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
+  // Pintasan: tambahkan semua produk tayang yang stoknya habis (belum ada di daftar) dengan kuota awal yang sama.
+  const [bulkQuota, setBulkQuota] = useState('10');
+  const soldOut = (products ?? []).filter(p => (p.stockQty ?? 0) <= 0 && p.published !== false && !chosen.has(p.id));
+  const addSoldOut = () => {
+    if (!/^\d+$/.test(bulkQuota.trim())) { setErr('Isi kuota awal berupa bilangan bulat (mis. 10).'); return; }
+    set({ items: [...v.items, ...soldOut.map(p => ({ productId: p.id, name: p.name, weight: p.weight, catalogPrice: p.price, warehouseStock: p.stockQty ?? 0, quota: bulkQuota.trim(), price: '', used: 0 }))] });
+  };
   const removeRow = (idx: number) => set({ items: v.items.filter((_, i) => i !== idx) });
 
   const submit = async () => {
@@ -777,6 +784,19 @@ function PeriodFormModal({ creds, mode, status, value, onChange, onClose, onSave
           <button type="button" onClick={addRow} disabled={!products} className="flex items-center gap-1 text-xs font-bold mt-2.5 disabled:opacity-40" style={{ color: 'var(--accent)' }}>
             <Plus size={12} /> Tambah Baris Produk
           </button>
+          {soldOut.length > 0 && (
+            <div className="mt-3 p-3 rounded-xl flex flex-wrap items-end gap-3" style={{ background: 'var(--surface-2)' }}>
+              <div className="flex-1 min-w-[200px]">
+                <p className="text-xs font-semibold">Produk stok habis ({soldOut.length})</p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Tambahkan semuanya sekaligus agar bisa dipesan lewat PO. Kuota dan harga tetap bisa diubah per baris.</p>
+              </div>
+              <div className="w-28">
+                <label className="field-label" htmlFor="bulk-quota">Kuota awal</label>
+                <NumberInput id="bulk-quota" className="input text-sm w-full" value={bulkQuota} onChange={setBulkQuota} placeholder="10" style={{ textAlign: 'right' }} />
+              </div>
+              <button type="button" onClick={addSoldOut} className="btn-ghost text-xs font-bold flex-shrink-0"><Plus size={12} /> Tambah semua stok habis</button>
+            </div>
+          )}
         </div>
         {err && <p className="text-sm rounded-xl px-3 py-2" role="alert" style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>{err}</p>}
       </div>
