@@ -4,15 +4,19 @@ import { useEffect, useRef } from 'react';
 import { LayoutGrid } from 'lucide-react';
 import AppTile from './AppTile';
 import type { DesktopItem } from './types';
+import { useDragReorder } from './use-drag-reorder';
 
 // Dock bawah (skin Mac): Launchpad + menu berjendela. Ikon membesar saat kursor mendekat, kecuali
 // pengguna memilih gerakan berkurang (prefers-reduced-motion).
-export default function Dock({ items, openTabs, launchpadOpen, onLaunchpad, onItem, onItemContext }: {
+export default function Dock({ items, openTabs, launchpadOpen, onLaunchpad, onItem, onItemContext, pinned, onMovePin }: {
   items: DesktopItem[]; openTabs: ReadonlySet<string>; launchpadOpen: boolean; onLaunchpad: () => void; onItem: (item: DesktopItem) => void;
+  /** Menu yang disematkan: hanya ini yang bisa digeser urutannya (jendela terbuka non-pin tidak). Bersama `onMovePin`. */
+  pinned?: ReadonlySet<string>; onMovePin?: (tab: string, target: string, after: boolean) => void;
   /** Klik kanan / tombol Menu pada item dock: membuka menu konteks. */
   onItemContext?: (item: DesktopItem, e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const dnd = useDragReorder(onMovePin, 'x');
   const buttons = () => Array.from(ref.current?.querySelectorAll<HTMLElement>('.dsk-dk') ?? []);
 
   const magnify = (e: React.MouseEvent) => {
@@ -50,7 +54,8 @@ export default function Dock({ items, openTabs, launchpadOpen, onLaunchpad, onIt
       </button>
       <span className="dsk-sep" aria-hidden="true" />
       {items.map(i => (
-        <button key={i.tab} type="button" className="dsk-dk" data-open={openTabs.has(i.tab)} aria-label={i.label} onClick={() => onItem(i)}
+        <button key={i.tab} type="button" className="dsk-dk" data-open={openTabs.has(i.tab)} data-drop={dnd.mark(i.tab)} data-dragging={dnd.dragging === i.tab ? 'true' : undefined}
+          aria-label={i.label} onClick={() => onItem(i)} {...dnd.bind(i.tab, !!pinned?.has(i.tab))}
           onContextMenu={onItemContext ? e => { e.preventDefault(); onItemContext(i, e); } : undefined}>
           <AppTile Icon={i.Icon} color={i.color} />
           <span className="tip">{i.label}</span>

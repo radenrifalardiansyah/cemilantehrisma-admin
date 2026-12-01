@@ -181,7 +181,7 @@ interface AppShellProps {
   renderPos?: (active: boolean) => React.ReactNode;
   /** Pengaturan tampilan Desktop (hook useAppearance di page.tsx). Hanya dipakai saat mode Desktop tampil. */
   /** Menu yang disematkan ke ikon meja/dock (efektif, berurutan) dan pengubahnya. Hanya dipakai saat mode Desktop tampil. */
-  pins?: { effective: readonly string[]; toggle: (tab: string) => void };
+  pins?: { effective: readonly string[]; toggle: (tab: string) => void; move?: (tab: string, target: string, after: boolean) => void };
   /** Widget tampilan depan Desktop (hook useWidgets di page.tsx + can). Hanya dipakai saat mode Desktop tampil. */
   widgets?: DesktopWidgetsApi;
   appearance?: {
@@ -1077,7 +1077,7 @@ export default function AppShell({
         <Suspense fallback={<DesktopBoot skin={layout === 'mac' ? 'mac' : 'windows'} appearance={appearance?.draft} />}>
         <DesktopShell
           skin={layout === 'mac' ? 'mac' : 'windows'} layout={layout} layoutBusy={layoutBusy}
-          pins={pins?.effective} onTogglePin={pins?.toggle} widgets={widgets} fullName={fullName}
+          pins={pins?.effective} onTogglePin={pins?.toggle} onMovePin={pins?.move} widgets={widgets} fullName={fullName}
           appearance={appearance?.draft} onOpenAppearance={appearance ? () => setAppearanceOpen(true) : undefined}
           wm={wm} groups={desktopGroups} content={windowContent}
           username={username} avatar={avatar} roleLabel={superAdmin ? 'Super Admin' : (role || 'Administrator')} storeUrl={MAIN_APP}

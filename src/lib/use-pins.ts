@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/Toast';
-import { MAX_PINS, effectivePins, isPinnable, readCachedPins, resolvePins, samePins, togglePin, writeCachedPins } from '@/lib/pins';
+import { MAX_PINS, effectivePins, isPinnable, movePin, readCachedPins, resolvePins, samePins, togglePin, writeCachedPins } from '@/lib/pins';
 
 const SAVE_TIMEOUT_MS = 15_000;
 
@@ -87,7 +87,15 @@ export function usePins(creds: string) {
     persist(next);
   }, [persist]);
 
+  // Geser urutan ikon (dock / ikon meja): menyimpan urutan baru lewat antrean yang sama dengan toggle.
+  const move = useCallback((tab: string, target: string, after: boolean) => {
+    const base = current.current;
+    const next = movePin(base, tab, target, after);
+    if (samePins(next, effectivePins(base))) return;
+    persist(next);
+  }, [persist]);
+
   const reset = useCallback(() => { persist(null); }, [persist]);
 
-  return { pins, effective: effectivePins(pins), toggle, reset, hydrate };
+  return { pins, effective: effectivePins(pins), toggle, move, reset, hydrate };
 }

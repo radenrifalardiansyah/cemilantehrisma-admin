@@ -1899,7 +1899,7 @@ export default function AdminPage() {
       renderWindowTab={renderTab}
       navNonce={navNonce}
       appearance={appearance}
-      pins={{ effective: pinsApi.effective, toggle: pinsApi.toggle }}
+      pins={{ effective: pinsApi.effective, toggle: pinsApi.toggle, move: pinsApi.move }}
       widgets={{ widgets: widgetsApi.widgets, apply: widgetsApi.apply, setConfig: widgetsApi.setConfig, notify: widgetsApi.notifyError, creds, can }}
       renderPos={active => (
         <PosTab

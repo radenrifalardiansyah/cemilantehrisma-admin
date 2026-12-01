@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPoClosedMessage, buildPoConfirmMessage, buildPoMessage, buildPoReadyMessage, formatPickupDate, poWaLink } from './po-wa-templates';
+import { buildPoClosedMessage, buildPoConfirmMessage, buildPoMessage, buildPoReadyMessage, buildPoAnnouncement, formatPickupDate, formatWibDateTime, poShareLink, poWaLink } from './po-wa-templates';
 
 const period = { name: 'Lebaran 2027', pickupDate: '2027-03-08', pickupNote: 'di toko pukul 09.00-15.00', paymentNote: 'Bayar saat ambil atau transfer BCA 123' };
 const order = { customerName: 'Sari', invoiceNo: 'INV-1', total: 45000, items: [{ name: 'Nastar', weight: '500g', qty: 2, subtotal: 40000 }, { name: 'Kastengel', qty: 1, subtotal: 5000 }] };
@@ -51,5 +51,39 @@ describe('poWaLink', () => {
     expect(poWaLink('', 'x')).toBeNull();
     expect(poWaLink(null, 'x')).toBeNull();
     expect(poWaLink('123', 'x')).toBeNull();
+  });
+});
+
+describe('pengumuman PO untuk dibagikan', () => {
+  const period = { name: 'PO Desember', closesAt: '2026-12-05T17:00:00.000Z', pickupDate: '2026-12-13', pickupNote: 'Pengambilan di Kantor', paymentNote: 'BCA 123 a.n. Sindy' };
+  const items = [{ name: 'Mie Kremes BBQ', weight: '150g', quota: 10, price: 10000 }, { name: 'Keripik Basreng', quota: 0, price: 15000 }];
+  it('waktu tutup dalam WIB (17.00 UTC = 00.00 WIB hari berikutnya)', () => {
+    expect(formatWibDateTime('2026-12-05T17:00:00.000Z')).toBe('Minggu, 6 Desember 2026 pukul 00.00 WIB');
+    expect(formatWibDateTime('2026-12-05T16:59:00.000Z')).toBe('Sabtu, 5 Desember 2026 pukul 23.59 WIB');
+    expect(formatWibDateTime('bukan tanggal')).toBe('');
+  });
+  it('memuat nama periode, tautan toko, batas tutup, produk berharga + kuota, pengambilan dan pembayaran', () => {
+    const m = buildPoAnnouncement(period, items, 'https://toko.test');
+    expect(m).toContain('*PO PO Desember DIBUKA!*');
+    expect(m).toContain('https://toko.test');
+    expect(m).toContain('Minggu, 6 Desember 2026 pukul 00.00 WIB');
+    expect(m).toContain('1. Mie Kremes BBQ (150g) - Rp10.000 (kuota 10)');
+    expect(m).toContain('2. Keripik Basreng - Rp15.000');
+    expect(m).not.toContain('Keripik Basreng - Rp15.000 (kuota');
+    expect(m).toContain('Pengambilan: Minggu, 13 Desember 2026, Pengambilan di Kantor.');
+    expect(m).toContain('Pembayaran: BCA 123 a.n. Sindy');
+    expect(m).not.toMatch(/\n{3,}/);
+  });
+  it('tanpa info ambil dan bayar: baris itu dihilangkan tanpa baris kosong ganda', () => {
+    const m = buildPoAnnouncement({ name: 'X', closesAt: '2026-12-05T17:00:00.000Z' }, items, 'https://t.test');
+    expect(m).not.toContain('Pengambilan');
+    expect(m).not.toContain('Pembayaran');
+    expect(m).not.toMatch(/\n{3,}/);
+  });
+  it('tautan bagikan tanpa nomor dan teks ter-encode utuh', () => {
+    const link = poShareLink('Halo & selamat #1\nbaris');
+    expect(link.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
+    expect(link).not.toContain('phone=');
+    expect(decodeURIComponent(link.split('text=')[1])).toBe('Halo & selamat #1\nbaris');
   });
 });

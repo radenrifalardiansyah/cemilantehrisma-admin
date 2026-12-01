@@ -93,3 +93,39 @@ export function poWaLink(phone: string | null | undefined, message: string): str
   if (!raw || !isValidIdMobile(raw)) return null;
   return `https://api.whatsapp.com/send?phone=${normalizePhone(raw)}&text=${encodeURIComponent(message)}`;
 }
+
+// ── Pengumuman PO untuk dibagikan (grup/status/kontak): tanpa nomor tujuan, WhatsApp yang meminta pemilik memilih penerima. ──
+
+export interface PoAnnounceItem { name: string; weight?: string; quota: number; remaining?: number; price: number }
+export interface PoAnnouncePeriod extends PoWaPeriod { opensAt?: string | null; closesAt: string }
+
+/** "Sabtu, 5 Desember 2026 pukul 23.59 WIB" dari ISO, selalu zona WIB (tidak bergantung zona perangkat). */
+export function formatWibDateTime(iso: string | null | undefined): string {
+  const d = new Date(iso ?? '');
+  if (Number.isNaN(d.getTime())) return '';
+  const wib = new Date(d.getTime() + 7 * 3600 * 1000);   // geser ke WIB lalu baca komponen UTC
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${DAYS[wib.getUTCDay()]}, ${wib.getUTCDate()} ${MONTHS[wib.getUTCMonth()]} ${wib.getUTCFullYear()} pukul ${pad(wib.getUTCHours())}.${pad(wib.getUTCMinutes())} WIB`;
+}
+
+export function buildPoAnnouncement(p: PoAnnouncePeriod, items: PoAnnounceItem[], siteUrl: string): string {
+  const pay = p.paymentNote?.trim();
+  const lines = items.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${rp(it.price)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
+  return [
+    `*PO ${p.name} DIBUKA!*`,
+    '',
+    `Pesan sekarang di: ${siteUrl}`,
+    `Pemesanan ditutup: ${formatWibDateTime(p.closesAt)}`,
+    '',
+    'Produk PO:',
+    ...lines,
+    '',
+    pickupLine(p),
+    pay ? `Pembayaran: ${pay}` : '',
+    '',
+    'Kuota terbatas, yuk pesan sebelum kehabisan!',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1)).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+/** Tautan bagikan WhatsApp (tanpa nomor): pemilik memilih kontak/grup di WhatsApp lalu menekan Kirim sendiri. */
+export const poShareLink = (message: string) => `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;

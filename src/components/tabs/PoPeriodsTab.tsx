@@ -9,6 +9,10 @@ import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
 import TopbarPortal from '@/components/TopbarPortal';
 import PageLoader from '@/components/PageLoader';
+import Pagination from '@/components/Pagination';
+import ViewToggle from '@/components/ViewToggle';
+import { useViewMode } from '@/lib/useViewMode';
+import { HEADER_BTN_H } from '@/lib/ui-constants';
 import Modal from '@/components/Modal';
 import Field from '@/components/Field';
 import NumberInput from '@/components/NumberInput';
@@ -21,7 +25,8 @@ import {
   buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
   type FormItem, type PeriodForm, type PoStatus,
 } from '@/lib/po-periods-ui';
-import { buildPoMessage, formatPickupDate, poWaLink, type PoWaKind } from '@/lib/po-wa-templates';
+import { buildPoAnnouncement, buildPoMessage, formatPickupDate, poShareLink, poWaLink, type PoWaKind } from '@/lib/po-wa-templates';
+import { SITE_URL } from '@/lib/branding';
 
 interface PeriodRow {
   id: string; name: string; opensAt: string; closesAt: string; status: PoStatus; effectiveOpen: boolean;
@@ -289,6 +294,16 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
   const p = detail ?? summary;
   const badge = p ? periodBadge(p) : null;
   const orderCount = summary?.orderCount ?? 0;
+  // Pengumuman PO untuk dibagikan (tanpa nomor tujuan): pemilik memilih grup/kontak di WhatsApp lalu menekan Kirim sendiri.
+  const shareAnnouncement = () => {
+    if (!detail) return;
+    const text = buildPoAnnouncement(
+      { name: detail.name, closesAt: detail.closesAt, pickupDate: toDateOnly(detail.pickupDate), pickupNote: detail.pickupNote, paymentNote: detail.paymentNote },
+      detail.items.map(i => ({ name: i.productName, weight: i.weight, quota: i.quota, price: i.priceOverride ?? i.catalogPrice })),
+      SITE_URL,
+    );
+    window.open(poShareLink(text), '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -315,6 +330,11 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
                   <div className="flex items-center gap-2 flex-wrap">
                     {canEdit && p.status !== 'closed' && <button onClick={() => onEdit(p.id)} disabled={busy === p.id + 'edit'} className="btn-ghost text-xs">{busy === p.id + 'edit' ? <Loader2 size={13} className="animate-spin" /> : <Pencil size={13} />} Ubah</button>}
                     {canEdit && p.status === 'draft' && <button onClick={() => onAction(p, 'open')} disabled={!!busy} className="btn-primary text-xs"><Play size={13} /> Buka</button>}
+                    {p.status === 'open' && (
+                      <Tooltip label={detail ? 'Bagikan pengumuman PO ke WhatsApp (pilih grup atau kontak)' : 'Memuat produk…'}>
+                        <button onClick={shareAnnouncement} disabled={!detail || !p.effectiveOpen} className="btn-primary text-xs"><MessageCircle size={13} /> Bagikan WA</button>
+                      </Tooltip>
+                    )}
                     {canEdit && p.status === 'open' && <button onClick={() => onAction(p, 'close')} disabled={!!busy} className="btn-ghost text-xs"><Square size={13} /> Tutup</button>}
                     {canEdit && p.status === 'closed' && <button onClick={() => onAction(p, 'reopen')} disabled={!!busy} className="btn-primary text-xs"><RotateCcw size={13} /> Buka kembali</button>}
                     {canDelete && (
@@ -428,6 +448,9 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
   const [withCancelled, setWithCancelled] = useState(false);
   const [kind, setKind] = useState<PoWaKind>('confirm');
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [view, setView] = useViewMode('po-participants');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const seq = useRef(0);
   const load = useCallback(() => {
@@ -448,6 +471,23 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
   if (!rows) return <PageLoader compact />;
 
   const reachable = rows.filter(r => isOpenOrderStatus(r.status) && linkFor(r, kind));
+  const size = Number.isFinite(pageSize) ? pageSize : Math.max(1, rows.length);
+  const totalPages = Math.max(1, Math.ceil(rows.length / size));
+  const safePage = Math.min(page, totalPages);
+  const offset = (safePage - 1) * size;
+  const pageRows = rows.slice(offset, offset + size);
+  const statusBadges = (o: Participant) => {
+    const cancelled = o.status === 'dibatalkan';
+    return (
+      <span className="flex flex-wrap gap-1">
+        <span className={`badge ${cancelled ? 'badge-red' : o.status === 'selesai' || o.status === 'done' ? 'badge-green' : 'badge-amber'}`}>{ORDER_STATUS[o.status] ?? o.status}</span>
+        <span className={`badge ${o.paymentStatus === 'lunas' ? 'badge-green' : 'badge-gray'}`}>{o.paymentStatus === 'lunas' ? 'Lunas' : 'Belum lunas'}</span>
+      </span>
+    );
+  };
+  const waButton = (o: Participant, link: string | null) => link
+    ? <a href={link} target="_blank" rel="noopener noreferrer" className="btn-primary text-xs inline-flex" aria-label={`Kirim WhatsApp ke ${o.customerName}`}><MessageCircle size={13} /> Kirim WA</a>
+    : <span className="text-xs" style={{ color: 'var(--text-muted)' }} title="Nomor HP kosong atau tidak valid">Tanpa nomor valid</span>;
 
   return (
     <div className="space-y-3">
@@ -461,7 +501,8 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
         <label className="flex items-center gap-2 text-xs pb-2.5 cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
           <input type="checkbox" checked={withCancelled} onChange={e => setWithCancelled(e.target.checked)} /> Tampilkan yang dibatalkan
         </label>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+          <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
           <button onClick={() => setBulkOpen(true)} disabled={reachable.length === 0} className="btn-primary text-sm"><MessageCircle size={14} /> Kirim ke semua peserta ({reachable.length})</button>
         </div>
       </div>
@@ -470,48 +511,74 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
       {rows.length === 0 ? (
         <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada pesanan di periode ini.</div>
       ) : (
-        <div className="card overflow-x-auto thin-scrollbar">
-          <table className="w-full text-sm min-w-[780px]">
-            <thead>
-              <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-                <th className="px-4 py-2.5 font-semibold">Pembeli</th><th className="px-3 py-2.5 font-semibold">Pesanan</th><th className="px-3 py-2.5 font-semibold text-right">Total</th>
-                <th className="px-3 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5 font-semibold text-right">WhatsApp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-2)]">
-              {rows.map(o => {
-                const link = linkFor(o, kind);
+        <>
+          {view === 'table' ? (
+            <div className="card overflow-x-auto thin-scrollbar">
+              <table className="w-full text-sm min-w-[820px]">
+                <thead>
+                  <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
+                    <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th>
+                    <th className="px-3 py-2.5 font-semibold">Pembeli</th><th className="px-3 py-2.5 font-semibold">Pesanan</th><th className="px-3 py-2.5 font-semibold text-right">Total</th>
+                    <th className="px-3 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5 font-semibold text-right">WhatsApp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-2)]">
+                  {pageRows.map((o, idx) => {
+                    const cancelled = o.status === 'dibatalkan';
+                    return (
+                      <tr key={o.orderId} style={cancelled ? { opacity: 0.6 } : undefined}>
+                        <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{offset + idx + 1}</td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-semibold">{o.customerName}</p>
+                          <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{o.customerPhone || 'Tanpa nomor HP'} · {o.source === 'portal' ? 'Website' : 'Kasir'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs">
+                          {onOpenOrder
+                            ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold tabular inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={11} /></button>
+                            : <span className="font-semibold tabular">{o.invoiceNo}</span>}
+                          <p className="mt-0.5 max-w-[260px] break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular font-semibold">{formatRp(o.total)}</td>
+                        <td className="px-3 py-2.5">{statusBadges(o)}</td>
+                        <td className="px-4 py-2.5 text-right">{waButton(o, linkFor(o, kind))}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {pageRows.map((o, idx) => {
                 const cancelled = o.status === 'dibatalkan';
                 return (
-                  <tr key={o.orderId} style={cancelled ? { opacity: 0.6 } : undefined}>
-                    <td className="px-4 py-2.5">
-                      <p className="font-semibold">{o.customerName}</p>
-                      <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{o.customerPhone || 'Tanpa nomor HP'} · {o.source === 'portal' ? 'Website' : 'Kasir'}</p>
-                    </td>
-                    <td className="px-3 py-2.5 text-xs">
+                  <div key={o.orderId} className="card p-4 space-y-2.5" style={cancelled ? { opacity: 0.6 } : undefined}>
+                    <div className="flex items-start gap-3">
+                      <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${offset + idx + 1}`}>{offset + idx + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold break-words">{o.customerName}</p>
+                        <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{o.customerPhone || 'Tanpa nomor HP'} · {o.source === 'portal' ? 'Website' : 'Kasir'}</p>
+                      </div>
+                      <p className="text-sm font-bold tabular flex-shrink-0">{formatRp(o.total)}</p>
+                    </div>
+                    <div className="text-xs">
                       {onOpenOrder
-                        ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold tabular inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={11} aria-hidden="true" /></button>
+                        ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold tabular inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={11} /></button>
                         : <span className="font-semibold tabular">{o.invoiceNo}</span>}
-                      <p className="mt-0.5 max-w-[260px] break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</p>
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular font-semibold">{formatRp(o.total)}</td>
-                    <td className="px-3 py-2.5">
-                      <span className="flex flex-wrap gap-1">
-                        <span className={`badge ${cancelled ? 'badge-red' : o.status === 'selesai' || o.status === 'done' ? 'badge-green' : 'badge-amber'}`}>{ORDER_STATUS[o.status] ?? o.status}</span>
-                        <span className={`badge ${o.paymentStatus === 'lunas' ? 'badge-green' : 'badge-gray'}`}>{o.paymentStatus === 'lunas' ? 'Lunas' : 'Belum lunas'}</span>
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      {link
-                        ? <a href={link} target="_blank" rel="noopener noreferrer" className="btn-ghost text-xs inline-flex" aria-label={`Kirim WhatsApp ke ${o.customerName}`}><MessageCircle size={13} /> Kirim WA</a>
-                        : <span className="text-xs" style={{ color: 'var(--text-muted)' }} title="Nomor HP kosong atau tidak valid">Tanpa nomor valid</span>}
-                    </td>
-                  </tr>
+                      <p className="mt-0.5 break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      {statusBadges(o)}
+                      {waButton(o, linkFor(o, kind))}
+                    </div>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </div>
+          )}
+          <Pagination total={rows.length} safePage={safePage} totalPages={totalPages} pageSize={pageSize} unit="peserta"
+            onPageSize={n => { setPageSize(n); setPage(1); }} onGoPage={n => setPage(Math.max(1, Math.min(n, totalPages)))} />
+        </>
       )}
 
       {bulkOpen && <BulkWaModal kind={kind} targets={reachable.map(o => ({ id: o.orderId, name: o.customerName, invoiceNo: o.invoiceNo, link: linkFor(o, kind)! }))} onClose={() => setBulkOpen(false)} />}

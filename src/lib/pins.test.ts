@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PINS, LAST_PINS_KEY, MAX_PINS, effectivePins, parsePins, parseStrictPins, pinsStorageKey, readCachedPins, readLastPins, resolvePins, samePins, togglePin, writeCachedPins,
+  DEFAULT_PINS, LAST_PINS_KEY, MAX_PINS, effectivePins, parsePins, parseStrictPins, pinsStorageKey, readCachedPins, readLastPins, movePin, resolvePins, samePins, togglePin, writeCachedPins,
 } from './pins';
 import { DESKTOP_SHORTCUT_TABS, WINDOW_TABS } from './ui-layout';
 
@@ -81,5 +81,30 @@ describe('cache dan resolusi', () => {
     expect(resolvePins([], ['users'])).toEqual([]);
     expect(resolvePins(null, ['users'])).toEqual(['users']);
     expect(resolvePins(null, null)).toBeNull();
+  });
+});
+
+describe('movePin (geser urutan ikon dock / meja)', () => {
+  const L = ['a', 'b', 'c', 'd'];
+  it('ke sebelum dan sesudah sasaran, maju dan mundur', () => {
+    expect(movePin(L, 'a', 'c', false)).toEqual(['b', 'a', 'c', 'd']);
+    expect(movePin(L, 'a', 'c', true)).toEqual(['b', 'c', 'a', 'd']);
+    expect(movePin(L, 'd', 'b', false)).toEqual(['a', 'd', 'b', 'c']);
+    expect(movePin(L, 'd', 'a', false)).toEqual(['d', 'a', 'b', 'c']);
+    expect(movePin(L, 'a', 'd', true)).toEqual(['b', 'c', 'd', 'a']);
+  });
+  it('tidak berubah bila sama, tidak dikenal, atau di posisi yang sama', () => {
+    expect(movePin(L, 'a', 'a', true)).toEqual(L);
+    expect(movePin(L, 'x', 'a', true)).toEqual(L);
+    expect(movePin(L, 'a', 'x', true)).toEqual(L);
+    expect(movePin(L, 'b', 'a', true)).toEqual(L);   // sudah tepat setelah a
+    expect(movePin(L, 'a', 'b', false)).toEqual(L);  // sudah tepat sebelum b
+  });
+  it('null = pin bawaan; hasilnya salinan (input tidak dimutasi)', () => {
+    const r = movePin(null, DEFAULT_PINS[1], DEFAULT_PINS[0], false);
+    expect(r[0]).toBe(DEFAULT_PINS[1]);
+    expect(r).toHaveLength(DEFAULT_PINS.length);
+    expect(DEFAULT_PINS[0]).not.toBe(r[0]);
+    const input = ['a', 'b']; movePin(input, 'a', 'b', true); expect(input).toEqual(['a', 'b']);
   });
 });

@@ -166,6 +166,13 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-dk[data-open="true"] .dot { display: block; }
 .dsk-dk .tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); background: rgba(26,12,5,.9); color: #fff; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; opacity: 0; }
 .dsk-dk:hover .tip, .dsk-dk:focus-visible .tip { opacity: 1; }
+/* seret untuk menggeser urutan (Dock.tsx / DesktopIcons.tsx): garis penanda di sisi sasaran, item yang diseret diredupkan */
+.dsk-dk[data-dragging="true"], .dsk-ico[data-dragging="true"] { opacity: .35; }
+.dsk-dk[data-drop]::before { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.7); z-index: 2; }
+.dsk-dk[data-drop="before"]::before { left: -5px; }
+.dsk-dk[data-drop="after"]::before { right: -5px; }
+.dsk-ico[data-drop="before"] { box-shadow: inset 0 3px 0 rgba(255,255,255,.85); }
+.dsk-ico[data-drop="after"] { box-shadow: inset 0 -3px 0 rgba(255,255,255,.85); }
 .dsk-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: rgba(255,255,255,.4); flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .dsk-dk { transition: none; } }
 

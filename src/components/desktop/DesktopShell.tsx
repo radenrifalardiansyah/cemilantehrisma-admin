@@ -53,6 +53,8 @@ interface Props {
   /** Menu yang disematkan (efektif, berurutan): jadi ikon meja / dock. Default = pintasan bawaan. `onTogglePin` kosong = tanpa bintang. */
   pins?: readonly string[];
   onTogglePin?: (tab: string) => void;
+  /** Geser urutan menu yang disematkan (seret ikon dock / meja). Kosong = tidak bisa digeser. */
+  onMovePin?: (tab: string, target: string, after: boolean) => void;
   onOpenAppearance?: () => void;
   /** Widget tampilan depan (daftar + pengubah + konteks izin/auth). Tanpa ini (atau tanpa widget) tidak ada lapisan widget. */
   widgets?: DesktopWidgetsApi;
@@ -219,7 +221,7 @@ export default function DesktopShell(p: Props) {
       onContextMenu={onRootContextMenu}>
       {wg && wg.widgets.length > 0 && <WidgetLayer api={wg} area={wm.area} leftInset={widgetInset} covered={wm.windows.some(w => w.maximized && !w.minimized)} onContext={openWidgetMenu} openTab={actions.open} env={widgetEnv} />}
 
-      {skin === 'windows' && <DesktopIcons items={shortcutItems} onOpen={i => actions.open(i.tab)} onItemContext={(i, e) => openItemMenu(i.tab, e)} />}
+      {skin === 'windows' && <DesktopIcons items={shortcutItems} onOpen={i => actions.open(i.tab)} onItemContext={(i, e) => openItemMenu(i.tab, e)} onMovePin={p.onMovePin} />}
 
       {wm.windows.map(w => (
         <WindowFrame key={w.tabId} win={w} area={wm.area} item={itemFor(w.tabId)} focused={focused === w.tabId} zIndex={rank.get(w.tabId) ?? 1}
@@ -250,7 +252,7 @@ export default function DesktopShell(p: Props) {
             onAbout={p.onAbout} onEditProfile={p.onEditProfile} onLogout={p.onLogout} onShortcuts={() => setShowShortcuts(true)}
             fullscreen={fs.supported ? { isFullscreen: fs.isFullscreen, onToggle: () => { void fs.toggle(); } } : undefined} tray={<>{fsButton}<span ref={chatSlotRef} className="dsk-chat-slot" />{p.renderBell('down')}{account('down')}</>} />
           <Dock items={[...shortcutItems, ...windowedItems.filter(i => !pinSet.has(i.tab) && openTabs.has(i.tab))]} openTabs={openTabs} launchpadOpen={menuOpen} onLaunchpad={() => setMenuOpen(o => !o)}
-            onItem={i => (focused === i.tab ? actions.minimize(i.tab) : actions.open(i.tab))} onItemContext={(i, e) => openItemMenu(i.tab, e)} />
+            onItem={i => (focused === i.tab ? actions.minimize(i.tab) : actions.open(i.tab))} onItemContext={(i, e) => openItemMenu(i.tab, e)} pinned={pinSet} onMovePin={p.onMovePin} />
         </>
       )}
 

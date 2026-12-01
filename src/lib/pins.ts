@@ -40,6 +40,17 @@ export function togglePin(current: readonly string[] | null, tab: string): strin
   return base.includes(tab) ? base.filter(t => t !== tab) : [...base, tab];
 }
 
+/** Pindahkan `tab` ke sebelum/sesudah `target` pada daftar pin (urutan dock/ikon meja). Tidak valid -> daftar efektif apa adanya. */
+export function movePin(current: readonly string[] | null, tab: string, target: string, after: boolean): string[] {
+  const base = [...effectivePins(current)];
+  const from = base.indexOf(tab);
+  if (from < 0 || tab === target || !base.includes(target)) return base;
+  base.splice(from, 1);
+  const to = base.indexOf(target);
+  base.splice(after ? to + 1 : to, 0, tab);
+  return base;
+}
+
 export const samePins = (a: readonly string[] | null, b: readonly string[] | null) =>
   a === b || (a !== null && b !== null && a.length === b.length && a.every((t, i) => t === b[i]));
 
