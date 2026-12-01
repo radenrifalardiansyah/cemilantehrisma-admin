@@ -34,6 +34,7 @@ import EmptyAddCard from '@/components/EmptyAddCard';
 
 const API = '';
 
+import type { Action } from '@/types/rbac';
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 interface FireProduct {
   id: string; name: string; description: string; details: string[];
@@ -151,7 +152,8 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: () => void 
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export default function ProductsTab({ creds }: { creds: string }) {
+export default function ProductsTab({ creds, can }: { creds: string; can?: (action: Action) => boolean }) {
+  const canCreate = can ? can('create') : true;   // tanpa prop `can` (pemakaian lama) = tidak membatasi di UI; server tetap menolak
   const toast = useToast();
   const confirm = useConfirm();
   const storeHeader = useStoreHeader(creds);
@@ -1055,11 +1057,13 @@ export default function ProductsTab({ creds }: { creds: string }) {
                                 <Pencil size={13} />
                               </button>
                             </Tooltip>
-                            <Tooltip label="Salin produk">
-                              <button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-2" style={{ color: 'var(--text-secondary)' }}>
-                                <Copy size={13} />
-                              </button>
-                            </Tooltip>
+                            {canCreate && (
+                              <Tooltip label="Salin produk">
+                                <button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-2" style={{ color: 'var(--text-secondary)' }}>
+                                  <Copy size={13} />
+                                </button>
+                              </Tooltip>
+                            )}
                             <Tooltip label="Hapus">
                               <button aria-label="Hapus" onClick={() => del(p.id, p.name)} className="btn-ghost p-2" style={{ color: 'var(--danger)' }}>
                                 <Trash2 size={13} />
@@ -1154,11 +1158,13 @@ export default function ProductsTab({ creds }: { creds: string }) {
                                   <Pencil size={12} />
                                 </button>
                               </Tooltip>
-                              <Tooltip label="Salin produk">
-                                <button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-1.5" style={{ color: 'var(--text-secondary)' }}>
-                                  <Copy size={12} />
-                                </button>
-                              </Tooltip>
+                              {canCreate && (
+                                <Tooltip label="Salin produk">
+                                  <button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-1.5" style={{ color: 'var(--text-secondary)' }}>
+                                    <Copy size={12} />
+                                  </button>
+                                </Tooltip>
+                              )}
                               <Tooltip label="Hapus">
                                 <button aria-label="Hapus" onClick={() => del(p.id, p.name)} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}>
                                   <Trash2 size={12} />

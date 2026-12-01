@@ -1801,7 +1801,7 @@ export default function AdminPage() {
   const renderTab = (tab: TabId) => (
     <>
       {tab === 'dashboard'  && (loading && !dashData ? <PageLoader /> : dashboardBody)}
-      {tab === 'products'   && <ProductsTab   creds={creds} />}
+      {tab === 'products'   && <ProductsTab   creds={creds} can={(a: Action) => can('products', a)} />}
       {tab === 'categories' && <CategoriesTab creds={creds} />}
       {tab === 'orders'     && (
         <OrdersTab creds={creds} highlightInvoice={highlightInvoice} highlightOrderId={highlightOrderId}
