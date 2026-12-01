@@ -17,7 +17,7 @@ export const DESKTOP_MEDIA_QUERY = `(min-width: ${DESKTOP_MIN_WIDTH}px)`;
 // Menambah id di sini wajib disertai: cabang di renderTab (page.tsx), ukuran awal/minimum di window-reducer.ts, dan tes
 // pemetaan di ui-layout.test.ts. Id yang tidak ada di daftar ini dibuka sementara lewat kerangka Klasik (chip "Kembali ke
 // mode Desktop"). Catatan per tab (sub-tab di dalam tab, state level page, penyegaran data) ada di tes dan komentar tab itu.
-export const WINDOW_TABS = ['dashboard', 'orders', 'products', 'wallets', 'income', 'expenses', 'pos', 'consignment', 'wa-forward', 'mitra-report', 'finance-report', 'suppliers', 'materials', 'purchase-orders', 'goods-receipts',
+export const WINDOW_TABS = ['dashboard', 'orders', 'products', 'wallets', 'income', 'expenses', 'pos', 'consignment', 'wa-forward', 'po-periods', 'mitra-report', 'finance-report', 'suppliers', 'materials', 'purchase-orders', 'goods-receipts',
   'stock', 'production', 'product-report', 'capital', 'po-report', 'gr-report', 'opname-report', 'stock-report', 'stall-report', 'settings', 'users', 'history', 'notifications', 'categories', 'resellers', 'customers', 'storefront-customers', 'reviews', 'admin-fee', 'tagihan-admin-fee', 'roles', 'consign', 'consign-opname', 'consign-journal', 'stall-own', 'stall-sales-report', 'stall-pos', 'role-permissions', 'modules', 'menus'] as const;
 export type WindowTabId = (typeof WINDOW_TABS)[number];
 

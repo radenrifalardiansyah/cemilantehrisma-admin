@@ -9,6 +9,7 @@ import { orderClosingLock } from '@/lib/closing';
 import { paidAmountOf } from '@/lib/order-payments-pg';
 import { applyOrderCancellationInTx } from '@/lib/order-cancel';
 import { UNPAID_ORDER_EXPIRY_HOURS, expiryCutoff, isExpirableUnpaidOrder } from '@/lib/order-expiry';
+import { poSchemaReady } from '@/lib/po-periods-pg';
 import { revalidateProductStock, revalidateStorefront } from '@/lib/revalidate';
 
 // Batalkan otomatis pesanan website yang belum dibayar > 24 jam (lihat src/lib/order-expiry.ts): dipanggil terjadwal
@@ -33,12 +34,16 @@ export async function GET(req: NextRequest) {
   const now = new Date();
   const cutoff = expiryCutoff(now);
 
+  // Pesanan PO berperiode dikecualikan. Kolomnya baru ada setelah migrasi; sebelum itu filter dilewati
+  // (aman: belum ada pesanan PO, dan cek ulang di transaksi tetap memakai poPeriodId bila ada).
+  const poReady = await poSchemaReady(sql);
   // Kandidat kasar lewat query; syarat sebenarnya dicek ulang di dalam transaksi setelah baris dikunci.
   const candidates = await sql<{ id: string }[]>`
     select o.id from orders o
     where o.source = 'portal' and o.status = 'baru' and o.payment_status = 'belum_lunas'
       and coalesce(btrim(o.transfer_proof_url), '') = ''
       and o.fulfillment_status is null
+      ${poReady ? sql`and o.po_period_id is null` : sql``}
       and o.created_at < ${cutoff}
       and not exists (select 1 from order_payments p where p.order_id = o.id)
     order by o.created_at asc
@@ -59,7 +64,7 @@ export async function GET(req: NextRequest) {
         // Cek ulang setelah lock: admin bisa baru menandai lunas/membatalkan/memproses, pelanggan baru upload bukti.
         const stillExpirable = isExpirableUnpaidOrder({
           source: order.source, status: order.status, paymentStatus: order.paymentStatus,
-          transferProofUrl: order.transferProofUrl, fulfillmentStatus: order.fulfillmentStatus,
+          transferProofUrl: order.transferProofUrl, fulfillmentStatus: order.fulfillmentStatus, poPeriodId: order.poPeriodId,
           createdAtMs: orderRow.created_at.getTime(),
         }, now.getTime());
         if (!stillExpirable) return null;

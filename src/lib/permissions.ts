@@ -15,6 +15,8 @@ export const FEATURE_KEYS: FeatureKeyDef[] = [
   { key: 'dashboard',       label: 'Analitik',           actions: ['view'] },
   { key: 'pos',              label: 'Kasir',              actions: ['view', 'create'] },
   { key: 'orders',           label: 'Pesanan',            actions: CRUD },
+  // PO berperiode: view = lihat periode/peserta/rekap/export (dan periode aktif di Kasir); create/edit = buat, ubah, buka/tutup periode; delete = hapus periode tanpa pesanan.
+  { key: 'po-periods',       label: 'PO Berperiode',      actions: CRUD },
   { key: 'products',         label: 'Produk',             actions: CRUD },
   { key: 'categories',       label: 'Kategori',           actions: CRUD },
   { key: 'resellers',        label: 'Reseller',           actions: CRUD },

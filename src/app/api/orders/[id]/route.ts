@@ -18,6 +18,7 @@ import { voidStoreConsignSaleForOrder } from '@/lib/store-consign';
 import { orderClosingLock } from '@/lib/closing';
 import { applyOrderCancellationInTx, toRestorable } from '@/lib/order-cancel';
 import { hasFulfillmentKeys, validateFulfillmentUpdate } from '@/lib/order-fulfillment';
+import { enforcePoQuotaForEdit, PoIssueError, type KasirPoItem } from '@/lib/po-periods-pg';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -79,6 +80,19 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
         if (closingLock) throw new OrderValidationError(closingLock);
         const [withConsign] = await pgTx`select 1 from stall_sales where order_id = ${id} and status = 'paid' limit 1`;
         if (withConsign) throw new OrderValidationError('Pesanan ini memuat barang titipan — item tidak bisa diedit. Batalkan pesanan lalu buat ulang.');
+        // Pesanan PO berperiode: edit item tidak boleh melampaui kuota (dihitung tanpa pesanan ini), tidak boleh
+        // memuat produk di luar periode, dan harga item PO mengikuti price_override. Dijalankan sebelum cek
+        // pembayaran karena harga PO bisa mengubah subtotal/total.
+        if (order.poPeriodId) {
+          const po = await enforcePoQuotaForEdit(pgTx, order.poPeriodId, (order.items as OrderItemInput[]) ?? [], data.items as unknown as KasirPoItem[]);
+          data.items = po.items as unknown as OrderItemInput[];
+          if (po.priceChanged) {
+            const sub = data.items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
+            const discountAmount = data.discount !== undefined ? Number(data.discount?.amount) || 0 : Number((order.discount as { amount?: number } | null)?.amount) || 0;
+            data.subtotal = sub;
+            data.total = Math.max(0, sub - discountAmount);
+          }
+        }
         // Pesanan yang sudah menerima cicilan: status/metode bayar hanya berubah lewat pembayaran
         // (Catat Pembayaran), dan total tidak boleh di bawah uang yang sudah diterima.
         const paidSoFar = await paidAmountOf(pgTx, id);
@@ -186,6 +200,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     } catch (err) {
       if (err instanceof OrderNotFoundError) return Response.json({ error: err.message }, { status: 404 });
       if (err instanceof OrderValidationError) return Response.json({ error: err.message }, { status: 400 });
+      if (err instanceof PoIssueError) return Response.json({ error: err.message, code: 'po_issue', items: err.items }, { status: 409 });
       return Response.json({ error: err instanceof Error ? err.message : 'Gagal menyimpan perubahan.' }, { status: 400 });
     }
 

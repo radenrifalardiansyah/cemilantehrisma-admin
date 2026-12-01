@@ -26,6 +26,8 @@ export interface ExpirableOrderState {
   transferProofUrl?: string | null;
   /** Konservatif: apa pun yang sudah diisi (diproses/dikirim/siap_diambil) berarti pesanan sudah ditangani. */
   fulfillmentStatus?: string | null;
+  /** Pesanan PO berperiode tidak pernah kedaluwarsa otomatis (boleh bayar saat ambil). */
+  poPeriodId?: string | null;
   createdAtMs: number;
 }
 
@@ -36,6 +38,7 @@ export interface ExpirableOrderState {
  */
 export function isExpirableUnpaidOrder(o: ExpirableOrderState, nowMs: number = Date.now()): boolean {
   return o.source === 'portal'
+    && !o.poPeriodId
     && o.status === 'baru'
     && o.paymentStatus === 'belum_lunas'
     && !(o.transferProofUrl ?? '').trim()

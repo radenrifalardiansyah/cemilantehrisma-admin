@@ -4,7 +4,7 @@ import CameraButton from '@/components/CameraButton';
 import { addDaysWib, formatDueDate } from '@/lib/receivable';
 import EmptyAddCard from '../EmptyAddCard';
 import { computeVoucherDiscount, voucherDiscountLabel, type VoucherRule } from '@/lib/voucher';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import {
   ShoppingCart, Plus, Minus, ChevronLeft, CheckCircle2, Loader2, User, Phone,
@@ -38,6 +38,7 @@ import DateTimeInput, { DateInput } from '@/components/DateTimeInput';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData } from '@/lib/data-sync';
+import { buildPoCatalog, poIssueMessage, poMaxQty, type PoActivePeriod, type PoIssueBody } from '@/lib/po-pos';
 
 // /api/products is Postgres-backed and cached 15s server-side, so polling here just keeps
 // the register's stock/harga fresh while Kasir stays open — no Firestore quota to worry about.
@@ -255,8 +256,11 @@ function ConsignGrid({ items, qtyOf, onAdd, onMinus }: {
 function PosProductCard({ product, qty, onAdd, onMinus }: {
   product: PosProduct; qty: number; onAdd: () => void; onMinus: () => void;
 }) {
-  const stock      = posStockStatus(product);
-  const outOfStock = stock.label === 'Habis';
+  const poRemaining = 'poRemaining' in product ? (product as { poRemaining: number }).poRemaining : undefined;
+  const stock      = poRemaining !== undefined
+    ? { label: poRemaining > 0 ? `Sisa kuota ${poRemaining}` : 'Kuota habis', cls: poRemaining > 0 ? 'badge-amber' : 'badge-red' }
+    : posStockStatus(product);
+  const outOfStock = poRemaining !== undefined ? poRemaining <= 0 : stock.label === 'Habis';
   return (
     <div className={`card overflow-hidden flex flex-col select-none transition-transform ${outOfStock ? '' : 'active:scale-[0.97] cursor-pointer'}`}
       onClick={outOfStock ? undefined : onAdd}>
@@ -271,7 +275,7 @@ function PosProductCard({ product, qty, onAdd, onMinus }: {
         />
         {outOfStock && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span className="badge badge-red" style={{ fontSize: 11 }}>Stok Habis</span>
+            <span className="badge badge-red" style={{ fontSize: 11 }}>{poRemaining !== undefined ? 'Kuota Habis' : 'Stok Habis'}</span>
           </div>
         )}
         {product.badge && !outOfStock && <span className="absolute top-2 right-2 badge badge-amber">{product.badge}</span>}
@@ -367,6 +371,14 @@ export default function PosTab({
   const [voucherChecking, setVoucherChecking] = useState(false);
   const [voucherError, setVoucherError] = useState('');
   const [sellAsPO,     setSellAsPO]     = useState(false);
+  // Mode "Pesanan PO <periode>": ada periode PO yang efektif terbuka (GET /api/po-periods/active) dan kasir menyalakannya.
+  // Katalog dibatasi ke produk periode, harga PO, sisa kuota; keranjang tidak boleh campur (toggle terkunci saat keranjang berisi).
+  const [poActive, setPoActive] = useState<PoActivePeriod | null>(null);
+  const [poOn, setPoOn] = useState(false);
+  const poOnRef = useRef(false);
+  const poMode = poOn && !!poActive;
+  const poCatalog = buildPoCatalog(posProducts, poActive);
+  const lookupProducts: PosProduct[] = poMode ? poCatalog : posProducts;
   // Transaksi gratis (sample/kompensasi/dll) — penanda eksplisit, terpisah dari diskon. Total jadi Rp0,
   // tanpa metode bayar/dompet; alasan wajib diisi.
   const [isFreeTx,      setIsFreeTx]      = useState(false);
@@ -462,7 +474,7 @@ export default function PosTab({
   const consignCount = consignLines.reduce((a, l) => a + l.qty, 0);
   const cartCount    = cartItems.reduce((s, i) => s + i.qty, 0) + customItemsCount + consignCount;
   const cartSubtotal = cartItems.reduce((s, i) => {
-    const p = posProducts.find(pr => pr.id === i.productId);
+    const p = lookupProducts.find(pr => pr.id === i.productId);
     return s + (p?.price ?? 0) * i.qty;
   }, 0) + customItemsTotal;
   // Math.max(0, ...) — kolom diskon persen pakai <input type="number"> polos yang tidak menolak
@@ -508,7 +520,7 @@ export default function PosTab({
   // menyimpan pesanan sebagai 'baru' tanpa memotong stok sekarang, persis pesanan Website, baru
   // dipotong setelah ditandai Selesai di menu Pesanan (lihat POST /api/orders). Kalau tidak
   // ditandai, transaksi dijual normal seperti biasa (perlu stok cukup).
-  const cartHasOpenPO = cartItems.some(i => posProducts.find(p => p.id === i.productId)?.openPO);
+  const cartHasOpenPO = !poMode && cartItems.some(i => posProducts.find(p => p.id === i.productId)?.openPO);
   const amountPaidNum      = parseFloat(amountPaidRaw) || 0;
   const changeAmount       = amountPaidNum - payableTotal;
   const transferAmountNum  = parseFloat(transferAmountRaw) || 0;
@@ -528,20 +540,27 @@ export default function PosTab({
     && (paymentMethod !== 'kredit'   || (cartTotal > 0 && (consignTotal > 0 ? (dpNum >= consignTotal && dpNum - consignTotal < cartTotal && !!dpWalletId) : (!dpRaw || (dpNum > 0 && dpNum < cartTotal && !!dpWalletId)))))
     && (paymentMethod === 'kredit'   || cartTotal === 0 || !!walletId)));
 
-  const filteredProducts = (activeCat === 'semua' ? posProducts : posProducts.filter(p => p.category === activeCat))
+  const filteredProducts = (activeCat === 'semua' ? lookupProducts : lookupProducts.filter(p => p.category === activeCat))
     .filter(p => p.published !== false)
     .filter(p => query.trim() === '' || p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .slice()
     .sort((a, b) => {
-      const aHabis = posStockStatus(a) === POS_STOCK_MAP.habis ? 1 : 0;
-      const bHabis = posStockStatus(b) === POS_STOCK_MAP.habis ? 1 : 0;
+      const aHabis = (poMode ? poMaxQty(poActive, a.id) <= 0 : posStockStatus(a) === POS_STOCK_MAP.habis) ? 1 : 0;
+      const bHabis = (poMode ? poMaxQty(poActive, b.id) <= 0 : posStockStatus(b) === POS_STOCK_MAP.habis) ? 1 : 0;
       if (aHabis !== bHabis) return aHabis - bHabis;
       return (a.order ?? 9999) - (b.order ?? 9999);
     });
 
   const addToCart = (id: string): boolean => {
-    const product = posProducts.find(p => p.id === id);
+    const product = lookupProducts.find(p => p.id === id);
     const currentQty = cart.find(i => i.productId === id)?.qty ?? 0;
+    if (poMode) {
+      if (!product) { toast.error('Produk ini bukan bagian dari periode PO.'); return false; }
+      const left = poMaxQty(poActive, id);
+      if (currentQty + 1 > left) { toast.error(`Sisa kuota ${product.name} tinggal ${left}.`); return false; }
+      setCart(prev => prev.some(i => i.productId === id) ? prev.map(i => i.productId === id ? { ...i, qty: i.qty + 1 } : i) : [...prev, { productId: id, qty: 1 }]);
+      return true;
+    }
     // Open PO tidak dibatasi stok (pre-order) — hanya produk "Tersedia" (stok riil) yang dicek.
     if (product && !product.openPO && currentQty + 1 > (product.stockQty ?? 0)) {
       toast.error(`Stok ${product.name} tinggal ${product.stockQty ?? 0} pcs.`);
@@ -604,6 +623,11 @@ export default function PosTab({
   const removeConsign = (id: string) => setConsignCart(prev => prev.flatMap(i => i.productId === id ? (i.qty > 1 ? [{ ...i, qty: i.qty - 1 }] : []) : [i]));
   useEffect(() => { if (isActive && creds) loadConsignCatalog(); }, [isActive, creds]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const togglePo = () => {
+    if (hasCart) { toast.error('Kosongkan keranjang dulu sebelum berganti antara pesanan PO dan non-PO (tidak boleh dicampur).'); return; }
+    poOnRef.current = !poOn;
+    setPoOn(!poOn); setCatalogMode('toko'); setActiveCat('semua');
+  };
   const clearCart = () => { setCart([]); setCustomItems([]); setConsignCart([]); };
   const resetPOS = () => {
     setPosView('products'); setActiveCat('semua'); setQuery(''); clearCart();
@@ -730,6 +754,7 @@ export default function PosTab({
   // Tahan transaksi berjalan: simpan ke server lalu kosongkan form untuk pelanggan berikutnya
   const holdTransaction = async () => {
     if (!hasCart) return;
+    if (poMode) { toast.error('Pesanan PO tidak bisa ditahan. Selesaikan atau kosongkan dulu.'); return; }
     if (consignLines.length > 0) { toast.error('Transaksi berisi barang titipan tidak bisa ditahan. Hapus barang titipan dulu atau selesaikan transaksinya.'); return; }
     const held = await holdCurrentCart(Date.now());
     if (!held) { toast.error('Gagal menahan transaksi.'); return; }
@@ -744,6 +769,7 @@ export default function PosTab({
 
   // Lanjutkan transaksi tertahan — kalau ada keranjang berjalan, itu ikut ditahan dulu supaya tidak hilang
   const resumeHeldTransaction = async (h: HeldTransaction) => {
+    if (poMode) { toast.error('Matikan mode Pesanan PO dulu untuk melanjutkan transaksi tertahan.'); return; }
     if (consignLines.length > 0) { toast.error('Keranjang berisi barang titipan tidak bisa ditahan. Selesaikan atau kosongkan dulu.'); return; }
     if (hasCart && !window.confirm('Keranjang saat ini akan ditahan otomatis agar tidak hilang. Lanjutkan ke transaksi tertahan ini?')) return;
     if (hasCart) {
@@ -827,7 +853,20 @@ export default function PosTab({
 
   // ── Refresh stok otomatis: langsung saat tab Kasir dibuka, lalu tiap STOCK_POLL_MS
   // selama tab masih aktif & jendela browser terlihat (auto-pause di tab background) ──
-  const pollStock = () => { if (isActive) { Promise.resolve(onRefreshStock()).catch(() => {}); loadConsignCatalog(); } };
+  // Periode PO aktif untuk opsi "Pesanan PO"; gagal/tanpa periode = null (Kasir biasa tidak terpengaruh).
+  const loadPoActive = () => fetch('/api/po-periods/active', { headers: { 'x-admin-auth': creds }, cache: 'no-store' })
+    .then(async r => {
+      // Respons non-OK (500/502/401/403): pertahankan data terakhir, jangan kosongkan keranjang PO.
+      if (!r.ok) return;
+      const body = await r.json().catch(() => null) as { period?: PoActivePeriod | null } | null;
+      if (!body || !('period' in body)) return;
+      const period = body.period ?? null;
+      setPoActive(period);
+      // Hanya respons OK dengan period === null = periode benar-benar tutup/berganti: keluar dari mode PO dan kosongkan keranjang.
+      if (!period && poOnRef.current) { poOnRef.current = false; setPoOn(false); setCart([]); toast.error('Periode PO sudah tutup. Keranjang PO dikosongkan.'); }
+    })
+    .catch(() => { /* jaringan: pertahankan data terakhir */ });
+  const pollStock = () => { if (isActive) { Promise.resolve(onRefreshStock()).catch(() => {}); loadConsignCatalog(); loadPoActive(); } };
   useVisiblePolling(pollStock, STOCK_POLL_MS, [isActive]);
 
   // ── Proses transaksi ──────────────────────────────────────
@@ -844,7 +883,7 @@ export default function PosTab({
       // pemotongan stok & HPP untuk item semacam ini, jadi aman digabung apa adanya ke `items`.
       const items = [
         ...cartItems.map(i => {
-          const p = posProducts.find(pr => pr.id === i.productId)!;
+          const p = lookupProducts.find(pr => pr.id === i.productId)!;
           return { productId: i.productId, name: p.name, weight: p.weight, qty: i.qty, price: p.price, subtotal: p.price * i.qty };
         }),
         ...customItems.map(ci => ({ name: ci.name, weight: '', qty: ci.qty, price: ci.price, subtotal: ci.price * ci.qty })),
@@ -898,11 +937,13 @@ export default function PosTab({
           ...(currentShift ? { shiftId: currentShift.id } : {}),
           ...(posWarehouseId ? { warehouseId: posWarehouseId, warehouseName: posWarehouseName } : {}),
           ...(cartHasOpenPO && sellAsPO ? { isPreOrder: true } : {}),
+          ...(poMode && poActive ? { poPeriodId: poActive.id, isPreOrder: true } : {}),
         }),
       });
       if (!orderRes.ok) {
-        const { error } = await orderRes.json().catch(() => ({ error: undefined })) as { error?: string };
-        throw new Error(error ?? 'Gagal menyimpan transaksi.');
+        const failBody = await orderRes.json().catch(() => ({})) as PoIssueBody;
+        if (failBody.code === 'po_issue') { loadPoActive(); throw new Error(poIssueMessage(failBody)); }
+        throw new Error(failBody.error ?? 'Gagal menyimpan transaksi.');
       }
 
       const orderData = await orderRes.json().catch(() => ({})) as { consign?: { invoiceNo: string } };
@@ -922,7 +963,8 @@ export default function PosTab({
         ...(paymentMethod === 'kredit' && dpNum > 0 ? { downPayment: dpNum } : {}),
       });
       if (!isFreeTx && paymentMethod !== 'kredit' && walletId) setLastWallet(paymentMethod, walletId);
-      if (cartHasOpenPO && sellAsPO) toast.success('Pesanan PO tersimpan sebagai "Baru" — tandai Selesai di menu Pesanan begitu barangnya siap, baru stoknya dipotong.');
+      if (poMode) { loadPoActive(); toast.success(`Pesanan PO ${poActive?.name ?? ''} tersimpan sebagai "Baru". Kuota terhitung; stok dipotong setelah ditandai Selesai di menu Pesanan.`); }
+      else if (cartHasOpenPO && sellAsPO) toast.success('Pesanan PO tersimpan sebagai "Baru" — tandai Selesai di menu Pesanan begitu barangnya siap, baru stoknya dipotong.');
       else if (paymentMethod === 'kredit' && !isFreeTx) toast.success(`Transaksi kredit tersimpan — tandai Lunas di menu Pesanan kalau ${finalCustName} sudah bayar.`);
       setInvoiceNo(invNo);
       setWaPhoneDraft(custPhone);
@@ -1008,7 +1050,22 @@ export default function PosTab({
             </button>
           </Tooltip>
         </div>
-        {storeStall && (
+        {poActive && (
+          <div className="flex items-center gap-3 rounded-xl px-3 py-2" style={{ background: poMode ? 'var(--accent-bg)' : 'var(--surface-2)', border: '1px solid var(--border)' }}>
+            <button type="button" role="switch" aria-checked={poMode} aria-label={`Pesanan PO ${poActive.name}`} onClick={togglePo}
+              className="relative flex-shrink-0 rounded-full transition-colors"
+              style={{ width: 36, height: 20, background: poMode ? 'var(--accent)' : 'var(--border)', opacity: hasCart && !poMode ? 0.6 : 1 }}>
+              <span className="absolute top-[2px] rounded-full bg-white transition-all" style={{ width: 16, height: 16, left: poMode ? 18 : 2 }} />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>Pesanan PO {poActive.name}</p>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {poMode ? 'Hanya produk periode, harga PO, kuota dicek saat disimpan.' : hasCart ? 'Kosongkan keranjang dulu untuk beralih ke pesanan PO.' : 'Nyalakan untuk menerima pesanan PO (tidak boleh campur produk non-PO).'}
+              </p>
+            </div>
+          </div>
+        )}
+        {storeStall && !poMode && (
           <div className="inline-flex rounded-xl overflow-hidden border text-xs font-bold" style={{ borderColor: 'var(--border)' }}>
             {([['toko', 'Produk Toko'], ['titipan', `Titipan${consignCount > 0 ? ` (${consignCount})` : ''}`]] as const).map(([k, label]) => (
               <button key={k} onClick={() => setCatalogMode(k)} className="px-4 py-2 transition-all"
@@ -1018,7 +1075,7 @@ export default function PosTab({
             ))}
           </div>
         )}
-        {catalogMode === 'toko' && (
+        {(catalogMode === 'toko' || poMode) && (
         <ScrollChips gap="gap-2">
           {[POS_CAT_ALL, ...posCategories].map(c => (
             <button key={c.id} onClick={() => setActiveCat(c.id)}
@@ -1030,7 +1087,7 @@ export default function PosTab({
         )}
       </div>
       <div className="flex-1 overflow-y-auto px-4 pb-44 lg:pb-4 thin-scrollbar">
-        {catalogMode === 'titipan' && storeStall ? (
+        {catalogMode === 'titipan' && storeStall && !poMode ? (
           <ConsignGrid items={consignCatalog.filter(i => query.trim() === '' || `${i.name} ${i.consignorName} ${i.code}`.toLowerCase().includes(query.trim().toLowerCase()))}
             qtyOf={getConsignQty} onAdd={addConsign} onMinus={removeConsign} />
         ) : posProducts.length === 0 ? (
@@ -1106,7 +1163,7 @@ export default function PosTab({
               {cartItems.length > 0 && (
               <div className="divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                 {cartItems.map(item => {
-                  const p = posProducts.find(pr => pr.id === item.productId);
+                  const p = lookupProducts.find(pr => pr.id === item.productId);
                   if (!p) return null;
                   const imgUrl = p.imageUrls?.[0];
                   return (
@@ -1202,6 +1259,7 @@ export default function PosTab({
                 ))}
               </div>
               )}
+              {!poMode && (
               <div className="px-4 py-3" style={{ borderTop: '1px solid var(--border-2)' }}>
                 {showCustomItemForm ? (
                   <div className="space-y-2">
@@ -1227,6 +1285,7 @@ export default function PosTab({
                   </button>
                 )}
               </div>
+              )}
               <div className="divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)', borderTop: '1px solid var(--border-2)' }}>
                 {discountAmount > 0 && (
                   <>
@@ -1352,6 +1411,12 @@ export default function PosTab({
             {/* Pembayaran */}
             <div className="card p-4">
               <p className="section-label mb-3 flex items-center gap-1.5"><Banknote size={11} /> Metode Pembayaran</p>
+              {poMode && poActive && (
+                <div className="text-xs mb-3 px-3 py-2 rounded-xl" style={{ background: 'var(--accent-bg)', color: 'var(--accent-dark)' }}>
+                  <strong>Pesanan PO {poActive.name}</strong> — harga PO diterapkan dan disimpan sebagai pesanan Baru (stok dipotong setelah Selesai).
+                  {poActive.paymentNote ? ` Pembayaran: ${poActive.paymentNote}.` : ''} Bila pembeli belum membayar, pilih Kredit lalu tandai Lunas di menu Pesanan saat diambil.
+                </div>
+              )}
               {cartHasOpenPO && (
                 <label className="flex items-start gap-2 text-xs mb-3 px-3 py-2 rounded-xl cursor-pointer" style={{ background: 'var(--accent-bg)', color: 'var(--accent-dark)' }}>
                   <input type="checkbox" checked={sellAsPO} onChange={e => setSellAsPO(e.target.checked)} className="mt-0.5" />

@@ -41,3 +41,13 @@ describe('isExpirableUnpaidOrder', () => {
     expect(isExpirableUnpaidOrder({ ...base, createdAtMs: NOW - 23 * H }, NOW)).toBe(false);
   });
 });
+
+describe('pengecualian pesanan PO berperiode', () => {
+  it('pesanan dengan poPeriodId tidak pernah layak dibatalkan otomatis', () => {
+    expect(isExpirableUnpaidOrder({ ...base, poPeriodId: 'p1' }, NOW)).toBe(false);
+  });
+  it('poPeriodId kosong/null tetap diperlakukan seperti pesanan biasa', () => {
+    expect(isExpirableUnpaidOrder({ ...base, poPeriodId: null }, NOW)).toBe(true);
+    expect(isExpirableUnpaidOrder({ ...base, poPeriodId: '' }, NOW)).toBe(true);
+  });
+});

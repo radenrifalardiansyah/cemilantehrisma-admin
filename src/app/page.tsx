@@ -34,6 +34,7 @@ const ResellersTab = dynamic(() => import('@/components/tabs/ResellersTab'), { l
 const CustomersTab = dynamic(() => import('@/components/tabs/CustomersTab'), { loading: () => <PageLoader /> });
 const StorefrontCustomersTab = dynamic(() => import('@/components/tabs/StorefrontCustomersTab'), { loading: () => <PageLoader /> });
 const ReviewsTab = dynamic(() => import('@/components/tabs/ReviewsTab'), { loading: () => <PageLoader /> });
+const PoPeriodsTab = dynamic(() => import('@/components/tabs/PoPeriodsTab'), { loading: () => <PageLoader /> });
 const WaForwardTab = dynamic(() => import('@/components/tabs/WaForwardTab'), { loading: () => <PageLoader /> });
 const StockTab = dynamic(() => import('@/components/tabs/StockTab'), { loading: () => <PageLoader /> });
 const StockReportTab = dynamic(() => import('@/components/tabs/StockReportTab'), { loading: () => <PageLoader /> });
@@ -1836,6 +1837,7 @@ export default function AdminPage() {
       )}
       {tab === 'mitra-report' && <MitraDailyReportTab creds={creds} />}
       {tab === 'wa-forward' && <WaForwardTab creds={creds} can={(a: Action) => can('wa-forward', a)} />}
+      {tab === 'po-periods' && <PoPeriodsTab creds={creds} can={(a: Action) => can('po-periods', a)} onOpenOrder={invoiceNo => { setHighlightInvoice(invoiceNo); setActiveTab('orders'); }} />}
       {tab === 'consign'    && <TitipJualTab  creds={creds} mode="main" can={(a: Action) => can('consign', a)} onOpenJournal={id => { setJournalStallId(id); setJournalSeq(n => n + 1); setActiveTab('consign-journal'); }} />}
       {tab === 'consign-opname' && <TitipJualTab creds={creds} mode="opname" can={(a: Action) => can('consign-opname', a)} />}
       {tab === 'consign-journal' && <TitipJualTab creds={creds} mode="journal" can={(a: Action) => can('consign-journal', a)} journalStallId={journalStallId} journalSeq={journalSeq} />}

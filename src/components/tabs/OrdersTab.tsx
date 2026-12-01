@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
 import { Loader2, RefreshCw, Trash2, ChevronLeft, ChevronRight, Receipt, TrendingUp, ShoppingBag, Upload, ShoppingCart, Globe, Truck, Package, MapPin, FileText, CheckCircle2, Ban, Pencil, X, Plus, Minus, Search, Check, Printer, AlertTriangle, MessageCircle, Undo2, HandCoins } from 'lucide-react';
 import ExcelJS from 'exceljs';
@@ -67,6 +67,8 @@ interface Order {
   fulfillmentStatus?: FulfillmentStatus; shippingCourier?: string; trackingNo?: string;
   returns?: { at: string; amount: number }[];
   paidAmount?: number;
+  /** Pesanan PO berperiode (undefined sebelum migrasi PO). */
+  poPeriodId?: string | null;
 }
 
 interface EditItem { productId?: string; name: string; weight: string; qty: number; price: number; }
@@ -109,8 +111,15 @@ const isProofPending = (o: Order) => !!o.transferProofUrl && o.paymentStatus ===
 // Pesanan website belum dibayar > 24 jam tanpa bukti bayar: akan/sudah dibatalkan otomatis oleh cron (src/lib/order-expiry.ts).
 const isUnpaidExpired = (o: Order) => !!o.createdAt && isExpirableUnpaidOrder({
   source: o.source, status: o.status, paymentStatus: o.paymentStatus, transferProofUrl: o.transferProofUrl,
-  fulfillmentStatus: o.fulfillmentStatus, createdAtMs: o.createdAt.seconds * 1000,
+  fulfillmentStatus: o.fulfillmentStatus, poPeriodId: o.poPeriodId, createdAtMs: o.createdAt.seconds * 1000,
 });
+
+// Pesanan PO berperiode: label "PO · <nama periode>" (nama bila daftar periode terbaca, selain itu cukup "PO").
+function PoBadge({ o, names }: { o: Order; names: Record<string, string> }) {
+  if (!o.poPeriodId) return null;
+  const name = names[o.poPeriodId];
+  return <span className="badge badge-blue" title="Pesanan PO berperiode: boleh bayar saat ambil, tidak dibatalkan otomatis">PO{name ? ` · ${name}` : ''}</span>;
+}
 
 function PaymentStatusBadge({ paymentStatus, dueDate, status, paid }: { paymentStatus?: 'lunas' | 'belum_lunas'; dueDate?: string; status?: string; paid?: number }) {
   if (paymentStatus !== 'belum_lunas') return null;
@@ -218,6 +227,9 @@ export default function OrdersTab({ creds, highlightInvoice, highlightOrderId, o
   const [search, setSearch] = useState('');
   const [onlyBelumLunas, setOnlyBelumLunas] = useState(false);
   const [onlyProof, setOnlyProof] = useState(false);
+  const [onlyPo, setOnlyPo] = useState(false);
+  // id periode -> nama, hanya dibaca bila ada pesanan PO; gagal (mis. tanpa izin PO Berperiode) = label "PO" saja.
+  const [poNames, setPoNames] = useState<Record<string, string>>({});
   const [page,     setPage]     = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -774,6 +786,7 @@ _${storeName}_`.trim();
   const filtered = orders.filter(o => {
     if (onlyBelumLunas && o.paymentStatus !== 'belum_lunas') return false;
     if (onlyProof && !isProofPending(o)) return false;
+    if (onlyPo && !o.poPeriodId) return false;
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     return o.customerName?.toLowerCase().includes(q)
@@ -783,6 +796,25 @@ _${storeName}_`.trim();
   });
 
   const proofPendingCount = orders.filter(isProofPending).length;
+  const poCount = orders.filter(o => !!o.poPeriodId).length;
+  const hasPoOrders = poCount > 0;
+  // Nama periode dimuat ulang tiap ada poPeriodId yang belum dikenal di peta (periode baru / daftar pesanan dimuat ulang).
+  // Id yang sudah dicoba (termasuk yang tetap tidak ketemu, mis. periode terhapus) tidak diulang supaya tidak looping.
+  const poTriedRef = useRef<Set<string>>(new Set());
+  const unknownPoKey = useMemo(
+    () => [...new Set(orders.map(o => o.poPeriodId).filter((id): id is string => !!id && !poNames[id]))].sort().join(','),
+    [orders, poNames],
+  );
+  useEffect(() => {
+    if (!unknownPoKey) return;
+    const ids = unknownPoKey.split(',');
+    if (ids.every(id => poTriedRef.current.has(id))) return;
+    ids.forEach(id => poTriedRef.current.add(id));
+    fetch('/api/po-periods', { headers: { 'x-admin-auth': creds } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.periods) setPoNames(Object.fromEntries((d.periods as { id: string; name: string }[]).map(p => [p.id, p.name]))); })
+      .catch(() => { ids.forEach(id => poTriedRef.current.delete(id)); /* gagal: boleh dicoba lagi saat daftar dimuat ulang */ });
+  }, [unknownPoKey, creds]);
 
   const [rejectingProofId, setRejectingProofId] = useState<string | null>(null);
   const rejectProof = async (o: Order) => {
@@ -1388,6 +1420,20 @@ _${storeName}_`.trim();
             <Receipt size={14} /> <span className="hidden sm:inline">Bukti menunggu cek</span> ({proofPendingCount})
           </button>
         )}
+        {(hasPoOrders || onlyPo) && (
+          <button
+            onClick={() => { setOnlyPo(v => !v); resetPage(); }}
+            aria-pressed={onlyPo}
+            className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
+            style={{
+              height: HEADER_BTN_H,
+              background: onlyPo ? 'linear-gradient(135deg,#E8821A,#C96018)' : 'var(--surface-2)',
+              color: onlyPo ? 'white' : 'var(--text-muted)',
+            }}
+          >
+            <span>Hanya PO</span> ({poCount})
+          </button>
+        )}
         <div className="flex items-center gap-2 sm:justify-end flex-shrink-0">
           <Tooltip label="Unduh Template">
             <button onClick={downloadOrderTemplate} aria-label="Unduh Template" className="btn-ghost p-0 flex items-center justify-center" style={{ height: HEADER_BTN_H, width: HEADER_BTN_H }}>
@@ -1572,6 +1618,7 @@ _${storeName}_`.trim();
                       <SourceBadge source={o.source} />
                       <StatusBadge status={o.status} />
                       <FulfillmentBadge o={o} />
+                      <PoBadge o={o} names={poNames} />
                       <PaymentStatusBadge paymentStatus={o.paymentStatus} dueDate={o.dueDate} status={o.status} paid={o.paidAmount} />
                       {isProofPending(o) && <span className="badge badge-amber" title="Pelanggan sudah mengunggah bukti transfer — cek lalu Tandai Lunas atau Tolak bukti">Bukti menunggu cek</span>}
                       {isUnpaidExpired(o) && <span className="badge badge-red" title={`Belum dibayar lebih dari ${UNPAID_ORDER_EXPIRY_HOURS} jam tanpa bukti bayar — dibatalkan otomatis oleh sistem`}>Kedaluwarsa</span>}
@@ -1632,6 +1679,7 @@ _${storeName}_`.trim();
                       <SourceBadge source={o.source} />
                       <StatusBadge status={o.status} />
                       <FulfillmentBadge o={o} />
+                      <PoBadge o={o} names={poNames} />
                       <PaymentStatusBadge paymentStatus={o.paymentStatus} dueDate={o.dueDate} status={o.status} paid={o.paidAmount} />
                       {isProofPending(o) && <span className="badge badge-amber" title="Pelanggan sudah mengunggah bukti transfer — cek lalu Tandai Lunas atau Tolak bukti">Bukti menunggu cek</span>}
                       {isUnpaidExpired(o) && <span className="badge badge-red" title={`Belum dibayar lebih dari ${UNPAID_ORDER_EXPIRY_HOURS} jam tanpa bukti bayar — dibatalkan otomatis oleh sistem`}>Kedaluwarsa</span>}

@@ -45,6 +45,7 @@ export interface OrderRow {
   shipping_courier?: string | null;
   tracking_no?: string | null;
   voucher_code?: string | null;
+  po_period_id?: string | null;
   is_free?: boolean | null;
   free_reason?: string | null;
   paid_amount?: string | null;
@@ -100,6 +101,8 @@ export function rowToOrder(r: OrderRow) {
     shippingCourier: r.shipping_courier ?? undefined,
     trackingNo: r.tracking_no ?? undefined,
     voucherCode: r.voucher_code ?? undefined,
+    // Periode PO (kolom baru; undefined bila migrasi create-po-periods belum jalan / pesanan non-PO).
+    poPeriodId: r.po_period_id ?? undefined,
     isFree: r.is_free === true,
     freeReason: r.free_reason ?? undefined,
     // Total cicilan yang sudah diterima (0 untuk pesanan tanpa cicilan) — hanya terisi di daftar pesanan.

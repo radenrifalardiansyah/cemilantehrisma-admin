@@ -289,3 +289,12 @@ describe('pemetaan WINDOW_TABS tahap 24B (Modul, Struktur Menu)', () => {
     expect(isWindowTab('bukan-tab')).toBe(false);
   });
 });
+
+describe('pemetaan WINDOW_TABS PO Berperiode', () => {
+  it('po-periods berjendela, bukan pintasan meja/dock, dan membuka mode Desktop', () => {
+    expect(isWindowTab('po-periods')).toBe(true);
+    expect(isShortcutTab('po-periods')).toBe(false);
+    expect(isDesktopShown('windows', true, 'po-periods')).toBe(true);
+    expect(isDesktopShown('classic', true, 'po-periods')).toBe(false);
+  });
+});

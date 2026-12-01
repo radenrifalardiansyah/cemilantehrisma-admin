@@ -20,6 +20,7 @@ import { rowToOrder, resolveUniqueInvoiceNo, OrderRow } from '@/lib/orders-pg';
 import { createStoreConsignSale, type StoreConsignLine } from '@/lib/store-consign';
 import { auditConsign } from '@/lib/consign-audit';
 import { notifyConsignLowStock } from '@/lib/low-stock-consign';
+import { reservePoForKasir, PoIssueError, type KasirPoItem } from '@/lib/po-periods-pg';
 
 // `orders` dibaca dengan from=2000-01-01 (seluruh riwayat) oleh useWalletBalances di 7 tab
 // berbeda (Kasir, Pesanan, Pemasukan, Pengeluaran, Modal, Bahan Baku, Mitra) SETIAP kali ada
@@ -72,6 +73,8 @@ interface OrderCreateBody {
   // Barang titipan dari lapak bertanda Toko (satu keranjang): dicatat sebagai penjualan lapak Toko yang
   // dibayar penuh saat itu juga — bukan bagian pesanan (total/item/laporan toko tidak ikut berubah).
   consignItems?: { productId?: string; qty?: number }[]; consignPaymentMethod?: string;
+  // PO berperiode: bila ada, pesanan menjadi peserta periode itu (semua item harus produk periode, kuota dihitung).
+  poPeriodId?: string;
 }
 
 interface ConsignOutcome { saleId: string; invoiceNo: string; total: number; items: { name: string; qty: number; price: number; subtotal: number }[] }
@@ -99,6 +102,11 @@ export async function POST(req: NextRequest) {
     deltas.set(item.productId, (deltas.get(item.productId) ?? 0) - item.qty);
   }
 
+  const poPeriodId = typeof data.poPeriodId === 'string' && data.poPeriodId.trim() ? data.poPeriodId.trim() : null;
+  if (poPeriodId && (data.items ?? []).length === 0) return Response.json({ error: 'Pesanan PO harus berisi produk.' }, { status: 400 });
+  let poPeriodName = '';
+  // Item yang dipakai di bawah: untuk PO, harga diambil dari price_override periode (server menentukan).
+  let orderItems: OrderItemInput[] = data.items ?? [];
   let isPreOrder = false;
   let itemsWithCost: OrderItemInput[] = [];
   let finalInvoiceNo: string | undefined;
@@ -157,6 +165,18 @@ export async function POST(req: NextRequest) {
   // kompensasi cross-database seperti versi sebelumnya (order Firestore + stok Postgres terpisah).
   try {
     orderId = await withDeadlockRetry(() => sql.begin(async pgTx => {
+      // PO berperiode: periode/item dikunci DULU (sebelum baris produk) lalu kuota divalidasi atomik.
+      orderItems = data.items ?? [];
+      if (poPeriodId) {
+        const po = await reservePoForKasir(pgTx, poPeriodId, orderItems as KasirPoItem[]);
+        poPeriodName = po.periodName;
+        const priceChanged = po.items.some((it, i) => it.price !== orderItems[i].price);
+        orderItems = po.items as OrderItemInput[];
+        if (priceChanged && !isFree) {
+          finalSubtotal = orderItems.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
+          finalTotal = Math.max(0, finalSubtotal - (finalDiscount?.amount ?? 0));
+        }
+      }
       const { products, shortageDetails } = await readProductsForDeltasPg(pgTx, deltas);
       // "Jual sebagai PO" adalah pilihan manual kasir (lihat checkbox di PosTab.tsx), lepas dari
       // stok saat ini — sengaja TIDAK otomatis dipicu oleh stok habis, supaya kasir yang menentukan
@@ -165,7 +185,7 @@ export async function POST(req: NextRequest) {
       // Selesai di menu Pesanan (lihat PUT /api/orders/[id]). Cek `hasOpenPOItem` di sini cuma
       // jaga-jaga kalau body dikirim manual (bukan lewat UI) tanpa produk "Buka PO" sama sekali.
       const hasOpenPOItem = [...deltas.keys()].some(pid => !!products.get(pid)?.openPO);
-      isPreOrder = data.isPreOrder === true && hasOpenPOItem;
+      isPreOrder = poPeriodId ? true : data.isPreOrder === true && hasOpenPOItem;
       if (!isPreOrder && shortageDetails.length > 0) throw new Error(`Stok tidak cukup: ${shortageDetails.map(s => s.message).join(', ')}`);
       if (!isPreOrder) {
         const names = new Map([...products].map(([pid, p]) => [pid, p.name]));
@@ -176,7 +196,7 @@ export async function POST(req: NextRequest) {
       // Snapshot HPP (costPrice) tiap item saat transaksi terjadi — costPrice produk adalah
       // rata-rata bergerak yang berubah tiap ada produksi baru, jadi HPP historis tidak bisa
       // direkonstruksi ulang secara akurat kalau tidak disimpan di sini (dipakai Laporan Keuangan).
-      itemsWithCost = (data.items ?? []).map(item => ({
+      itemsWithCost = orderItems.map(item => ({
         ...item,
         costPrice: item.productId ? (products.get(item.productId)?.costPrice ?? 0) : 0,
       }));
@@ -194,7 +214,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (voucherCode) {
-        const itemsSubtotal = (data.items ?? []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
+        const itemsSubtotal = orderItems.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
         const [voucher] = await pgTx<VoucherRow[]>`select * from vouchers where code = ${voucherCode} for update`;
         const uses = voucher ? await customerVoucherUses(pgTx, voucherCode, { customerId: data.customerId, phone: data.customerPhone }) : 0;
         const problem = voucherProblem(voucher, itemsSubtotal, new Date(), uses, hasVoucherIdentity({ customerId: data.customerId, phone: data.customerPhone }));
@@ -213,7 +233,7 @@ export async function POST(req: NextRequest) {
           id, invoice_no, date, customer_name, customer_phone, customer_id, items, subtotal, discount, total,
           status, source, delivery_method, address, note, payment_method, payment_status,
           amount_paid, change_amount, transfer_bank, transfer_amount, transfer_proof_url,
-          stock_cut, warehouse_id, warehouse_name, wallet_id, shift_id, created_at${isFree ? pgTx`, is_free, free_reason` : pgTx``}${dueDate ? pgTx`, due_date` : pgTx``}${voucherCode ? pgTx`, voucher_code` : pgTx``}
+          stock_cut, warehouse_id, warehouse_name, wallet_id, shift_id, created_at${isFree ? pgTx`, is_free, free_reason` : pgTx``}${dueDate ? pgTx`, due_date` : pgTx``}${voucherCode ? pgTx`, voucher_code` : pgTx``}${poPeriodId ? pgTx`, po_period_id` : pgTx``}
         ) values (
           ${id}, ${finalInvoiceNo ?? null}, ${data.date ?? null},
           ${data.customerName ?? ''}, ${data.customerPhone ?? null}, ${data.customerId ?? null},
@@ -224,7 +244,7 @@ export async function POST(req: NextRequest) {
           ${data.amountPaid ?? null}, ${data.changeAmount ?? null},
           ${data.transferBank ?? null}, ${data.transferAmount ?? null}, ${data.transferProofUrl ?? null},
           ${!isPreOrder}, ${data.warehouseId ?? null}, ${data.warehouseName ?? null},
-          ${isFree ? null : (data.walletId ?? null)}, ${data.shiftId ?? null}, ${createdAt}${isFree ? pgTx`, true, ${freeReason}` : pgTx``}${dueDate ? pgTx`, ${dueDate}` : pgTx``}${voucherCode ? pgTx`, ${voucherCode}` : pgTx``}
+          ${isFree ? null : (data.walletId ?? null)}, ${data.shiftId ?? null}, ${createdAt}${isFree ? pgTx`, true, ${freeReason}` : pgTx``}${dueDate ? pgTx`, ${dueDate}` : pgTx``}${voucherCode ? pgTx`, ${voucherCode}` : pgTx``}${poPeriodId ? pgTx`, ${poPeriodId}` : pgTx``}
         )
       `;
       // DP (bayar di muka) pada transaksi kredit: baris pembayaran pertama, atomik dengan pesanannya.
@@ -254,6 +274,7 @@ export async function POST(req: NextRequest) {
       return id;
     }));
   } catch (err) {
+    if (err instanceof PoIssueError) return Response.json({ error: err.message, code: 'po_issue', items: err.items }, { status: 409 });
     return Response.json({ error: err instanceof Error ? err.message : 'Gagal menyimpan transaksi.' }, { status: 400 });
   }
 
@@ -270,8 +291,8 @@ export async function POST(req: NextRequest) {
   try {
     await notify(db, {
       type: 'order_new',
-      title: 'Pesanan baru',
-      message: `Pesanan ${finalInvoiceNo ?? orderId} senilai Rp${finalTotal.toLocaleString('id-ID')} — oleh ${guard.username}.`,
+      title: poPeriodName ? 'Pesanan PO baru' : 'Pesanan baru',
+      message: `${poPeriodName ? `Pesanan PO ${poPeriodName} — ` : ''}Pesanan ${finalInvoiceNo ?? orderId} senilai Rp${finalTotal.toLocaleString('id-ID')} — oleh ${guard.username}.`,
       link: 'orders',
       entityCollection: 'orders', entityId: orderId,
       actor: guard,

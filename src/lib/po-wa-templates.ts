@@ -1,0 +1,95 @@
+// Template WhatsApp semi-manual untuk PO berperiode (tombol buka wa.me, TIDAK dikirim otomatis).
+// Fungsi murni tanpa DOM; teks Bahasa Indonesia yang sopan. Admin bisa menyunting pesan di WhatsApp sebelum mengirim.
+import { normalizePhone, isValidIdMobile } from '@/lib/phone';
+
+export interface PoWaPeriod {
+  name: string;
+  /** 'YYYY-MM-DD' atau ISO; kosong = belum ditentukan. */
+  pickupDate?: string | null;
+  pickupNote?: string | null;
+  paymentNote?: string | null;
+}
+export interface PoWaOrder {
+  customerName: string;
+  invoiceNo: string;
+  items: { name: string; weight?: string; qty: number; price?: number; subtotal?: number }[];
+  total: number;
+}
+export type PoWaKind = 'confirm' | 'ready' | 'closed';
+
+const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+const rp = (n: number) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
+
+/** "Senin, 5 Januari 2027" dari 'YYYY-MM-DD' (dihitung tanpa zona waktu supaya tidak bergeser sehari). */
+export function formatPickupDate(raw: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw ?? '');
+  if (!m) return '';
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  const dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+  return `${DAYS[dow]}, ${d} ${MONTHS[mo - 1]} ${y}`;
+}
+
+const itemLines = (o: PoWaOrder) => o.items
+  .map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} x ${it.qty}${typeof it.subtotal === 'number' ? ` = ${rp(it.subtotal)}` : ''}`)
+  .join('\n');
+
+function pickupLine(p: PoWaPeriod): string {
+  const date = formatPickupDate(p.pickupDate);
+  const note = p.pickupNote?.trim();
+  if (!date && !note) return '';
+  return `Pengambilan: ${[date, note].filter(Boolean).join(', ')}.`;
+}
+
+export function buildPoConfirmMessage(p: PoWaPeriod, o: PoWaOrder): string {
+  const pay = p.paymentNote?.trim();
+  return [
+    `Halo Kak ${o.customerName}, terima kasih sudah memesan di PO ${p.name}.`,
+    '',
+    `Pesanan Kakak (${o.invoiceNo}):`,
+    itemLines(o),
+    '',
+    `Total: ${rp(o.total)}`,
+    pay ? `Pembayaran: ${pay}` : '',
+    pickupLine(p),
+    '',
+    'Mohon konfirmasi bila ada yang perlu diubah. Terima kasih.',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1)).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+export function buildPoReadyMessage(p: PoWaPeriod, o: PoWaOrder, method: 'pickup' | 'delivery' = 'pickup'): string {
+  const pay = p.paymentNote?.trim();
+  return [
+    `Halo Kak ${o.customerName}, kabar baik: pesanan PO ${p.name} (${o.invoiceNo}) sudah ${method === 'pickup' ? 'siap diambil' : 'siap dikirim'}.`,
+    '',
+    `Total: ${rp(o.total)}`,
+    method === 'pickup' ? pickupLine(p) : '',
+    pay ? `Pembayaran: ${pay}` : '',
+    '',
+    method === 'pickup' ? 'Silakan datang sesuai jadwal ya, Kak. Terima kasih.' : 'Kami kabari lagi bila sudah dalam pengiriman. Terima kasih.',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1)).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+export function buildPoClosedMessage(p: PoWaPeriod, o: PoWaOrder): string {
+  return [
+    `Halo Kak ${o.customerName}, PO ${p.name} sudah ditutup dan produksi pesanan kita mulai dikerjakan.`,
+    '',
+    `Pesanan Kakak (${o.invoiceNo}) tercatat dengan total ${rp(o.total)}.`,
+    pickupLine(p),
+    '',
+    'Kami kabari lagi begitu pesanan siap. Terima kasih sudah menunggu.',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1)).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+export function buildPoMessage(kind: PoWaKind, p: PoWaPeriod, o: PoWaOrder): string {
+  return kind === 'confirm' ? buildPoConfirmMessage(p, o) : kind === 'ready' ? buildPoReadyMessage(p, o) : buildPoClosedMessage(p, o);
+}
+
+/** Tautan WhatsApp semi-manual; null bila nomor kosong/tidak valid. */
+export function poWaLink(phone: string | null | undefined, message: string): string | null {
+  const raw = (phone ?? '').trim();
+  if (!raw || !isValidIdMobile(raw)) return null;
+  return `https://api.whatsapp.com/send?phone=${normalizePhone(raw)}&text=${encodeURIComponent(message)}`;
+}
