@@ -61,6 +61,21 @@ const ORDER_STATUS: Record<string, string> = { baru: 'Baru', selesai: 'Selesai',
 
 // PO Berperiode: daftar periode + form, dan detail periode (ringkasan item, Peserta dengan WA semi-manual, Rekap Produksi).
 // WhatsApp HANYA membuka tautan (tidak ada pengiriman otomatis). Aturan kuota/status dijaga server; UI menampilkan pesan server apa adanya.
+// Paging sederhana (default 10/halaman) untuk daftar di tab ini; `offset` dipakai untuk penomoran lintas halaman.
+function usePager<T>(items: T[], unit: string) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const size = Number.isFinite(pageSize) ? pageSize : Math.max(1, items.length);
+  const totalPages = Math.max(1, Math.ceil(items.length / size));
+  const safePage = Math.min(page, totalPages);
+  const offset = (safePage - 1) * size;
+  const node = items.length === 0 ? null : (
+    <Pagination total={items.length} safePage={safePage} totalPages={totalPages} pageSize={pageSize} unit={unit}
+      onPageSize={n => { setPageSize(n); setPage(1); }} onGoPage={n => setPage(Math.max(1, Math.min(n, totalPages)))} />
+  );
+  return { rows: items.slice(offset, offset + size), offset, node };
+}
+
 export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: string; can: (a: Action) => boolean; onOpenOrder?: (invoiceNo: string) => void }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -77,6 +92,8 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
   const [busy, setBusy] = useState<string | null>(null);
   const [detailRev, setDetailRev] = useState(0);
   const [reopenFor, setReopenFor] = useState<ActionTarget | null>(null);
+  const [listView, setListView] = useViewMode('po-periods');
+  const pager = usePager(periods, 'periode');
 
   const loadList = useCallback(async () => {
     setLoading(true); setLoadError('');
@@ -219,7 +236,10 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Pre-order dengan jadwal buka-tutup, kuota per produk, dan harga PO. Hanya satu periode yang boleh terbuka pada satu waktu.
             </p>
-            {canCreate && periods.length > 0 && <button onClick={openCreate} className="btn-primary text-sm flex-shrink-0"><Plus size={14} /> Periode Baru</button>}
+            <div className="flex items-center gap-2 flex-shrink-0">
+              {periods.length > 0 && <ViewToggle mode={listView} onChange={setListView} height={HEADER_BTN_H} />}
+              {canCreate && periods.length > 0 && <button onClick={openCreate} className="btn-primary text-sm flex-shrink-0"><Plus size={14} /> Periode Baru</button>}
+            </div>
           </div>
           {loading && periods.length === 0 ? <PageLoader compact /> : loadError ? (
             <div className="card p-8 text-center space-y-3" role="alert">
@@ -233,37 +253,86 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Buat periode, pilih produk dan kuotanya, lalu buka agar pelanggan bisa memesan.</p>
               {canCreate && <button onClick={openCreate} className="btn-primary text-sm"><Plus size={14} /> Buat periode pertama</button>}
             </div>
-          ) : periods.map(p => {
-            const b = periodBadge(p);
-            const pct = usedPercent(p.totalOrdered ?? 0, p.totalQuota ?? 0);
-            return (
-              <div key={p.id} className="card p-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <button onClick={() => setDetailId(p.id)} className="flex-1 min-w-[220px] text-left rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" style={{ outlineColor: 'var(--accent)' }}>
-                  <span className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-bold">{p.name}</span>
-                    <span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span>
-                  </span>
-                  <span className="block text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                    {formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}
-                  </span>
-                </button>
-                <div className="flex items-center gap-5 text-xs flex-wrap" style={{ color: 'var(--text-secondary)' }}>
-                  <span><b className="tabular text-sm">{p.itemCount ?? 0}</b> produk</span>
-                  <span><b className="tabular text-sm">{p.orderCount ?? 0}</b> pesanan</span>
-                  <span className="min-w-[120px]">
-                    <span className="flex justify-between"><span>Kuota</span><b className="tabular">{p.totalOrdered ?? 0}/{p.totalQuota ?? 0}</b></span>
-                    <span className="block h-1.5 rounded-full mt-1 overflow-hidden" style={{ background: 'var(--border-2)' }} role="progressbar" aria-label="Kuota terpakai" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                      <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? 'var(--danger)' : 'var(--accent)' }} />
-                    </span>
-                  </span>
+          ) : (
+            <>
+              {listView === 'table' ? (
+                <div className="card overflow-x-auto thin-scrollbar">
+                  <table className="w-full text-sm min-w-[760px]">
+                    <thead>
+                      <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
+                        <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th><th className="px-3 py-2.5 font-semibold">Periode</th>
+                        <th className="px-3 py-2.5 font-semibold text-right">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Pesanan</th>
+                        <th className="px-3 py-2.5 font-semibold min-w-[140px]">Kuota</th><th className="px-4 py-2.5 font-semibold text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-2)]">
+                      {pager.rows.map((p, idx) => {
+                        const b = periodBadge(p);
+                        const pct = usedPercent(p.totalOrdered ?? 0, p.totalQuota ?? 0);
+                        return (
+                          <tr key={p.id}>
+                            <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</td>
+                            <td className="px-3 py-2.5">
+                              <button onClick={() => setDetailId(p.id)} className="text-left rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" style={{ outlineColor: 'var(--accent)' }}>
+                                <span className="flex items-center gap-2 flex-wrap"><span className="font-bold">{p.name}</span><span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span></span>
+                                <span className="block text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}</span>
+                              </button>
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular">{p.itemCount ?? 0}</td>
+                            <td className="px-3 py-2.5 text-right tabular">{p.orderCount ?? 0}</td>
+                            <td className="px-3 py-2.5 text-xs">
+                              <span className="flex justify-between"><span>{p.totalOrdered ?? 0}/{p.totalQuota ?? 0}</span><b className="tabular">{pct}%</b></span>
+                              <span className="block h-1.5 rounded-full mt-1 overflow-hidden" style={{ background: 'var(--border-2)' }} role="progressbar" aria-label="Kuota terpakai" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+                                <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? 'var(--danger)' : 'var(--accent)' }} />
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span className="flex items-center justify-end gap-2">
+                                <button onClick={() => setDetailId(p.id)} className="btn-ghost text-xs">Detail</button>
+                                {canEdit && p.status === 'draft' && <button onClick={() => runAction(p, 'open')} disabled={busy === p.id + 'open'} className="btn-primary text-xs">{busy === p.id + 'open' ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Buka</button>}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={() => setDetailId(p.id)} className="btn-ghost text-xs">Detail</button>
-                  {canEdit && p.status === 'draft' && <button onClick={() => runAction(p, 'open')} disabled={busy === p.id + 'open'} className="btn-primary text-xs">{busy === p.id + 'open' ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Buka</button>}
-                </div>
-              </div>
-            );
-          })}
+              ) : pager.rows.map((p, idx) => {
+                const b = periodBadge(p);
+                const pct = usedPercent(p.totalOrdered ?? 0, p.totalQuota ?? 0);
+                return (
+                  <div key={p.id} className="card p-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+                    <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${pager.offset + idx + 1}`}>{pager.offset + idx + 1}</span>
+                    <button onClick={() => setDetailId(p.id)} className="flex-1 min-w-[220px] text-left rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" style={{ outlineColor: 'var(--accent)' }}>
+                      <span className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold">{p.name}</span>
+                        <span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span>
+                      </span>
+                      <span className="block text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                        {formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-5 text-xs flex-wrap" style={{ color: 'var(--text-secondary)' }}>
+                      <span><b className="tabular text-sm">{p.itemCount ?? 0}</b> produk</span>
+                      <span><b className="tabular text-sm">{p.orderCount ?? 0}</b> pesanan</span>
+                      <span className="min-w-[120px]">
+                        <span className="flex justify-between"><span>Kuota</span><b className="tabular">{p.totalOrdered ?? 0}/{p.totalQuota ?? 0}</b></span>
+                        <span className="block h-1.5 rounded-full mt-1 overflow-hidden" style={{ background: 'var(--border-2)' }} role="progressbar" aria-label="Kuota terpakai" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+                          <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? 'var(--danger)' : 'var(--accent)' }} />
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => setDetailId(p.id)} className="btn-ghost text-xs">Detail</button>
+                      {canEdit && p.status === 'draft' && <button onClick={() => runAction(p, 'open')} disabled={busy === p.id + 'open'} className="btn-primary text-xs">{busy === p.id + 'open' ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Buka</button>}
+                    </div>
+                  </div>
+                );
+              })}
+              {pager.node}
+            </>
+          )}
         </div>
       </div>
       {formModal}
@@ -413,30 +482,63 @@ function ReopenModal({ target, onClose, onConfirm }: { target: ActionTarget; onC
 }
 
 function ItemsPanel({ detail, error }: { detail: PeriodDetail | null; error: string }) {
+  const [view, setView] = useViewMode('po-items');
+  const pager = usePager(detail?.items ?? [], 'produk');
   if (!detail) return error ? <div className="card p-6 text-center text-sm" style={{ color: 'var(--danger)' }}>{error}</div> : <PageLoader compact />;
   if (detail.items.length === 0) return <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini. Pakai Ubah untuk menambahkan produk dan kuota.</div>;
+  const priceCell = (i: DetailItem) => i.priceOverride != null
+    ? <>{formatRp(i.priceOverride)}{poDiscountPct(i.catalogPrice, i.priceOverride) !== null && <span className="ml-1.5 text-xs font-bold" style={{ color: 'var(--success, #16a34a)' }}>Diskon {poDiscountPct(i.catalogPrice, i.priceOverride)}%</span>}</>
+    : <span style={{ color: 'var(--text-muted)' }}>harga katalog</span>;
   return (
-    <div className="card overflow-x-auto thin-scrollbar">
-      <table className="w-full text-sm min-w-[640px]">
-        <thead>
-          <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-            <th className="px-4 py-2.5 font-semibold">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Kuota</th><th className="px-3 py-2.5 font-semibold text-right">Terpakai</th>
-            <th className="px-3 py-2.5 font-semibold text-right">Sisa</th><th className="px-3 py-2.5 font-semibold text-right">Harga PO</th><th className="px-4 py-2.5 font-semibold text-right">Harga katalog</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--border-2)]">
-          {detail.items.map(i => (
-            <tr key={i.productId}>
-              <td className="px-4 py-2.5 font-semibold">{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</td>
-              <td className="px-3 py-2.5 text-right tabular">{i.quota}</td>
-              <td className="px-3 py-2.5 text-right tabular">{i.used}</td>
-              <td className="px-3 py-2.5 text-right tabular font-semibold" style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</td>
-              <td className="px-3 py-2.5 text-right tabular">{i.priceOverride != null ? <>{formatRp(i.priceOverride)}{poDiscountPct(i.catalogPrice, i.priceOverride) !== null && <span className="ml-1.5 text-xs font-bold" style={{ color: 'var(--success, #16a34a)' }}>Diskon {poDiscountPct(i.catalogPrice, i.priceOverride)}%</span>}</> : <span style={{ color: 'var(--text-muted)' }}>harga katalog</span>}</td>
-              <td className="px-4 py-2.5 text-right tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(i.catalogPrice)}</td>
-            </tr>
+    <div className="space-y-3">
+      <div className="flex justify-end"><ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} /></div>
+      {view === 'table' ? (
+        <div className="card overflow-x-auto thin-scrollbar">
+          <table className="w-full text-sm min-w-[680px]">
+            <thead>
+              <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
+                <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th>
+                <th className="px-3 py-2.5 font-semibold">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Kuota</th><th className="px-3 py-2.5 font-semibold text-right">Terpakai</th>
+                <th className="px-3 py-2.5 font-semibold text-right">Sisa</th><th className="px-3 py-2.5 font-semibold text-right">Harga PO</th><th className="px-4 py-2.5 font-semibold text-right">Harga katalog</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-2)]">
+              {pager.rows.map((i, idx) => (
+                <tr key={i.productId}>
+                  <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</td>
+                  <td className="px-3 py-2.5 font-semibold">{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</td>
+                  <td className="px-3 py-2.5 text-right tabular">{i.quota}</td>
+                  <td className="px-3 py-2.5 text-right tabular">{i.used}</td>
+                  <td className="px-3 py-2.5 text-right tabular font-semibold" style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</td>
+                  <td className="px-3 py-2.5 text-right tabular">{priceCell(i)}</td>
+                  <td className="px-4 py-2.5 text-right tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(i.catalogPrice)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {pager.rows.map((i, idx) => (
+            <div key={i.productId} className="card p-4 space-y-2.5">
+              <div className="flex items-start gap-3">
+                <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${pager.offset + idx + 1}`}>{pager.offset + idx + 1}</span>
+                <p className="text-sm font-bold break-words min-w-0 flex-1">{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</p>
+              </div>
+              <dl className="grid grid-cols-3 gap-2 text-xs">
+                <div><dt style={{ color: 'var(--text-muted)' }}>Kuota</dt><dd className="font-bold tabular">{i.quota}</dd></div>
+                <div><dt style={{ color: 'var(--text-muted)' }}>Terpakai</dt><dd className="font-bold tabular">{i.used}</dd></div>
+                <div><dt style={{ color: 'var(--text-muted)' }}>Sisa</dt><dd className="font-bold tabular" style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</dd></div>
+              </dl>
+              <div className="text-xs flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-[var(--border-2)]">
+                <span><span style={{ color: 'var(--text-muted)' }}>Harga PO </span><b className="tabular">{priceCell(i)}</b></span>
+                <span style={{ color: 'var(--text-secondary)' }}>Katalog {formatRp(i.catalogPrice)}</span>
+              </div>
+            </div>
           ))}
-        </tbody>
-      </table>
+        </div>
+      )}
+      {pager.node}
     </div>
   );
 }
@@ -636,6 +738,8 @@ function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetai
   const [data, setData] = useState<{ recap: RecapRow[]; totals: RecapTotals } | null>(null);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [view, setView] = useViewMode('po-recap');
+  const pager = usePager(data?.recap ?? [], 'produk');
 
   const seq = useRef(0);
   const load = useCallback(() => {
@@ -674,7 +778,10 @@ function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetai
           <span>Belum selesai <b className="tabular text-sm">{totals.pending}</b></span>
           {totals.shortage > 0 && <span style={{ color: 'var(--danger)' }}>Kurang stok <b className="tabular text-sm">{totals.shortage}</b></span>}
         </div>
-        <button onClick={exportExcel} disabled={exporting} className="btn-ghost text-sm ml-auto">{exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Ekspor Excel</button>
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+          <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
+          <button onClick={exportExcel} disabled={exporting} className="btn-ghost text-sm">{exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Ekspor Excel</button>
+        </div>
       </div>
       {totals.shortage > 0 && (
         <div className="flex items-start gap-2 rounded-xl px-3 py-2 text-xs" role="status" style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>
@@ -684,19 +791,44 @@ function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetai
       )}
       {recap.length === 0 ? (
         <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini.</div>
+      ) : view === 'card' ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {pager.rows.map((r, idx) => (
+              <div key={r.productId} className="card p-4 space-y-2.5" style={r.shortage > 0 ? { background: 'var(--danger-bg)' } : undefined}>
+                <div className="flex items-start gap-3">
+                  <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${pager.offset + idx + 1}`}>{pager.offset + idx + 1}</span>
+                  <p className="text-sm font-bold break-words min-w-0 flex-1">{r.productName}</p>
+                  {r.shortage > 0 ? <span className="badge badge-red flex-shrink-0">Kurang {r.shortage}</span> : <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>Cukup</span>}
+                </div>
+                <dl className="grid grid-cols-3 gap-2 text-xs">
+                  <div><dt style={{ color: 'var(--text-muted)' }}>Dipesan</dt><dd className="font-bold tabular">{r.ordered}</dd></div>
+                  <div><dt style={{ color: 'var(--text-muted)' }}>Belum selesai</dt><dd className="font-bold tabular">{r.pending}</dd></div>
+                  <div><dt style={{ color: 'var(--text-muted)' }}>Stok gudang</dt><dd className="font-bold tabular">{r.warehouseStock}</dd></div>
+                  <div><dt style={{ color: 'var(--text-muted)' }}>Kuota</dt><dd className="font-bold tabular">{r.quota}</dd></div>
+                  <div><dt style={{ color: 'var(--text-muted)' }}>Sisa kuota</dt><dd className="font-bold tabular">{r.remaining}</dd></div>
+                </dl>
+              </div>
+            ))}
+          </div>
+          {pager.node}
+        </>
       ) : (
+        <>
         <div className="card overflow-x-auto thin-scrollbar">
-          <table className="w-full text-sm min-w-[720px]">
+          <table className="w-full text-sm min-w-[760px]">
             <thead>
               <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-                <th className="px-4 py-2.5 font-semibold">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Dipesan</th><th className="px-3 py-2.5 font-semibold text-right">Belum selesai</th><th className="px-3 py-2.5 font-semibold text-right">Kuota</th>
+                <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th>
+                <th className="px-3 py-2.5 font-semibold">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Dipesan</th><th className="px-3 py-2.5 font-semibold text-right">Belum selesai</th><th className="px-3 py-2.5 font-semibold text-right">Kuota</th>
                 <th className="px-3 py-2.5 font-semibold text-right">Sisa kuota</th><th className="px-3 py-2.5 font-semibold text-right">Stok gudang</th><th className="px-4 py-2.5 font-semibold text-right">Kurang</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-2)]">
-              {recap.map(r => (
+              {pager.rows.map((r, idx) => (
                 <tr key={r.productId} style={r.shortage > 0 ? { background: 'var(--danger-bg)' } : undefined}>
-                  <td className="px-4 py-2.5 font-semibold">{r.productName}</td>
+                  <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</td>
+                  <td className="px-3 py-2.5 font-semibold">{r.productName}</td>
                   <td className="px-3 py-2.5 text-right tabular font-semibold">{r.ordered}</td>
                   <td className="px-3 py-2.5 text-right tabular">{r.pending}</td>
                   <td className="px-3 py-2.5 text-right tabular">{r.quota}</td>
@@ -712,12 +844,14 @@ function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetai
             </tbody>
             <tfoot>
               <tr className="font-bold text-xs" style={{ background: 'var(--surface-2)' }}>
-                <td className="px-4 py-2.5">Total</td><td className="px-3 py-2.5 text-right tabular">{totals.ordered}</td><td className="px-3 py-2.5 text-right tabular">{totals.pending}</td><td className="px-3 py-2.5 text-right tabular">{totals.quota}</td>
+                <td className="px-4 py-2.5" colSpan={2}>Total</td><td className="px-3 py-2.5 text-right tabular">{totals.ordered}</td><td className="px-3 py-2.5 text-right tabular">{totals.pending}</td><td className="px-3 py-2.5 text-right tabular">{totals.quota}</td>
                 <td className="px-3 py-2.5 text-right tabular">{totals.remaining}</td><td className="px-3 py-2.5" /><td className="px-4 py-2.5 text-right tabular">{totals.shortage}</td>
               </tr>
             </tfoot>
           </table>
         </div>
+        {pager.node}
+        </>
       )}
     </div>
   );
