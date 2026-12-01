@@ -44,6 +44,7 @@ export function validateForm(f: PeriodForm): string | null {
   if (!f.name.trim()) return 'Nama periode wajib diisi.';
   if (!f.opensAt || !f.closesAt) return 'Waktu buka dan tutup wajib diisi.';
   if (new Date(f.closesAt).getTime() <= new Date(f.opensAt).getTime()) return 'Waktu tutup harus setelah waktu buka.';
+  if (f.items.some(it => !it.productId)) return 'Pilih produk pada setiap baris atau hapus baris yang kosong.';
   for (const it of f.items) {
     const q = it.quota.trim();
     if (q === '') return `Kuota ${it.name} wajib diisi (isi 0 bila belum ada kuota).`;

@@ -681,15 +681,22 @@ function PeriodFormModal({ creds, mode, status, value, onChange, onClose, onSave
     return () => { alive = false; };
   }, [creds]);
 
-  const chosen = new Set(v.items.map(i => i.productId));
-  const options: SearchSelectOption[] = (products ?? []).filter(p => !chosen.has(p.id))
-    .map(p => ({ value: p.id, label: p.name, sublabel: `${p.weight ? `${p.weight} · ` : ''}${formatRp(p.price)} · stok ${p.stockQty}` }));
-  const addProduct = (id: string) => {
+  const chosen = new Set(v.items.map(i => i.productId).filter(Boolean));
+  // Opsi per baris: semua produk yang belum dipakai baris lain + produk baris itu sendiri (tetap tampil walau tak ada di katalog lagi).
+  const optionsFor = (row: FormItem): SearchSelectOption[] => {
+    const opts: SearchSelectOption[] = (products ?? []).filter(p => p.id === row.productId || !chosen.has(p.id))
+      .map(p => ({ value: p.id, label: p.name, sublabel: `${p.weight ? `${p.weight} · ` : ''}${formatRp(p.price)} · stok ${p.stockQty}` }));
+    if (row.productId && !opts.some(o => o.value === row.productId)) opts.unshift({ value: row.productId, label: row.name });
+    return opts;
+  };
+  const addRow = () => set({ items: [...v.items, { productId: '', name: '', weight: '', catalogPrice: 0, warehouseStock: 0, quota: '', price: '', used: 0 }] });
+  const pickProduct = (idx: number, id: string) => {
     const p = products?.find(x => x.id === id);
     if (!p) return;
-    set({ items: [...v.items, { productId: p.id, name: p.name, weight: p.weight, catalogPrice: p.price, warehouseStock: p.stockQty, quota: '', price: '', used: 0 }] });
+    set({ items: v.items.map((it, i) => (i === idx ? { ...it, productId: p.id, name: p.name, weight: p.weight, catalogPrice: p.price, warehouseStock: p.stockQty, used: 0 } : it)) });
   };
-  const patchItem = (pid: string, patch: Partial<FormItem>) => set({ items: v.items.map(i => (i.productId === pid ? { ...i, ...patch } : i)) });
+  const patchRow = (idx: number, patch: Partial<FormItem>) => set({ items: v.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
+  const removeRow = (idx: number) => set({ items: v.items.filter((_, i) => i !== idx) });
 
   const submit = async () => {
     setSaving(true); setErr('');
@@ -732,37 +739,44 @@ function PeriodFormModal({ creds, mode, status, value, onChange, onClose, onSave
         </Field>
 
         <div>
-          <p className="field-label">Produk dan kuota</p>
-          {prodError ? <p className="text-xs" role="alert" style={{ color: 'var(--danger)' }}>{prodError}</p> : !products ? (
-            <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-muted)' }}><Loader2 size={13} className="animate-spin" /> Memuat produk…</p>
-          ) : (
-            <SearchSelect value="" onChange={addProduct} options={options} placeholder="+ Tambah produk" searchPlaceholder="Cari produk…" emptyLabel="Semua produk sudah ditambahkan" />
-          )}
-          {v.items.length === 0 ? (
-            <p className="text-xs mt-3 text-center py-6 rounded-xl" style={{ color: 'var(--text-muted)', background: 'var(--surface-2)' }}>Belum ada produk. Periode tanpa produk tidak bisa dibuka.</p>
-          ) : (
-            <ul className="mt-3 divide-y divide-[var(--border-2)] rounded-xl border border-[var(--border)]">
-              {v.items.map(i => (
-                <li key={i.productId} className="p-3 flex flex-wrap items-end gap-x-3 gap-y-2">
-                  <div className="flex-1 min-w-[160px]">
-                    <p className="text-sm font-semibold break-words">{i.name}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Katalog {formatRp(i.catalogPrice)} · stok gudang {i.warehouseStock}{i.used > 0 ? ` · terpakai ${i.used}` : ''}</p>
+          <label className="field-label" style={{ marginBottom: 0 }}>Produk dan kuota</label>
+          {prodError ? <p className="text-xs mt-1.5" role="alert" style={{ color: 'var(--danger)' }}>{prodError}</p> : !products ? (
+            <p className="text-xs flex items-center gap-2 mt-1.5" style={{ color: 'var(--text-muted)' }}><Loader2 size={13} className="animate-spin" /> Memuat produk…</p>
+          ) : null}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+            {v.items.map((i, idx) => (
+              <div key={idx} className="p-3 rounded-xl" style={{ border: '1px solid var(--border-2)' }}>
+                <div className="flex items-center gap-2 mb-2">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <SearchSelect value={i.productId} onChange={id => pickProduct(idx, id)} options={optionsFor(i)}
+                      placeholder="– Produk –" searchPlaceholder="Cari produk…" emptyLabel="Semua produk sudah ditambahkan" disabled={!products && !i.productId} />
                   </div>
-                  <div className="w-24">
-                    <label className="field-label" htmlFor={`q-${i.productId}`}>Kuota</label>
-                    <NumberInput id={`q-${i.productId}`} className="input text-sm w-full" value={i.quota} onChange={x => patchItem(i.productId, { quota: x })} placeholder="0" />
-                  </div>
-                  <div className="w-36">
-                    <label className="field-label" htmlFor={`h-${i.productId}`}>Harga PO (opsional)</label>
-                    <NumberInput id={`h-${i.productId}`} className="input text-sm w-full" value={i.price} onChange={x => patchItem(i.productId, { price: x })} placeholder="Harga katalog" />
-                  </div>
-                  <Tooltip label={i.used > 0 ? 'Sudah ada pesanan: kuota tidak boleh di bawah terpakai' : 'Hapus dari periode'}>
-                    <button aria-label={`Hapus ${i.name} dari periode`} onClick={() => set({ items: v.items.filter(x => x.productId !== i.productId) })} className="btn-ghost p-2 mb-0.5" style={{ color: 'var(--danger)' }}><Trash2 size={14} /></button>
+                  <Tooltip label={i.used > 0 ? 'Sudah ada pesanan: kuota tidak boleh di bawah terpakai' : 'Hapus baris'}>
+                    <button type="button" aria-label={`Hapus baris ${i.name || 'produk'}`} onClick={() => removeRow(idx)} className="btn-ghost p-2 flex-shrink-0" style={{ color: 'var(--danger)' }}><X size={14} /></button>
                   </Tooltip>
-                </li>
-              ))}
-            </ul>
+                </div>
+                {i.productId && (
+                  <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>Katalog {formatRp(i.catalogPrice)} · stok gudang {i.warehouseStock}{i.used > 0 ? ` · terpakai ${i.used}` : ''}</p>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="field-label" htmlFor={`q-${idx}`}>Kuota (pcs)</label>
+                    <NumberInput id={`q-${idx}`} className="input text-sm w-full" value={i.quota} onChange={x => patchRow(idx, { quota: x })} placeholder="0" style={{ textAlign: 'right' }} />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor={`h-${idx}`}>Harga PO (opsional)</label>
+                    <NumberInput id={`h-${idx}`} className="input text-sm w-full" value={i.price} onChange={x => patchRow(idx, { price: x })} placeholder="Harga katalog" style={{ textAlign: 'right' }} />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {v.items.length === 0 && (
+            <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Belum ada produk. Periode tanpa produk tidak bisa dibuka.</p>
           )}
+          <button type="button" onClick={addRow} disabled={!products} className="flex items-center gap-1 text-xs font-bold mt-2.5 disabled:opacity-40" style={{ color: 'var(--accent)' }}>
+            <Plus size={12} /> Tambah Baris Produk
+          </button>
         </div>
         {err && <p className="text-sm rounded-xl px-3 py-2" role="alert" style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>{err}</p>}
       </div>

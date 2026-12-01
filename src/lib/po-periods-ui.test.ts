@@ -28,6 +28,10 @@ describe('tanggal', () => {
 
 describe('validateForm', () => {
   it('valid', () => expect(validateForm(form())).toBeNull());
+  it('baris produk kosong (produk belum dipilih) ditolak dengan pesan jelas', () => {
+    expect(validateForm(form({ items: [item(), item({ productId: '', name: '' })] }))).toMatch(/Pilih produk/);
+  });
+  it('tanpa baris produk tetap valid (draft)', () => expect(validateForm(form({ items: [] }))).toBeNull());
   it('nama kosong, tanggal terbalik, kuota bukan angka, kuota di bawah terpakai', () => {
     expect(validateForm(form({ name: ' ' }))).toMatch(/Nama/);
     expect(validateForm(form({ opensAt: '2027-03-06T00:00' }))).toMatch(/setelah waktu buka/);
