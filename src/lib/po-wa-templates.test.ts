@@ -67,8 +67,8 @@ describe('pengumuman PO untuk dibagikan', () => {
     expect(m).toContain('*PO PO Desember DIBUKA!*');
     expect(m).toContain('https://toko.test');
     expect(m).toContain('Minggu, 6 Desember 2026 pukul 00.00 WIB');
-    expect(m).toContain('1. Mie Kremes BBQ (150g) - Rp10.000 (kuota 10)');
-    expect(m).toContain('2. Keripik Basreng - Rp15.000');
+    expect(m).toContain('1. Keripik Basreng - Rp15.000');
+    expect(m).toContain('2. Mie Kremes BBQ (150g) - Rp10.000 (kuota 10)');
     expect(m).not.toContain('Keripik Basreng - Rp15.000 (kuota');
     expect(m).toContain('Pengambilan: Minggu, 13 Desember 2026, Pengambilan di Kantor.');
     expect(m).toContain('Pembayaran: BCA 123 a.n. Sindy');
@@ -96,5 +96,18 @@ describe('buildPoAnnouncement diskon', () => {
   it('tanpa keterangan diskon bila harga PO sama atau lebih mahal', () => {
     const m = buildPoAnnouncement({ name: 'X', closesAt: '2026-12-05T17:00:00.000Z' }, [{ name: 'Keripik', quota: 10, price: 25000, catalogPrice: 25000 }], 'https://t.test');
     expect(m).not.toMatch(/diskon/);
+  });
+});
+
+describe('buildPoAnnouncement urutan', () => {
+  it('mengurutkan produk sesuai abjad (nama, lalu berat) dan menomori ulang', () => {
+    const m = buildPoAnnouncement({ name: 'X', closesAt: '2026-12-05T17:00:00.000Z' }, [
+      { name: 'Mie Kremes Original', weight: '150g', quota: 1, price: 10000 },
+      { name: 'keripik Basreng', weight: '180 gram', quota: 1, price: 15000 },
+      { name: 'Mie Kremes BBQ', weight: '150g', quota: 1, price: 10000 },
+    ], 'https://t.test');
+    const lines = m.split('\n').filter(l => /^\d+\. /.test(l));
+    expect(lines.map(l => l.replace(/^\d+\. /, '').split(' (')[0])).toEqual(['keripik Basreng', 'Mie Kremes BBQ', 'Mie Kremes Original']);
+    expect(lines[0].startsWith('1. ')).toBe(true);
   });
 });

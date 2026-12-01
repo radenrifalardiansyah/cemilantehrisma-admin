@@ -117,7 +117,8 @@ function priceText(it: PoAnnounceItem): string {
 
 export function buildPoAnnouncement(p: PoAnnouncePeriod, items: PoAnnounceItem[], siteUrl: string): string {
   const pay = p.paymentNote?.trim();
-  const lines = items.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${priceText(it)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
+  const sorted = [...items].sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base', numeric: true }) || (a.weight ?? '').localeCompare(b.weight ?? '', 'id', { numeric: true }));
+  const lines = sorted.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${priceText(it)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
   return [
     `*PO ${p.name} DIBUKA!*`,
     '',
