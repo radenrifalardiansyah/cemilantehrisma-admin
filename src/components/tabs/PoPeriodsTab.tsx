@@ -299,7 +299,7 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
     if (!detail) return;
     const text = buildPoAnnouncement(
       { name: detail.name, closesAt: detail.closesAt, pickupDate: toDateOnly(detail.pickupDate), pickupNote: detail.pickupNote, paymentNote: detail.paymentNote },
-      detail.items.map(i => ({ name: i.productName, weight: i.weight, quota: i.quota, price: i.priceOverride ?? i.catalogPrice })),
+      detail.items.map(i => ({ name: i.productName, weight: i.weight, quota: i.quota, price: i.priceOverride ?? i.catalogPrice, catalogPrice: i.catalogPrice })),
       SITE_URL,
     );
     window.open(poShareLink(text), '_blank', 'noopener,noreferrer');

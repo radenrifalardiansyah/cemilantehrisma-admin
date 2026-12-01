@@ -1,5 +1,6 @@
 // Template WhatsApp semi-manual untuk PO berperiode (tombol buka wa.me, TIDAK dikirim otomatis).
 // Fungsi murni tanpa DOM; teks Bahasa Indonesia yang sopan. Admin bisa menyunting pesan di WhatsApp sebelum mengirim.
+import { poDiscountPct } from '@/lib/po-periods-ui';
 import { normalizePhone, isValidIdMobile } from '@/lib/phone';
 
 export interface PoWaPeriod {
@@ -96,7 +97,7 @@ export function poWaLink(phone: string | null | undefined, message: string): str
 
 // ── Pengumuman PO untuk dibagikan (grup/status/kontak): tanpa nomor tujuan, WhatsApp yang meminta pemilik memilih penerima. ──
 
-export interface PoAnnounceItem { name: string; weight?: string; quota: number; remaining?: number; price: number }
+export interface PoAnnounceItem { name: string; weight?: string; quota: number; remaining?: number; price: number; catalogPrice?: number }
 export interface PoAnnouncePeriod extends PoWaPeriod { opensAt?: string | null; closesAt: string }
 
 /** "Sabtu, 5 Desember 2026 pukul 23.59 WIB" dari ISO, selalu zona WIB (tidak bergantung zona perangkat). */
@@ -108,9 +109,15 @@ export function formatWibDateTime(iso: string | null | undefined): string {
   return `${DAYS[wib.getUTCDay()]}, ${wib.getUTCDate()} ${MONTHS[wib.getUTCMonth()]} ${wib.getUTCFullYear()} pukul ${pad(wib.getUTCHours())}.${pad(wib.getUTCMinutes())} WIB`;
 }
 
+/** " (normal Rp X, diskon Y%)" bila harga PO lebih murah dari katalog; selain itu kosong. */
+function priceNote(it: PoAnnounceItem): string {
+  const pct = it.catalogPrice ? poDiscountPct(it.catalogPrice, it.price) : null;
+  return pct !== null && it.catalogPrice ? ` (normal ${rp(it.catalogPrice)}, diskon ${pct}%)` : '';
+}
+
 export function buildPoAnnouncement(p: PoAnnouncePeriod, items: PoAnnounceItem[], siteUrl: string): string {
   const pay = p.paymentNote?.trim();
-  const lines = items.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${rp(it.price)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
+  const lines = items.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${rp(it.price)}${priceNote(it)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
   return [
     `*PO ${p.name} DIBUKA!*`,
     '',
