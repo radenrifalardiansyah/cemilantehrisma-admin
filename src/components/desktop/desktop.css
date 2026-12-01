@@ -400,7 +400,7 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-cgrid.wd { grid-auto-rows: 16px; }
 .dsk-wg-wd { display: grid; place-items: center; font-size: 10px; font-weight: 700; color: rgba(255,255,255,.62); }
 .dsk-wg-wd[data-sun="true"], .dsk-wg-day[data-sun="true"] { color: #FF8A80; }
-.dsk-wg-day { position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; touch-action: auto; }
+.dsk-wg-day { position: relative; display: grid; place-items: center; justify-self: center; align-self: center; height: 100%; max-width: 100%; aspect-ratio: 1 / 1; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; touch-action: auto; }
 .dsk-wg-cal .dsk-wg-day { font-size: 12.5px; }
 .dsk-wg-day[data-out="true"] { opacity: .38; }
 .dsk-wg-day:hover { background: rgba(255,255,255,.14); }
