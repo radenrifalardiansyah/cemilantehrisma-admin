@@ -96,3 +96,10 @@ export function validateReopenTime(closesAtIso: string, opensAtIso: string, nowM
   if (t <= new Date(opensAtIso).getTime()) return 'Waktu tutup baru harus setelah waktu buka.';
   return null;
 }
+
+/** Persen diskon harga PO terhadap harga katalog (bulat); null bila PO tidak lebih murah / data tidak valid. */
+export function poDiscountPct(catalogPrice: number, override: number | null | undefined): number | null {
+  if (!override || !Number.isFinite(override) || !(catalogPrice > 0) || override >= catalogPrice) return null;
+  const pct = Math.round((1 - override / catalogPrice) * 100);
+  return pct >= 1 ? pct : null;
+}

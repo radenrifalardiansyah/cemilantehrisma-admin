@@ -22,7 +22,7 @@ import { formatRp, formatDate } from '@/lib/format';
 import { useOnDataRevision } from '@/lib/data-sync';
 import type { Action } from '@/types/rbac';
 import {
-  buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
+  buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, poDiscountPct, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
   type FormItem, type PeriodForm, type PoStatus,
 } from '@/lib/po-periods-ui';
 import { buildPoAnnouncement, buildPoMessage, formatPickupDate, poShareLink, poWaLink, type PoWaKind } from '@/lib/po-wa-templates';
@@ -431,7 +431,7 @@ function ItemsPanel({ detail, error }: { detail: PeriodDetail | null; error: str
               <td className="px-3 py-2.5 text-right tabular">{i.quota}</td>
               <td className="px-3 py-2.5 text-right tabular">{i.used}</td>
               <td className="px-3 py-2.5 text-right tabular font-semibold" style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</td>
-              <td className="px-3 py-2.5 text-right tabular">{i.priceOverride != null ? formatRp(i.priceOverride) : <span style={{ color: 'var(--text-muted)' }}>harga katalog</span>}</td>
+              <td className="px-3 py-2.5 text-right tabular">{i.priceOverride != null ? <>{formatRp(i.priceOverride)}{poDiscountPct(i.catalogPrice, i.priceOverride) !== null && <span className="ml-1.5 text-xs font-bold" style={{ color: 'var(--success, #16a34a)' }}>Diskon {poDiscountPct(i.catalogPrice, i.priceOverride)}%</span>}</> : <span style={{ color: 'var(--text-muted)' }}>harga katalog</span>}</td>
               <td className="px-4 py-2.5 text-right tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(i.catalogPrice)}</td>
             </tr>
           ))}
@@ -840,6 +840,9 @@ function PeriodFormModal({ creds, mode, status, value, onChange, onClose, onSave
                   <div>
                     <label className="field-label" htmlFor={`h-${idx}`}>Harga PO (opsional)</label>
                     <NumberInput id={`h-${idx}`} className="input text-sm w-full" value={i.price} onChange={x => patchRow(idx, { price: x })} placeholder="Harga katalog" style={{ textAlign: 'right' }} />
+                    {poDiscountPct(i.catalogPrice, Number(i.price)) !== null && (
+                      <p className="text-xs mt-1 font-semibold" style={{ color: 'var(--success, #16a34a)' }}>Dianggap diskon {poDiscountPct(i.catalogPrice, Number(i.price))}% dari katalog</p>
+                    )}
                   </div>
                 </div>
               </div>
