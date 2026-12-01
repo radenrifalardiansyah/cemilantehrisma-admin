@@ -179,7 +179,6 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
   const topbar = (
     <TopbarPortal>
       <Tooltip label="Muat ulang"><button aria-label="Muat ulang" onClick={refreshAll} className="btn-ghost p-2"><RefreshCw size={15} /></button></Tooltip>
-      {canCreate && <button onClick={openCreate} className="btn-primary text-sm"><Plus size={14} /> <span className="hidden sm:inline">Periode Baru</span></button>}
     </TopbarPortal>
   );
 
@@ -211,9 +210,12 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
       {topbar}
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up space-y-3">
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Pre-order dengan jadwal buka-tutup, kuota per produk, dan harga PO. Hanya satu periode yang boleh terbuka pada satu waktu.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Pre-order dengan jadwal buka-tutup, kuota per produk, dan harga PO. Hanya satu periode yang boleh terbuka pada satu waktu.
+            </p>
+            {canCreate && periods.length > 0 && <button onClick={openCreate} className="btn-primary text-sm flex-shrink-0"><Plus size={14} /> Periode Baru</button>}
+          </div>
           {loading && periods.length === 0 ? <PageLoader compact /> : loadError ? (
             <div className="card p-8 text-center space-y-3" role="alert">
               <p className="text-sm" style={{ color: 'var(--danger)' }}>{loadError}</p>
