@@ -531,7 +531,7 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
 
               {sub === 'ringkasan' && <ItemsPanel detail={detail} error={error} view={itemsView} />}
               {sub === 'peserta' && detail && <ParticipantsPanel creds={creds} detail={detail} rev={rev} view={partView} onOpenOrder={onOpenOrder} />}
-              {sub === 'rekap' && detail && <RecapPanel creds={creds} detail={detail} rev={rev} view={recapView} />}
+              {sub === 'rekap' && detail && <RecapPanel creds={creds} detail={detail} rev={rev} view={recapView} onSendAdmin={sendToAdmin} sendingAdmin={sendingAdmin} />}
               {sub !== 'ringkasan' && !detail && (error ? <div className="card p-6 text-center text-sm" style={{ color: 'var(--danger)' }}>{error}</div> : <PageLoader compact />)}
             </>
           )}
@@ -761,7 +761,7 @@ function BulkWaModal({ kind, targets, onClose }: { kind: PoWaKind; targets: { id
 }
 
 // ───────────────────────── Rekap produksi ─────────────────────────
-function RecapPanel({ creds, detail, rev, view }: { creds: string; detail: PeriodDetail; rev: number; view: ViewMode }) {
+function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { creds: string; detail: PeriodDetail; rev: number; view: ViewMode; onSendAdmin: () => void; sendingAdmin: boolean }) {
   const toast = useToast();
   const [data, setData] = useState<{ recap: RecapRow[]; totals: RecapTotals } | null>(null);
   const [error, setError] = useState('');
@@ -806,6 +806,7 @@ function RecapPanel({ creds, detail, rev, view }: { creds: string; detail: Perio
           {totals.shortage > 0 && <span style={{ color: 'var(--danger)' }}>Kurang stok <b className="tabular text-sm">{totals.shortage}</b></span>}
         </div>
         <div className="ml-auto flex items-center gap-2 flex-wrap">
+          <button onClick={onSendAdmin} disabled={sendingAdmin} className="btn-primary text-sm">{sendingAdmin ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />} Kirim WA ke Admin</button>
           <button onClick={exportExcel} disabled={exporting} className="btn-ghost text-sm">{exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Ekspor Excel</button>
         </div>
       </div>
