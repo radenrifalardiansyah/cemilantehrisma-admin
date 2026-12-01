@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, CalendarClock, Download, Loader2, MessageCircle, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Trash2, X, AlertTriangle, ExternalLink,
+  ArrowLeft, CalendarClock, ChevronRight, Download, Loader2, MessageCircle, Package, Pencil, Play, Plus, Receipt, RefreshCw, RotateCcw, Search, Square, Trash2, X, AlertTriangle, ExternalLink,
 } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -61,6 +61,108 @@ const ORDER_STATUS: Record<string, string> = { baru: 'Baru', selesai: 'Selesai',
 
 // PO Berperiode: daftar periode + form, dan detail periode (ringkasan item, Peserta dengan WA semi-manual, Rekap Produksi).
 // WhatsApp HANYA membuka tautan (tidak ada pengiriman otomatis). Aturan kuota/status dijaga server; UI menampilkan pesan server apa adanya.
+// ───────────────────────── Komponen daftar bersama (pola Pesanan: baris bernomor + kartu) ─────────────────────────
+const ICON_TONE = {
+  neutral: { background: 'var(--surface-2)', color: 'var(--text-secondary)' },
+  success: { background: 'var(--surface-2)', color: 'var(--success)' },
+  danger: { background: 'var(--danger-bg)', color: 'var(--danger)' },
+  accent: { background: 'var(--accent-bg)', color: 'var(--accent)' },
+} as const;
+
+function IconBtn({ label, onClick, href, disabled, tone = 'neutral', children }: {
+  label: string; onClick?: () => void; href?: string; disabled?: boolean; tone?: keyof typeof ICON_TONE; children: React.ReactNode;
+}) {
+  const cls = 'w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 disabled:opacity-40';
+  return (
+    <Tooltip label={label}>
+      {href
+        ? <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cls} style={ICON_TONE[tone]}>{children}</a>
+        : <button type="button" aria-label={label} onClick={onClick} disabled={disabled} className={cls} style={ICON_TONE[tone]}>{children}</button>}
+    </Tooltip>
+  );
+}
+
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="relative flex-1 min-w-0">
+      <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+      <input value={value} onChange={e => onChange(e.target.value)} className="input text-sm w-full" style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder={placeholder} aria-label={placeholder} />
+    </div>
+  );
+}
+
+function ListShell({ view, children }: { view: 'table' | 'card'; children: React.ReactNode }) {
+  return view === 'table'
+    ? <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>{children}</div>
+    : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">{children}</div>;
+}
+
+/** Satu entri daftar: baris (view 'table') atau kartu (view 'card'), meniru Pesanan. */
+function Entry({ view, num, icon, title, badges, subtitle, extra, value, valueSub, actions, danger, muted }: {
+  view: 'table' | 'card'; num: number; icon: React.ReactNode; title: React.ReactNode; badges?: React.ReactNode; subtitle?: React.ReactNode; extra?: React.ReactNode;
+  value?: React.ReactNode; valueSub?: React.ReactNode; actions?: React.ReactNode; danger?: boolean; muted?: boolean;
+}) {
+  const avatar = (
+    <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: danger ? 'var(--danger-bg)' : 'var(--accent-bg)', color: danger ? 'var(--danger)' : 'var(--accent)' }}>{icon}</div>
+  );
+  const numEl = <span className="text-[11px] font-bold tabular-nums flex-shrink-0 w-5 text-center" style={{ color: 'var(--text-muted)' }} aria-label={`Nomor ${num}`}>{num}</span>;
+  const main = (
+    <div className="flex-1 min-w-0">
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="text-sm font-bold break-words" style={{ color: 'var(--text-primary)' }}>{title}</div>
+        {badges}
+      </div>
+      {subtitle && <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{subtitle}</p>}
+      {extra}
+    </div>
+  );
+  const valueEl = value !== undefined && (
+    <div className="text-right flex-shrink-0">
+      <div className="text-sm font-extrabold tabular" style={{ color: 'var(--accent)' }}>{value}</div>
+      {valueSub && <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{valueSub}</div>}
+    </div>
+  );
+  if (view === 'card') {
+    return (
+      <div className="card overflow-hidden relative" style={{ ...(danger ? { background: 'var(--danger-bg)' } : null), ...(muted ? { opacity: 0.6 } : null) }}>
+        <div className="p-4 space-y-3">
+          <div className="flex items-start gap-3">{numEl}{avatar}{main}</div>
+          {(valueEl || actions) && (
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap" style={{ borderTop: '1px solid var(--border-2)' }}>
+              <div>{valueEl}</div>
+              <div className="flex items-center gap-1 flex-wrap justify-end">{actions}</div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 px-4 py-3.5" style={{ ...(danger ? { background: 'var(--danger-bg)' } : null), ...(muted ? { opacity: 0.6 } : null) }}>
+      <div className="flex items-center gap-3">
+        {numEl}{avatar}{main}
+        <div className="hidden sm:block">{valueEl}</div>
+        <div className="hidden sm:flex items-center gap-1 flex-shrink-0">{actions}</div>
+      </div>
+      {(valueEl || actions) && (
+        <div className="flex items-center justify-between gap-2 sm:hidden">
+          <div className="text-left [&>div]:text-left">{valueEl}</div>
+          <div className="flex items-center gap-1 flex-shrink-0 flex-wrap justify-end">{actions}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuotaBar({ ordered, quota, className = '' }: { ordered: number; quota: number; className?: string }) {
+  const pct = usedPercent(ordered, quota);
+  return (
+    <span className={`block h-1.5 rounded-full overflow-hidden ${className}`} style={{ background: 'var(--border-2)' }} role="progressbar" aria-label="Kuota terpakai" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? 'var(--danger)' : 'var(--accent)' }} />
+    </span>
+  );
+}
+
 // Paging sederhana (default 10/halaman) untuk daftar di tab ini; `offset` dipakai untuk penomoran lintas halaman.
 function usePager<T>(items: T[], unit: string) {
   const [page, setPage] = useState(1);
@@ -93,7 +195,12 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
   const [detailRev, setDetailRev] = useState(0);
   const [reopenFor, setReopenFor] = useState<ActionTarget | null>(null);
   const [listView, setListView] = useViewMode('po-periods');
-  const pager = usePager(periods, 'periode');
+  const [q, setQ] = useState('');
+  const filteredPeriods = useMemo(() => {
+    const k = q.trim().toLowerCase();
+    return k ? periods.filter(p => p.name.toLowerCase().includes(k)) : periods;
+  }, [periods, q]);
+  const pager = usePager(filteredPeriods, 'periode');
 
   const loadList = useCallback(async () => {
     setLoading(true); setLoadError('');
@@ -232,15 +339,16 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
       {topbar}
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Pre-order dengan jadwal buka-tutup, kuota per produk, dan harga PO. Hanya satu periode yang boleh terbuka pada satu waktu.
-            </p>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              {periods.length > 0 && <ViewToggle mode={listView} onChange={setListView} height={HEADER_BTN_H} />}
-              {canCreate && periods.length > 0 && <button onClick={openCreate} className="btn-primary text-sm flex-shrink-0"><Plus size={14} /> Periode Baru</button>}
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Pre-order dengan jadwal buka-tutup, kuota per produk, dan harga PO. Hanya satu periode yang boleh terbuka pada satu waktu.
+          </p>
+          {periods.length > 0 && (
+            <div className="flex flex-row items-center gap-2 sm:gap-3">
+              <SearchBox value={q} onChange={setQ} placeholder="Cari nama periode…" />
+              <ViewToggle mode={listView} onChange={setListView} height={HEADER_BTN_H} />
+              {canCreate && <button onClick={openCreate} className="btn-primary text-sm flex-shrink-0" style={{ height: HEADER_BTN_H }}><Plus size={14} /> <span className="hidden sm:inline">Periode Baru</span></button>}
             </div>
-          </div>
+          )}
           {loading && periods.length === 0 ? <PageLoader compact /> : loadError ? (
             <div className="card p-8 text-center space-y-3" role="alert">
               <p className="text-sm" style={{ color: 'var(--danger)' }}>{loadError}</p>
@@ -255,81 +363,39 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder }: { creds: strin
             </div>
           ) : (
             <>
-              {listView === 'table' ? (
-                <div className="card overflow-x-auto thin-scrollbar">
-                  <table className="w-full text-sm min-w-[760px]">
-                    <thead>
-                      <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-                        <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th><th className="px-3 py-2.5 font-semibold">Periode</th>
-                        <th className="px-3 py-2.5 font-semibold text-right">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Pesanan</th>
-                        <th className="px-3 py-2.5 font-semibold min-w-[140px]">Kuota</th><th className="px-4 py-2.5 font-semibold text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-2)]">
-                      {pager.rows.map((p, idx) => {
-                        const b = periodBadge(p);
-                        const pct = usedPercent(p.totalOrdered ?? 0, p.totalQuota ?? 0);
-                        return (
-                          <tr key={p.id}>
-                            <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</td>
-                            <td className="px-3 py-2.5">
-                              <button onClick={() => setDetailId(p.id)} className="text-left rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" style={{ outlineColor: 'var(--accent)' }}>
-                                <span className="flex items-center gap-2 flex-wrap"><span className="font-bold">{p.name}</span><span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span></span>
-                                <span className="block text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}</span>
-                              </button>
-                            </td>
-                            <td className="px-3 py-2.5 text-right tabular">{p.itemCount ?? 0}</td>
-                            <td className="px-3 py-2.5 text-right tabular">{p.orderCount ?? 0}</td>
-                            <td className="px-3 py-2.5 text-xs">
-                              <span className="flex justify-between"><span>{p.totalOrdered ?? 0}/{p.totalQuota ?? 0}</span><b className="tabular">{pct}%</b></span>
-                              <span className="block h-1.5 rounded-full mt-1 overflow-hidden" style={{ background: 'var(--border-2)' }} role="progressbar" aria-label="Kuota terpakai" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                                <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? 'var(--danger)' : 'var(--accent)' }} />
-                              </span>
-                            </td>
-                            <td className="px-4 py-2.5">
-                              <span className="flex items-center justify-end gap-2">
-                                <button onClick={() => setDetailId(p.id)} className="btn-ghost text-xs">Detail</button>
-                                {canEdit && p.status === 'draft' && <button onClick={() => runAction(p, 'open')} disabled={busy === p.id + 'open'} className="btn-primary text-xs">{busy === p.id + 'open' ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Buka</button>}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : pager.rows.map((p, idx) => {
-                const b = periodBadge(p);
-                const pct = usedPercent(p.totalOrdered ?? 0, p.totalQuota ?? 0);
-                return (
-                  <div key={p.id} className="card p-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-                    <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${pager.offset + idx + 1}`}>{pager.offset + idx + 1}</span>
-                    <button onClick={() => setDetailId(p.id)} className="flex-1 min-w-[220px] text-left rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" style={{ outlineColor: 'var(--accent)' }}>
-                      <span className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold">{p.name}</span>
-                        <span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span>
-                      </span>
-                      <span className="block text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                        {formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}
-                      </span>
-                    </button>
-                    <div className="flex items-center gap-5 text-xs flex-wrap" style={{ color: 'var(--text-secondary)' }}>
-                      <span><b className="tabular text-sm">{p.itemCount ?? 0}</b> produk</span>
-                      <span><b className="tabular text-sm">{p.orderCount ?? 0}</b> pesanan</span>
-                      <span className="min-w-[120px]">
-                        <span className="flex justify-between"><span>Kuota</span><b className="tabular">{p.totalOrdered ?? 0}/{p.totalQuota ?? 0}</b></span>
-                        <span className="block h-1.5 rounded-full mt-1 overflow-hidden" style={{ background: 'var(--border-2)' }} role="progressbar" aria-label="Kuota terpakai" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                          <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? 'var(--danger)' : 'var(--accent)' }} />
-                        </span>
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => setDetailId(p.id)} className="btn-ghost text-xs">Detail</button>
-                      {canEdit && p.status === 'draft' && <button onClick={() => runAction(p, 'open')} disabled={busy === p.id + 'open'} className="btn-primary text-xs">{busy === p.id + 'open' ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Buka</button>}
-                    </div>
-                  </div>
-                );
-              })}
+              {filteredPeriods.length === 0 ? (
+                <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada periode yang cocok.</p></div>
+              ) : (
+                <ListShell view={listView}>
+                  {pager.rows.map((p, idx) => {
+                    const b = periodBadge(p);
+                    const ordered = p.totalOrdered ?? 0, quota = p.totalQuota ?? 0;
+                    return (
+                      <Entry key={p.id} view={listView} num={pager.offset + idx + 1}
+                        icon={<CalendarClock size={17} />}
+                        title={<button onClick={() => setDetailId(p.id)} className="text-left hover:underline underline-offset-2">{p.name}</button>}
+                        badges={<span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span>}
+                        subtitle={`${formatDate(p.opensAt, 'datetime')} sampai ${formatDate(p.closesAt, 'datetime')}`}
+                        extra={<p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{p.itemCount ?? 0} produk · {p.orderCount ?? 0} pesanan</p>}
+                        value={<span className="tabular">{ordered}/{quota}</span>}
+                        valueSub={<><span className="block w-24 ml-auto mb-1"><QuotaBar ordered={ordered} quota={quota} /></span>kuota terpakai</>}
+                        actions={<>
+                          {canEdit && p.status === 'draft' && (
+                            <IconBtn label="Buka periode" tone="success" disabled={busy === p.id + 'open'} onClick={() => runAction(p, 'open')}>
+                              {busy === p.id + 'open' ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
+                            </IconBtn>
+                          )}
+                          {canEdit && p.status === 'open' && <IconBtn label="Tutup periode" disabled={!!busy} onClick={() => runAction(p, 'close')}><Square size={12} /></IconBtn>}
+                          {canEdit && p.status === 'closed' && <IconBtn label="Buka kembali" tone="success" disabled={!!busy} onClick={() => runAction(p, 'reopen')}><RotateCcw size={12} /></IconBtn>}
+                          {canEdit && p.status !== 'closed' && <IconBtn label="Ubah" disabled={busy === p.id + 'edit'} onClick={() => openEdit(p.id)}><Pencil size={12} /></IconBtn>}
+                          {canDelete && <IconBtn label={(p.orderCount ?? 0) > 0 ? 'Sudah ada pesanan: tidak bisa dihapus' : 'Hapus periode'} tone="danger" disabled={!!busy || (p.orderCount ?? 0) > 0} onClick={() => deletePeriod(p)}><Trash2 size={12} /></IconBtn>}
+                          <IconBtn label="Lihat Detail" onClick={() => setDetailId(p.id)}><ChevronRight size={12} /></IconBtn>
+                        </>}
+                      />
+                    );
+                  })}
+                </ListShell>
+              )}
               {pager.node}
             </>
           )}
@@ -486,58 +552,30 @@ function ItemsPanel({ detail, error }: { detail: PeriodDetail | null; error: str
   const pager = usePager(detail?.items ?? [], 'produk');
   if (!detail) return error ? <div className="card p-6 text-center text-sm" style={{ color: 'var(--danger)' }}>{error}</div> : <PageLoader compact />;
   if (detail.items.length === 0) return <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini. Pakai Ubah untuk menambahkan produk dan kuota.</div>;
-  const priceCell = (i: DetailItem) => i.priceOverride != null
-    ? <>{formatRp(i.priceOverride)}{poDiscountPct(i.catalogPrice, i.priceOverride) !== null && <span className="ml-1.5 text-xs font-bold" style={{ color: 'var(--success, #16a34a)' }}>Diskon {poDiscountPct(i.catalogPrice, i.priceOverride)}%</span>}</>
-    : <span style={{ color: 'var(--text-muted)' }}>harga katalog</span>;
   return (
     <div className="space-y-3">
       <div className="flex justify-end"><ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} /></div>
-      {view === 'table' ? (
-        <div className="card overflow-x-auto thin-scrollbar">
-          <table className="w-full text-sm min-w-[680px]">
-            <thead>
-              <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-                <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th>
-                <th className="px-3 py-2.5 font-semibold">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Kuota</th><th className="px-3 py-2.5 font-semibold text-right">Terpakai</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Sisa</th><th className="px-3 py-2.5 font-semibold text-right">Harga PO</th><th className="px-4 py-2.5 font-semibold text-right">Harga katalog</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-2)]">
-              {pager.rows.map((i, idx) => (
-                <tr key={i.productId}>
-                  <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</td>
-                  <td className="px-3 py-2.5 font-semibold">{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{i.quota}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{i.used}</td>
-                  <td className="px-3 py-2.5 text-right tabular font-semibold" style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{priceCell(i)}</td>
-                  <td className="px-4 py-2.5 text-right tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(i.catalogPrice)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {pager.rows.map((i, idx) => (
-            <div key={i.productId} className="card p-4 space-y-2.5">
-              <div className="flex items-start gap-3">
-                <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${pager.offset + idx + 1}`}>{pager.offset + idx + 1}</span>
-                <p className="text-sm font-bold break-words min-w-0 flex-1">{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</p>
-              </div>
-              <dl className="grid grid-cols-3 gap-2 text-xs">
-                <div><dt style={{ color: 'var(--text-muted)' }}>Kuota</dt><dd className="font-bold tabular">{i.quota}</dd></div>
-                <div><dt style={{ color: 'var(--text-muted)' }}>Terpakai</dt><dd className="font-bold tabular">{i.used}</dd></div>
-                <div><dt style={{ color: 'var(--text-muted)' }}>Sisa</dt><dd className="font-bold tabular" style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</dd></div>
-              </dl>
-              <div className="text-xs flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-[var(--border-2)]">
-                <span><span style={{ color: 'var(--text-muted)' }}>Harga PO </span><b className="tabular">{priceCell(i)}</b></span>
-                <span style={{ color: 'var(--text-secondary)' }}>Katalog {formatRp(i.catalogPrice)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <ListShell view={view}>
+        {pager.rows.map((i, idx) => {
+          const pct = poDiscountPct(i.catalogPrice, i.priceOverride);
+          return (
+            <Entry key={i.productId} view={view} num={pager.offset + idx + 1}
+              icon={<Package size={17} />}
+              title={<>{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</>}
+              badges={<>
+                {pct !== null && <span className="badge badge-green" title={`Harga katalog ${formatRp(i.catalogPrice)}`}>Diskon {pct}%</span>}
+                {i.remaining === 0 && <span className="badge badge-red">Kuota habis</span>}
+              </>}
+              subtitle={<>Kuota {i.quota} · terpakai {i.used} · sisa <b style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</b></>}
+              extra={<span className="block w-40 max-w-full mt-1.5"><QuotaBar ordered={i.used} quota={i.quota} /></span>}
+              value={i.priceOverride != null ? formatRp(i.priceOverride) : formatRp(i.catalogPrice)}
+              valueSub={i.priceOverride != null
+                ? (pct !== null ? <><s>{formatRp(i.catalogPrice)}</s> katalog</> : 'harga PO')
+                : 'harga katalog'}
+            />
+          );
+        })}
+      </ListShell>
       {pager.node}
     </div>
   );
@@ -551,6 +589,7 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
   const [kind, setKind] = useState<PoWaKind>('confirm');
   const [bulkOpen, setBulkOpen] = useState(false);
   const [view, setView] = useViewMode('po-participants');
+  const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -573,24 +612,13 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
   if (!rows) return <PageLoader compact />;
 
   const reachable = rows.filter(r => isOpenOrderStatus(r.status) && linkFor(r, kind));
-  const size = Number.isFinite(pageSize) ? pageSize : Math.max(1, rows.length);
-  const totalPages = Math.max(1, Math.ceil(rows.length / size));
+  const k = q.trim().toLowerCase();
+  const visible = k ? rows.filter(o => `${o.customerName} ${o.invoiceNo} ${o.customerPhone ?? ''}`.toLowerCase().includes(k)) : rows;
+  const size = Number.isFinite(pageSize) ? pageSize : Math.max(1, visible.length);
+  const totalPages = Math.max(1, Math.ceil(visible.length / size));
   const safePage = Math.min(page, totalPages);
   const offset = (safePage - 1) * size;
-  const pageRows = rows.slice(offset, offset + size);
-  const statusBadges = (o: Participant) => {
-    const cancelled = o.status === 'dibatalkan';
-    return (
-      <span className="flex flex-wrap gap-1">
-        <span className={`badge ${cancelled ? 'badge-red' : o.status === 'selesai' || o.status === 'done' ? 'badge-green' : 'badge-amber'}`}>{ORDER_STATUS[o.status] ?? o.status}</span>
-        <span className={`badge ${o.paymentStatus === 'lunas' ? 'badge-green' : 'badge-gray'}`}>{o.paymentStatus === 'lunas' ? 'Lunas' : 'Belum lunas'}</span>
-      </span>
-    );
-  };
-  const waButton = (o: Participant, link: string | null) => link
-    ? <a href={link} target="_blank" rel="noopener noreferrer" className="btn-primary text-xs inline-flex" aria-label={`Kirim WhatsApp ke ${o.customerName}`}><MessageCircle size={13} /> Kirim WA</a>
-    : <span className="text-xs" style={{ color: 'var(--text-muted)' }} title="Nomor HP kosong atau tidak valid">Tanpa nomor valid</span>;
-
+  const pageRows = visible.slice(offset, offset + size);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
@@ -608,77 +636,45 @@ function ParticipantsPanel({ creds, detail, rev, onOpenOrder }: { creds: string;
           <button onClick={() => setBulkOpen(true)} disabled={reachable.length === 0} className="btn-primary text-sm"><MessageCircle size={14} /> Kirim ke semua peserta ({reachable.length})</button>
         </div>
       </div>
+      {rows.length > 0 && <SearchBox value={q} onChange={v => { setQ(v); setPage(1); }} placeholder="Cari nama pembeli, no. invoice, atau no. HP…" />}
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>WhatsApp dibuka satu per satu dengan pesan terisi; Anda yang menekan Kirim di WhatsApp. Tidak ada pengiriman otomatis. &quot;Kirim ke semua peserta&quot; hanya mencakup pesanan yang belum selesai/dibatalkan dan bernomor HP valid ({reachable.length} dari {rows.length} pesanan).</p>
 
       {rows.length === 0 ? (
         <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada pesanan di periode ini.</div>
+      ) : visible.length === 0 ? (
+        <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada peserta yang cocok.</p></div>
       ) : (
         <>
-          {view === 'table' ? (
-            <div className="card overflow-x-auto thin-scrollbar">
-              <table className="w-full text-sm min-w-[820px]">
-                <thead>
-                  <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-                    <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th>
-                    <th className="px-3 py-2.5 font-semibold">Pembeli</th><th className="px-3 py-2.5 font-semibold">Pesanan</th><th className="px-3 py-2.5 font-semibold text-right">Total</th>
-                    <th className="px-3 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5 font-semibold text-right">WhatsApp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-2)]">
-                  {pageRows.map((o, idx) => {
-                    const cancelled = o.status === 'dibatalkan';
-                    return (
-                      <tr key={o.orderId} style={cancelled ? { opacity: 0.6 } : undefined}>
-                        <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{offset + idx + 1}</td>
-                        <td className="px-3 py-2.5">
-                          <p className="font-semibold">{o.customerName}</p>
-                          <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{o.customerPhone || 'Tanpa nomor HP'} · {o.source === 'portal' ? 'Website' : 'Kasir'}</p>
-                        </td>
-                        <td className="px-3 py-2.5 text-xs">
-                          {onOpenOrder
-                            ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold tabular inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={11} /></button>
-                            : <span className="font-semibold tabular">{o.invoiceNo}</span>}
-                          <p className="mt-0.5 max-w-[260px] break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</p>
-                        </td>
-                        <td className="px-3 py-2.5 text-right tabular font-semibold">{formatRp(o.total)}</td>
-                        <td className="px-3 py-2.5">{statusBadges(o)}</td>
-                        <td className="px-4 py-2.5 text-right">{waButton(o, linkFor(o, kind))}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {pageRows.map((o, idx) => {
-                const cancelled = o.status === 'dibatalkan';
-                return (
-                  <div key={o.orderId} className="card p-4 space-y-2.5" style={cancelled ? { opacity: 0.6 } : undefined}>
-                    <div className="flex items-start gap-3">
-                      <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${offset + idx + 1}`}>{offset + idx + 1}</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold break-words">{o.customerName}</p>
-                        <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{o.customerPhone || 'Tanpa nomor HP'} · {o.source === 'portal' ? 'Website' : 'Kasir'}</p>
-                      </div>
-                      <p className="text-sm font-bold tabular flex-shrink-0">{formatRp(o.total)}</p>
-                    </div>
-                    <div className="text-xs">
+          <ListShell view={view}>
+            {pageRows.map((o, idx) => {
+              const cancelled = o.status === 'dibatalkan';
+              const link = linkFor(o, kind);
+              return (
+                  <Entry key={o.orderId} view={view} num={offset + idx + 1} muted={cancelled}
+                    icon={<Receipt size={17} />}
+                    title={o.customerName}
+                    badges={<>
+                      <span className={`badge ${o.source === 'portal' ? 'badge-blue' : 'badge-gray'}`}>{o.source === 'portal' ? 'Website' : 'Kasir'}</span>
+                      <span className={`badge ${cancelled ? 'badge-red' : o.status === 'selesai' || o.status === 'done' ? 'badge-green' : 'badge-amber'}`}>{ORDER_STATUS[o.status] ?? o.status}</span>
+                      <span className={`badge ${o.paymentStatus === 'lunas' ? 'badge-green' : 'badge-red'}`}>{o.paymentStatus === 'lunas' ? 'Lunas' : 'Belum Lunas'}</span>
+                    </>}
+                    subtitle={<>
                       {onOpenOrder
-                        ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold tabular inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={11} /></button>
-                        : <span className="font-semibold tabular">{o.invoiceNo}</span>}
-                      <p className="mt-0.5 break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</p>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      {statusBadges(o)}
-                      {waButton(o, linkFor(o, kind))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <Pagination total={rows.length} safePage={safePage} totalPages={totalPages} pageSize={pageSize} unit="peserta"
+                        ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={10} /></button>
+                        : o.invoiceNo}
+                      {' · '}{o.customerPhone || 'Tanpa nomor HP'}
+                    </>}
+                    extra={<p className="text-xs mt-0.5 break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</p>}
+                    value={formatRp(o.total)}
+                    valueSub={`${o.items.length} produk`}
+                    actions={link
+                      ? <IconBtn label={`Kirim WhatsApp ke ${o.customerName}`} tone="accent" href={link}><MessageCircle size={12} /></IconBtn>
+                      : <span className="text-[11px]" style={{ color: 'var(--text-muted)' }} title="Nomor HP kosong atau tidak valid">Tanpa nomor valid</span>}
+                  />
+              );
+            })}
+          </ListShell>
+          <Pagination total={visible.length} safePage={safePage} totalPages={totalPages} pageSize={pageSize} unit="peserta"
             onPageSize={n => { setPageSize(n); setPage(1); }} onGoPage={n => setPage(Math.max(1, Math.min(n, totalPages)))} />
         </>
       )}
@@ -791,66 +787,23 @@ function RecapPanel({ creds, detail, rev }: { creds: string; detail: PeriodDetai
       )}
       {recap.length === 0 ? (
         <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini.</div>
-      ) : view === 'card' ? (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {pager.rows.map((r, idx) => (
-              <div key={r.productId} className="card p-4 space-y-2.5" style={r.shortage > 0 ? { background: 'var(--danger-bg)' } : undefined}>
-                <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold tabular flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} aria-label={`Nomor ${pager.offset + idx + 1}`}>{pager.offset + idx + 1}</span>
-                  <p className="text-sm font-bold break-words min-w-0 flex-1">{r.productName}</p>
-                  {r.shortage > 0 ? <span className="badge badge-red flex-shrink-0">Kurang {r.shortage}</span> : <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>Cukup</span>}
-                </div>
-                <dl className="grid grid-cols-3 gap-2 text-xs">
-                  <div><dt style={{ color: 'var(--text-muted)' }}>Dipesan</dt><dd className="font-bold tabular">{r.ordered}</dd></div>
-                  <div><dt style={{ color: 'var(--text-muted)' }}>Belum selesai</dt><dd className="font-bold tabular">{r.pending}</dd></div>
-                  <div><dt style={{ color: 'var(--text-muted)' }}>Stok gudang</dt><dd className="font-bold tabular">{r.warehouseStock}</dd></div>
-                  <div><dt style={{ color: 'var(--text-muted)' }}>Kuota</dt><dd className="font-bold tabular">{r.quota}</dd></div>
-                  <div><dt style={{ color: 'var(--text-muted)' }}>Sisa kuota</dt><dd className="font-bold tabular">{r.remaining}</dd></div>
-                </dl>
-              </div>
-            ))}
-          </div>
-          {pager.node}
-        </>
       ) : (
         <>
-        <div className="card overflow-x-auto thin-scrollbar">
-          <table className="w-full text-sm min-w-[760px]">
-            <thead>
-              <tr className="text-xs text-left" style={{ color: 'var(--text-muted)' }}>
-                <th className="pl-4 pr-1 py-2.5 font-semibold w-10">No</th>
-                <th className="px-3 py-2.5 font-semibold">Produk</th><th className="px-3 py-2.5 font-semibold text-right">Dipesan</th><th className="px-3 py-2.5 font-semibold text-right">Belum selesai</th><th className="px-3 py-2.5 font-semibold text-right">Kuota</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Sisa kuota</th><th className="px-3 py-2.5 font-semibold text-right">Stok gudang</th><th className="px-4 py-2.5 font-semibold text-right">Kurang</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-2)]">
-              {pager.rows.map((r, idx) => (
-                <tr key={r.productId} style={r.shortage > 0 ? { background: 'var(--danger-bg)' } : undefined}>
-                  <td className="pl-4 pr-1 py-2.5 text-xs tabular" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</td>
-                  <td className="px-3 py-2.5 font-semibold">{r.productName}</td>
-                  <td className="px-3 py-2.5 text-right tabular font-semibold">{r.ordered}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{r.pending}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{r.quota}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{r.remaining}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{r.warehouseStock}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    {r.shortage > 0
-                      ? <span className="badge badge-red" title="Produksi dulu agar pesanan bisa diselesaikan">Kurang {r.shortage}</span>
-                      : <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Cukup</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="font-bold text-xs" style={{ background: 'var(--surface-2)' }}>
-                <td className="px-4 py-2.5" colSpan={2}>Total</td><td className="px-3 py-2.5 text-right tabular">{totals.ordered}</td><td className="px-3 py-2.5 text-right tabular">{totals.pending}</td><td className="px-3 py-2.5 text-right tabular">{totals.quota}</td>
-                <td className="px-3 py-2.5 text-right tabular">{totals.remaining}</td><td className="px-3 py-2.5" /><td className="px-4 py-2.5 text-right tabular">{totals.shortage}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        {pager.node}
+          <ListShell view={view}>
+            {pager.rows.map((r, idx) => (
+              <Entry key={r.productId} view={view} num={pager.offset + idx + 1} danger={r.shortage > 0}
+                icon={<Package size={17} />}
+                title={r.productName}
+                badges={r.shortage > 0
+                  ? <span className="badge badge-red" title="Produksi dulu agar pesanan bisa diselesaikan">Kurang {r.shortage}</span>
+                  : <span className="badge badge-green">Cukup</span>}
+                subtitle={`Dipesan ${r.ordered} · belum selesai ${r.pending} · stok gudang ${r.warehouseStock}`}
+                value={<span className="tabular">{r.ordered}/{r.quota}</span>}
+                valueSub={`sisa kuota ${r.remaining}`}
+              />
+            ))}
+          </ListShell>
+          {pager.node}
         </>
       )}
     </div>
