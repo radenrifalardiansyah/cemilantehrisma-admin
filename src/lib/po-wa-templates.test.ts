@@ -89,9 +89,9 @@ describe('pengumuman PO untuk dibagikan', () => {
 });
 
 describe('buildPoAnnouncement diskon', () => {
-  it('menulis harga normal dan persen diskon bila harga PO lebih murah', () => {
+  it('mencoret harga normal (~...~) dan menulis persen diskon bila harga PO lebih murah', () => {
     const m = buildPoAnnouncement({ name: 'X', closesAt: '2026-12-05T17:00:00.000Z' }, [{ name: 'Keripik', quota: 10, price: 20000, catalogPrice: 25000 }], 'https://t.test');
-    expect(m).toMatch(/normal .*25\.000, diskon 20%/);
+    expect(m).toMatch(/~.*25\.000~ .*20\.000 \(-20%\)/);
   });
   it('tanpa keterangan diskon bila harga PO sama atau lebih mahal', () => {
     const m = buildPoAnnouncement({ name: 'X', closesAt: '2026-12-05T17:00:00.000Z' }, [{ name: 'Keripik', quota: 10, price: 25000, catalogPrice: 25000 }], 'https://t.test');

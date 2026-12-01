@@ -109,15 +109,15 @@ export function formatWibDateTime(iso: string | null | undefined): string {
   return `${DAYS[wib.getUTCDay()]}, ${wib.getUTCDate()} ${MONTHS[wib.getUTCMonth()]} ${wib.getUTCFullYear()} pukul ${pad(wib.getUTCHours())}.${pad(wib.getUTCMinutes())} WIB`;
 }
 
-/** " (normal Rp X, diskon Y%)" bila harga PO lebih murah dari katalog; selain itu kosong. */
-function priceNote(it: PoAnnounceItem): string {
+/** Harga satuan: "~Rp 13.000~ Rp 10.000 (-23%)" (coret WhatsApp) bila PO lebih murah dari katalog; selain itu harga PO saja. */
+function priceText(it: PoAnnounceItem): string {
   const pct = it.catalogPrice ? poDiscountPct(it.catalogPrice, it.price) : null;
-  return pct !== null && it.catalogPrice ? ` (normal ${rp(it.catalogPrice)}, diskon ${pct}%)` : '';
+  return pct !== null && it.catalogPrice ? `~${rp(it.catalogPrice)}~ ${rp(it.price)} (-${pct}%)` : rp(it.price);
 }
 
 export function buildPoAnnouncement(p: PoAnnouncePeriod, items: PoAnnounceItem[], siteUrl: string): string {
   const pay = p.paymentNote?.trim();
-  const lines = items.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${rp(it.price)}${priceNote(it)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
+  const lines = items.map((it, i) => `${i + 1}. ${it.name}${it.weight ? ` (${it.weight})` : ''} - ${priceText(it)}${it.quota > 0 ? ` (kuota ${it.quota})` : ''}`);
   return [
     `*PO ${p.name} DIBUKA!*`,
     '',
