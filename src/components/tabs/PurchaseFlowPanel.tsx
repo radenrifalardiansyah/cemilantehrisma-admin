@@ -312,7 +312,8 @@ ${pdfUrl}`.trim();
       const d = await r.json() as { error?: string; id?: string; grNumber?: string; doNumber?: string; existing?: boolean };
       if (!r.ok || !d.id) { toast.error(d.error ?? 'Gagal membuat GR.'); return; }
       toast.success(d.existing ? `PO ini sudah punya GR draft (${d.grNumber}) — dibuka untuk dilanjutkan.` : `${d.grNumber} & ${d.doNumber} dibuat. Cek qty yang datang lalu approve.`);
-      onGoto('gr', d.id);
+      // Form GR dibuka di atas halaman ini (tanpa pindah ke daftar GR): lanjut cek qty lalu approve dari sini.
+      await openGrById(d.id);
     } finally { setBusyId(null); }
   };
 
@@ -333,6 +334,14 @@ ${pdfUrl}`.trim();
     setGDate(g.receivedDate); setGNote(g.note); setGAtt(g.attachments ?? []);
     setGWallet(g.walletId ?? ''); setGPayment(g.paymentStatus === 'belum_lunas' ? 'belum_lunas' : 'lunas');
     setGDue(g.dueDate ?? '');
+  }
+  /** Muat GR lalu buka form editnya di tempat. Gagal memuat -> toast, tanpa berpindah halaman. */
+  async function openGrById(id: string) {
+    try {
+      const r = await fetch(`/api/goods-receipts/${id}`, { headers: { 'x-admin-auth': creds } });
+      const d = r.ok ? await r.json() as { goodsReceipt: Gr } : null;
+      if (d) openEditGr(d.goodsReceipt); else toast.error('GR dibuat, tetapi gagal membuka formnya. Buka dari menu Penerimaan Barang.');
+    } catch { toast.error('GR dibuat, tetapi gagal membuka formnya. Buka dari menu Penerimaan Barang.'); }
   }
   useEffect(() => {
     if (!openGrId) return;
@@ -364,12 +373,14 @@ ${pdfUrl}`.trim();
           method: 'POST', headers: jsonHeaders, body: JSON.stringify({ walletId: gWallet, paymentStatus: gPayment, dueDate: gPayment === 'belum_lunas' && gDue ? gDue : null }),
         });
         const ad = await ar.json().catch(() => ({})) as { error?: string };
-        if (!ar.ok) { toast.error(ad.error ?? 'Gagal meng-approve GR.'); await loadGrs(); bumpProc(); return; }
+        if (!ar.ok) { toast.error(ad.error ?? 'Gagal meng-approve GR.'); await loadGrs(); if (view === 'po') await loadPos(); bumpProc(); return; }
         toast.success('GR di-approve — pembelian masuk ke tab Pembelian & stok bertambah.');
         onStockChanged(); bumpData('wallets', sid);
       } else toast.success('GR tersimpan.');
       setEditingGr(null);
-      await loadGrs(); bumpProc();
+      await loadGrs();
+      if (view === 'po') await loadPos(); // qty diterima / status PO berubah setelah GR disimpan atau di-approve
+      bumpProc();
     } finally { setSavingGr(false); }
   };
 
