@@ -1,11 +1,11 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   Landmark, Plus, Pencil, Trash2, X, Check, Loader2, Search,
-  ChevronLeft, ChevronRight, ArrowDownCircle, ArrowUpCircle, Scale,
+  ChevronLeft, ChevronRight, ArrowDownCircle, ArrowUpCircle, Scale, Tags, Settings2, AlertTriangle,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -32,6 +32,11 @@ import { formatRp } from '@/lib/format';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData } from '@/lib/data-sync';
+import type { Action } from '@/types/rbac';
+import {
+  ALL_FILTER, availableForSource, filterKeyOf, matchSourceFilter,
+  splitAssignable, sourceLabel, validatePriveAmount, type CapitalSourceSummary,
+} from '@/lib/capital-ui';
 
 
 function todayISO() {
@@ -73,12 +78,143 @@ interface CapitalEntry {
   createdAt?: { seconds: number };
   walletId?: string | null;
   isAdjustment?: boolean;
+  sourceId?: string | null;
+  sourceName?: string | null;
 }
 
-type EntryForm = { type: 'modal' | 'prive'; amount: string; date: string; note: string; walletId: string };
-const emptyForm = (): EntryForm => ({ type: 'modal', amount: '', date: todayISO(), note: '', walletId: '' });
+type EntryForm = { type: 'modal' | 'prive'; amount: string; date: string; note: string; walletId: string; sourceId: string };
+const emptyForm = (): EntryForm => ({ type: 'modal', amount: '', date: todayISO(), note: '', walletId: '', sourceId: '' });
 
-export default function CapitalTab({ creds }: { creds: string }) {
+const errMsg = async (r: Response, fallback: string) =>
+  ((await r.json().catch(() => ({}))) as { error?: string }).error ?? fallback;
+
+/** Lencana sumber per entri; penyesuaian tidak punya sumber. */
+function SourceBadge({ entry }: { entry: CapitalEntry }) {
+  if (entry.isAdjustment) return <span className="badge badge-amber">Penyesuaian</span>;
+  if (!entry.sourceName) return <span className="badge badge-red" title="Entri lama belum punya sumber">Tanpa sumber</span>;
+  return <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', maxWidth: '100%' }}><Tags size={10} className="flex-shrink-0" /><span className="truncate">{entry.sourceName}</span></span>;
+}
+
+function ManageSourcesModal({ sources, headers, can, onChanged, onClose }: {
+  sources: CapitalSourceSummary[]; headers: Record<string, string>;
+  can: (a: Action) => boolean; onChanged: () => void; onClose: () => void;
+}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [name, setName] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const real = sources.filter(s => s.id !== null);
+  const json = { ...headers, 'Content-Type': 'application/json' };
+
+  const add = async () => {
+    if (!name.trim() || adding) return;
+    setAdding(true); setError('');
+    const r = await fetch(`${API}/api/capital-sources`, { method: 'POST', headers: json, body: JSON.stringify({ name }) });
+    if (r.ok) { setName(''); onChanged(); toast.success('Sumber ditambahkan.'); }
+    else setError(await errMsg(r, 'Gagal menambah sumber.'));
+    setAdding(false);
+  };
+  const rename = async (id: string) => {
+    if (!editName.trim() || busyId) return;
+    setBusyId(id); setError('');
+    const r = await fetch(`${API}/api/capital-sources/${id}`, { method: 'PUT', headers: json, body: JSON.stringify({ name: editName }) });
+    if (r.ok) { setEditId(null); onChanged(); toast.success('Nama sumber diperbarui.'); }
+    else setError(await errMsg(r, 'Gagal mengubah nama sumber.'));
+    setBusyId(null);
+  };
+  const remove = async (s: CapitalSourceSummary) => {
+    if (!s.id || busyId) return;
+    if (!await confirm({ message: `Hapus sumber "${s.name}"? Hanya bisa bila belum dipakai catatan mana pun.`, danger: true })) return;
+    setBusyId(s.id); setError('');
+    const r = await fetch(`${API}/api/capital-sources/${s.id}`, { method: 'DELETE', headers });
+    if (r.ok) { onChanged(); toast.success('Sumber dihapus.'); }
+    else setError(await errMsg(r, 'Gagal menghapus sumber.'));
+    setBusyId(null);
+  };
+
+  return (
+    <Modal onClose={onClose} className="modal-sm" ariaLabel="Kelola Sumber Modal">
+      <div className="modal-accent" />
+      <span className="modal-handle" />
+      <div className="modal-header">
+        <div className="modal-header-left">
+          <div className="modal-icon"><Tags size={17} /></div>
+          <div>
+            <p className="modal-title">Kelola Sumber Modal</p>
+            <p className="modal-subtitle">Asal uang modal, mis. Dana Darurat</p>
+          </div>
+        </div>
+        <Tooltip label="Tutup"><button onClick={onClose} className="modal-close" aria-label="Tutup"><X size={14} /></button></Tooltip>
+      </div>
+      <div className="modal-body">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {can('create') && (
+            <form onSubmit={e => { e.preventDefault(); add(); }} className="flex gap-2">
+              <input value={name} onChange={e => setName(e.target.value)} maxLength={60} className="input text-sm flex-1 min-w-0"
+                placeholder="Nama sumber baru…" aria-label="Nama sumber baru" />
+              <button type="submit" disabled={adding || !name.trim()} className="btn-primary text-xs flex-shrink-0 disabled:opacity-50">
+                {adding ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Tambah
+              </button>
+            </form>
+          )}
+          {error && (
+            <p role="alert" style={{ fontSize: 12, fontWeight: 500, padding: '8px 12px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)' }}>{error}</p>
+          )}
+          {real.length === 0 ? (
+            <p className="text-sm text-center py-6" style={{ color: 'var(--text-muted)' }}>Belum ada sumber. Tambahkan satu untuk mulai mencatat modal.</p>
+          ) : (
+            <ul className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
+              {real.map((s, idx) => {
+                const busy = busyId === s.id;
+                const editingRow = editId === s.id;
+                return (
+                  <li key={s.id} className="flex items-center gap-2 px-3 py-2.5" style={{ borderTop: idx > 0 ? '1px solid var(--border-2)' : undefined }}>
+                    {editingRow ? (
+                      <form onSubmit={e => { e.preventDefault(); rename(s.id!); }} className="flex items-center gap-1.5 flex-1 min-w-0">
+                        <input value={editName} onChange={e => setEditName(e.target.value)} maxLength={60} autoFocus
+                          className="input text-sm flex-1 min-w-0" aria-label={`Nama baru untuk ${s.name}`} />
+                        <Tooltip label="Simpan"><button type="submit" aria-label="Simpan nama" disabled={busy || !editName.trim()} className="btn-ghost p-2 disabled:opacity-40" style={{ color: 'var(--success)' }}>
+                          {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={14} />}
+                        </button></Tooltip>
+                        <Tooltip label="Batal"><button type="button" aria-label="Batal ubah nama" onClick={() => setEditId(null)} className="btn-ghost p-2"><X size={14} /></button></Tooltip>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{s.name}</p>
+                          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.entryCount} catatan · Sisa {formatRp(s.remaining)}</p>
+                        </div>
+                        {can('edit') && (
+                          <Tooltip label="Ubah nama"><button aria-label={`Ubah nama ${s.name}`} disabled={!!busyId} onClick={() => { setEditId(s.id); setEditName(s.name); setError(''); }}
+                            className="btn-ghost p-2 disabled:opacity-40" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button></Tooltip>
+                        )}
+                        {can('delete') && (
+                          <Tooltip label="Hapus sumber"><button aria-label={`Hapus ${s.name}`} disabled={!!busyId} onClick={() => remove(s)}
+                            className="btn-ghost p-2 disabled:opacity-40" style={{ color: 'var(--danger)' }}>
+                            {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                          </button></Tooltip>
+                        )}
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button onClick={onClose} className="btn-ghost" style={{ flex: 1, justifyContent: 'center', padding: '10px 0' }}>Selesai</button>
+      </div>
+    </Modal>
+  );
+}
+
+export default function CapitalTab({ creds, can = () => true }: { creds: string; can?: (a: Action) => boolean }) {
   const toast   = useToast();
   const confirm = useConfirm();
   const headers = { 'x-admin-auth': creds };
@@ -110,20 +246,55 @@ export default function CapitalTab({ creds }: { creds: string }) {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [settling,   setSettling]   = useState(false);
 
-  const load = async () => {
-    setLoading(true);
-    const r = await fetch(`${API}/api/capital`, { headers });
-    if (r.ok) { const { entries: e } = await r.json() as { entries: CapitalEntry[] }; setEntries(e); }
-    setLoading(false);
-  };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sources,      setSources]      = useState<CapitalSourceSummary[]>([]);
+  const [sourceFilter, setSourceFilter] = useState<string>(ALL_FILTER);
+  const [manageOpen,   setManageOpen]   = useState(false);
+  const [assignOpen,   setAssignOpen]   = useState(false);
+  const [assignSource, setAssignSource] = useState('');
+  const [assigning,    setAssigning]    = useState(false);
+  const [assignError,  setAssignError]  = useState('');
+  const entriesSeq = useRef(0);
+  const sourcesSeq = useRef(0);
 
-  const openNew = () => { setEditing({ id: '', ...emptyForm() }); setIsNew(true); setError(''); };
-  const openEdit = (e: CapitalEntry) => {
-    setEditing({ id: e.id, type: e.type, amount: String(e.amount), date: e.date, note: e.note, walletId: e.walletId ?? '' });
-    setIsNew(false); setError('');
+  // `silent`: muat ulang tanpa menutup tampilan dengan PageLoader. Respons lama dibuang (seq).
+  const load = async (silent = false) => {
+    const mine = ++entriesSeq.current;
+    if (!silent) setLoading(true);
+    try {
+      const r = await fetch(`${API}/api/capital`, { headers });
+      if (r.ok && mine === entriesSeq.current) { const { entries: e } = await r.json() as { entries: CapitalEntry[] }; setEntries(e); }
+    } finally { if (mine === entriesSeq.current) setLoading(false); }
   };
-  const closeEdit = () => { setEditing(null); setIsNew(false); setError(''); };
+  const loadSources = async () => {
+    const mine = ++sourcesSeq.current;
+    try {
+      const r = await fetch(`${API}/api/capital-sources`, { headers });
+      if (!r.ok || mine !== sourcesSeq.current) return;
+      const { sources: list } = await r.json() as { sources?: CapitalSourceSummary[] };
+      if (!Array.isArray(list)) return;
+      setSources(list);
+      const keys = list.map(s => filterKeyOf(s.id));
+      setSourceFilter(f => f === ALL_FILTER || keys.includes(f) ? f : ALL_FILTER);
+    } catch { /* ringkasan sumber opsional; daftar tetap tampil */ }
+  };
+  const reloadAll = () => { load(true); loadSources(); };
+  useEffect(() => { load(); loadSources(); return () => { entriesSeq.current++; sourcesSeq.current++; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [original, setOriginal] = useState<CapitalEntry | null>(null);
+  const openNew = () => { setEditing({ id: '', ...emptyForm() }); setOriginal(null); setIsNew(true); setError(''); };
+  const openEdit = (e: CapitalEntry) => {
+    setEditing({ id: e.id, type: e.type, amount: String(e.amount), date: e.date, note: e.note, walletId: e.walletId ?? '', sourceId: e.sourceId ?? '' });
+    setOriginal(e); setIsNew(false); setError('');
+  };
+  const closeEdit = () => { setEditing(null); setOriginal(null); setIsNew(false); setError(''); };
+
+  // Sumber pada form: sisa yang tersedia (saat edit, kontribusi lama entri ini dikeluarkan).
+  const formIsAdj = !!original?.isAdjustment;
+  const formSource = editing ? sources.find(s => s.id === editing.sourceId) : undefined;
+  const formAvailable = editing ? availableForSource(formSource?.remaining ?? 0, editing.sourceId || null, original) : 0;
+  const formAmount = editing ? parseFloat(editing.amount) || 0 : 0;
+  const priveError = editing && editing.type === 'prive' && editing.sourceId && formSource
+    ? validatePriveAmount(formAmount, formAvailable, formSource.name) : null;
 
   const save = async () => {
     if (!editing) return;
@@ -131,12 +302,18 @@ export default function CapitalTab({ creds }: { creds: string }) {
     if (amountNum <= 0) { setError('Jumlah harus lebih dari 0.'); return; }
     if (!editing.date) { setError('Tanggal wajib diisi.'); return; }
     if (!editing.walletId) { setError('Dompet wajib dipilih.'); return; }
+    if (!formIsAdj && !editing.sourceId) { setError(`Pilih sumber modal untuk ${editing.type === 'prive' ? 'Prive' : 'Modal Masuk'} ini.`); return; }
+    if (priveError) { setError(priveError); return; }
     setSaving(true); setError('');
-    const payload = { type: editing.type, amount: amountNum, date: editing.date, note: editing.note, walletId: editing.walletId };
+    const payload = {
+      type: editing.type, amount: amountNum, date: editing.date, note: editing.note, walletId: editing.walletId,
+      ...(formIsAdj ? {} : { sourceId: editing.sourceId }),
+    };
     const r = isNew
       ? await fetch(`${API}/api/capital`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       : await fetch(`${API}/api/capital/${editing.id}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (r.ok) {
+      loadSources();
       await load();
       refetchBalances();
       bumpData('wallets', 'capital-tab');
@@ -156,6 +333,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
     setDeletingId(id);
     const r = await fetch(`${API}/api/capital/${id}`, { method: 'DELETE', headers });
     if (r.ok) {
+      loadSources();
       await load();
       refetchBalances();
       bumpData('wallets', 'capital-tab');
@@ -179,6 +357,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
     });
     if (r.ok) {
       setEntries(es => es.filter(e => !selected.has(e.id)));
+      loadSources();
       refetchBalances();
       bumpData('wallets', 'capital-tab');
       setSelected(new Set());
@@ -188,6 +367,28 @@ export default function CapitalTab({ creds }: { creds: string }) {
       toast.error(d.error ?? 'Gagal menghapus yang dipilih.');
     }
     setBulkDeleting(false);
+  };
+
+  const doAssign = async () => {
+    const { ids } = splitAssignable(entries, selected);
+    if (ids.length === 0 || !assignSource || assigning) return;
+    setAssigning(true); setAssignError('');
+    try {
+      const r = await fetch(`${API}/api/capital/assign-source`, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, sourceId: assignSource }),
+      });
+      if (r.ok) {
+        const d = await r.json().catch(() => ({})) as { updated?: number };
+        toast.success(`${d.updated ?? ids.length} catatan ditetapkan ke sumber.`);
+        setAssignOpen(false); setAssignSource(''); setSelected(new Set());
+        reloadAll();
+      } else {
+        const msg = await errMsg(r, 'Gagal menetapkan sumber.');
+        setAssignError(msg); toast.error(msg);
+      }
+    } catch { setAssignError('Gagal menetapkan sumber. Periksa koneksi lalu coba lagi.'); }
+    setAssigning(false);
   };
 
   const toggleSelect = (id: string) =>
@@ -223,6 +424,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
       }),
     });
     if (r.ok) {
+      loadSources();
       await load();
       bumpData('wallets', 'capital-tab');
       toast.success('Saldo modal bersih berhasil dinolkan.');
@@ -237,7 +439,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
     .filter(e => {
       const matchType = typeFilter === 'semua' || e.type === typeFilter;
       const matchQ = !search || (e.note ?? '').toLowerCase().includes(search.toLowerCase());
-      return matchType && matchQ;
+      return matchType && matchQ && matchSourceFilter(e, sourceFilter);
     })
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -266,10 +468,10 @@ export default function CapitalTab({ creds }: { creds: string }) {
       wb.created = new Date();
       const ws = wb.addWorksheet('Modal & Prive');
       ws.columns = [
-        { key: 'tgl', width: 16 }, { key: 'tipe', width: 16 }, { key: 'jml', width: 18 }, { key: 'catatan', width: 36 },
+        { key: 'tgl', width: 16 }, { key: 'tipe', width: 16 }, { key: 'sumber', width: 22 }, { key: 'jml', width: 18 }, { key: 'catatan', width: 36 },
       ];
 
-      ws.mergeCells(1, 1, 1, 4);
+      ws.mergeCells(1, 1, 1, 5);
       const t = ws.getCell(1, 1);
       t.value = 'DAFTAR MODAL & PRIVE — CEMILAN TEH RISMA';
       t.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
@@ -277,7 +479,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
       t.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC96018' } };
       ws.getRow(1).height = 28;
 
-      ws.mergeCells(2, 1, 2, 4);
+      ws.mergeCells(2, 1, 2, 5);
       const s = ws.getCell(2, 1);
       s.value = `${rows.length} catatan (${label})`;
       s.font = { italic: true, size: 10, color: { argb: 'FF6B7280' } };
@@ -286,7 +488,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
       ws.getRow(2).height = 20;
 
       const headerRow = ws.getRow(3);
-      ['Tanggal', 'Tipe', 'Jumlah', 'Catatan'].forEach((h, i) => { headerRow.getCell(i + 1).value = h; });
+      ['Tanggal', 'Tipe', 'Sumber', 'Jumlah', 'Catatan'].forEach((h, i) => { headerRow.getCell(i + 1).value = h; });
       headerRow.height = 24;
       headerRow.eachCell(cell => {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8821A' } };
@@ -300,9 +502,10 @@ export default function CapitalTab({ creds }: { creds: string }) {
         const row = ws.getRow(rowNum);
         row.getCell(1).value = formatDateDisplay(e.date);
         row.getCell(2).value = e.type === 'modal' ? 'Modal Masuk' : 'Prive Pemilik';
-        row.getCell(3).value = e.amount;
-        row.getCell(3).numFmt = '"Rp"#,##0';
-        row.getCell(4).value = e.note ?? '';
+        row.getCell(3).value = sourceLabel(e);
+        row.getCell(4).value = e.amount;
+        row.getCell(4).numFmt = '"Rp"#,##0';
+        row.getCell(5).value = e.note ?? '';
         row.eachCell(cell => {
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: i % 2 === 0 ? 'FFFFF7ED' : 'FFFFFFFF' } };
           cell.border = { top: { style: 'thin', color: { argb: 'FFE5E7EB' } }, bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } }, left: { style: 'thin', color: { argb: 'FFE5E7EB' } }, right: { style: 'thin', color: { argb: 'FFE5E7EB' } } };
@@ -335,13 +538,14 @@ export default function CapitalTab({ creds }: { creds: string }) {
             label,
             generatedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
             columns: [
-              { header: 'Tanggal', width: '16%' },
-              { header: 'Tipe', width: '18%' },
-              { header: 'Jumlah', width: '18%', align: 'right', bold: true },
-              { header: 'Catatan', width: '48%' },
+              { header: 'Tanggal', width: '14%' },
+              { header: 'Tipe', width: '15%' },
+              { header: 'Sumber', width: '17%' },
+              { header: 'Jumlah', width: '17%', align: 'right', bold: true },
+              { header: 'Catatan', width: '37%' },
             ],
             rows: rows.map(e => [
-              formatDateDisplay(e.date), e.type === 'modal' ? 'Modal Masuk' : 'Prive Pemilik', formatRp(e.amount), e.note || '',
+              formatDateDisplay(e.date), e.type === 'modal' ? 'Modal Masuk' : 'Prive Pemilik', sourceLabel(e), formatRp(e.amount), e.note || '',
             ]),
           }}
         />
@@ -387,6 +591,66 @@ export default function CapitalTab({ creds }: { creds: string }) {
         Modal & Prive tidak masuk hitungan Laba Rugi operasional di Laporan Keuangan — ini murni keluar-masuk uang pribadi ke usaha.
       </p>
 
+      {/* Ringkasan per sumber */}
+      {(sources.length > 0 || can('create')) && (
+        <section aria-label="Ringkasan per sumber modal" className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Sumber Modal</h2>
+            <div className="flex items-center gap-1">
+              {sourceFilter !== ALL_FILTER && (
+                <button onClick={() => { setSourceFilter(ALL_FILTER); resetPage(); }} className="btn-ghost text-xs" style={{ height: 30 }}>
+                  <X size={12} /> Hapus filter
+                </button>
+              )}
+              <button onClick={() => setManageOpen(true)} className="btn-ghost text-xs" style={{ height: 30 }}>
+                <Settings2 size={13} /> Kelola
+              </button>
+            </div>
+          </div>
+          {sources.length === 0 ? (
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Belum ada sumber modal. Buka Kelola untuk menambahkan.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {sources.map(src => {
+                const key = filterKeyOf(src.id);
+                const active = sourceFilter === key;
+                const none = src.id === null;
+                const minus = src.remaining < 0;
+                return (
+                  <button key={key} type="button" aria-pressed={active}
+                    onClick={() => { setSourceFilter(active ? ALL_FILTER : key); resetPage(); }}
+                    className="card p-4 text-left transition-colors min-w-0"
+                    style={{
+                      outline: active ? '2px solid var(--accent)' : undefined, outlineOffset: -2,
+                      borderColor: none ? 'var(--warning)' : undefined,
+                    }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold truncate" style={{ color: none ? 'var(--warning)' : 'var(--text-primary)' }}>
+                        {none && <AlertTriangle size={13} className="inline mr-1 -mt-0.5" />}{src.name}
+                      </p>
+                      <span className="text-[11px] flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{src.entryCount} catatan</span>
+                    </div>
+                    <p className="text-lg font-extrabold tabular leading-none mt-2" style={{ color: minus ? 'var(--danger)' : 'var(--text-primary)' }}>
+                      {formatRp(src.remaining)}
+                      <span className="text-[11px] font-medium ml-1.5" style={{ color: 'var(--text-muted)' }}>{minus ? 'sisa (minus)' : 'sisa'}</span>
+                    </p>
+                    <div className="flex items-center gap-3 mt-2 text-[11px] tabular flex-wrap" style={{ color: 'var(--text-muted)' }}>
+                      <span>Masuk <b style={{ color: 'var(--success)' }}>{formatRp(src.modal)}</b></span>
+                      <span>Dikembalikan <b style={{ color: 'var(--danger)' }}>{formatRp(src.prive)}</b></span>
+                    </div>
+                    {none && (
+                      <p className="text-[11px] font-semibold mt-2" style={{ color: 'var(--warning)' }}>
+                        Entri lama belum punya sumber. {can('edit') ? 'Pilih catatannya lalu "Tetapkan sumber".' : ''}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Header: search + actions in one row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         {entries.length > 0 && (
@@ -398,6 +662,20 @@ export default function CapitalTab({ creds }: { creds: string }) {
               height={HEADER_BTN_H}
               searchPlaceholder="Cari tipe…"
               options={[{ value: 'semua', label: 'Semua Tipe' }, { value: 'modal', label: 'Modal Masuk' }, { value: 'prive', label: 'Prive' }]}
+            />
+          </div>
+        )}
+        {entries.length > 0 && sources.length > 0 && (
+          <div className="w-full sm:w-[200px] flex-shrink-0">
+            <FilterSelect
+              value={sourceFilter}
+              onChange={v => { setSourceFilter(v); resetPage(); }}
+              height={HEADER_BTN_H}
+              searchPlaceholder="Cari sumber…"
+              options={[
+                { value: ALL_FILTER, label: 'Semua Sumber' },
+                ...sources.map(s => ({ value: filterKeyOf(s.id), label: s.name, count: s.entryCount })),
+              ]}
             />
           </div>
         )}
@@ -432,7 +710,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
               </Tooltip>
             )}
             {entries.length > 0 && <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />}
-            {saldoModal !== 0 && (
+            {saldoModal !== 0 && can('create') && (
               <Tooltip label="Catat penyesuaian otomatis agar saldo modal bersih jadi Rp 0 (tidak memengaruhi dompet)">
                 <button onClick={settleSaldo} disabled={settling} className="btn-ghost text-xs flex-shrink-0 disabled:opacity-50" style={{ height: HEADER_BTN_H }}>
                   {settling ? <Loader2 size={13} className="animate-spin" /> : <Scale size={13} />}
@@ -440,15 +718,19 @@ export default function CapitalTab({ creds }: { creds: string }) {
                 </button>
               </Tooltip>
             )}
-            <button onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
-              <Plus size={13} /> <span className="hidden sm:inline">Catat Modal/Prive</span>
-            </button>
+            {can('create') && (
+              <button onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+                <Plus size={13} /> <span className="hidden sm:inline">Catat Modal/Prive</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {entries.length === 0 ? (
-        <EmptyAddCard label="Tambah Modal/Prive" onClick={openNew} />
+        can('create') ? <EmptyAddCard label="Tambah Modal/Prive" onClick={openNew} /> : (
+          <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada catatan.</p></div>
+        )
       ) : (
         <>
           {paginated.length > 0 && (
@@ -461,6 +743,12 @@ export default function CapitalTab({ creds }: { creds: string }) {
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} catatan di halaman ini`}
               </span>
+              {selected.size > 0 && can('edit') && sources.some(s => s.id) && (
+                <button onClick={() => { setAssignOpen(true); setAssignSource(''); setAssignError(''); }}
+                  className="btn-ghost text-xs ml-auto" style={{ height: 32 }}>
+                  <Tags size={13} /> Tetapkan sumber
+                </button>
+              )}
             </div>
           )}
 
@@ -484,21 +772,26 @@ export default function CapitalTab({ creds }: { creds: string }) {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{isModal ? 'Modal Masuk' : 'Prive Pemilik'}</p>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{formatDateDisplay(e.date, e.createdAt)}</p>
+                        <div className="mt-1 flex min-w-0"><SourceBadge entry={e} /></div>
                       </div>
                       <span className="text-sm font-bold tabular flex-shrink-0" style={{ color: isModal ? 'var(--success)' : 'var(--danger)' }}>
                         {isModal ? '+' : '−'}{formatRp(e.amount)}
                       </span>
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        <Tooltip label="Edit">
-                          <button aria-label="Edit" onClick={() => openEdit(e)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
-                            <Pencil size={13} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Hapus">
-                          <button onClick={() => del(e.id)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
-                            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                          </button>
-                        </Tooltip>
+                        {can('edit') && (
+                          <Tooltip label="Edit">
+                            <button aria-label="Edit" onClick={() => openEdit(e)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
+                              <Pencil size={13} />
+                            </button>
+                          </Tooltip>
+                        )}
+                        {can('delete') && (
+                          <Tooltip label="Hapus">
+                            <button onClick={() => del(e.id)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+                              {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                            </button>
+                          </Tooltip>
+                        )}
                         {e.note && (
                           <Tooltip label="Lihat catatan">
                             <button aria-label="Lihat catatan" onClick={() => setExpandedId(expandedId === e.id ? null : e.id)} className="btn-ghost p-2">
@@ -536,6 +829,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
                       </div>
                       <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{isModal ? 'Modal Masuk' : 'Prive Pemilik'}</p>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{formatDateDisplay(e.date, e.createdAt)}</p>
+                      <div className="flex justify-center max-w-full min-w-0 mt-0.5"><SourceBadge entry={e} /></div>
                       <p className="text-base font-extrabold tabular mt-1" style={{ color: isModal ? 'var(--success)' : 'var(--danger)' }}>
                         {isModal ? '+' : '−'}{formatRp(e.amount)}
                       </p>
@@ -547,16 +841,20 @@ export default function CapitalTab({ creds }: { creds: string }) {
                         </button>
                       ) : <span />}
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        <Tooltip label="Edit">
-                          <button aria-label="Edit" onClick={() => openEdit(e)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}>
-                            <Pencil size={12} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Hapus">
-                          <button onClick={() => del(e.id)} disabled={isDeleting} className="btn-ghost p-1.5 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
-                            {isDeleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-                          </button>
-                        </Tooltip>
+                        {can('edit') && (
+                          <Tooltip label="Edit">
+                            <button aria-label="Edit" onClick={() => openEdit(e)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}>
+                              <Pencil size={12} />
+                            </button>
+                          </Tooltip>
+                        )}
+                        {can('delete') && (
+                          <Tooltip label="Hapus">
+                            <button onClick={() => del(e.id)} disabled={isDeleting} className="btn-ghost p-1.5 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+                              {isDeleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                            </button>
+                          </Tooltip>
+                        )}
                         <RecordHistoryButton open={historyId === e.id} onToggle={() => toggleHistory(e.id)} />
                       </div>
                     </div>
@@ -658,6 +956,30 @@ export default function CapitalTab({ creds }: { creds: string }) {
                 <DateInput value={editing.date} onChange={v => setEditing({ ...editing, date: v })} />
               </Field>
 
+              {!formIsAdj && (
+                <Field label="Sumber" required>
+                  <SearchSelect value={editing.sourceId} onChange={v => setEditing({ ...editing, sourceId: v })}
+                    options={sources.filter(s => s.id).map(s => ({ value: s.id as string, label: s.name, sublabel: `Sisa ${formatRp(s.remaining)}` }))}
+                    placeholder="– Pilih Sumber –" searchPlaceholder="Cari sumber…" emptyLabel="Belum ada sumber. Tambahkan lewat Kelola." />
+                  {!editing.sourceId && original && !original.sourceId && (
+                    <p className="text-[11px] mt-1.5" style={{ color: 'var(--warning)' }}>Catatan lama ini belum punya sumber. Pilih sumbernya untuk menyimpan.</p>
+                  )}
+                  {editing.type === 'prive' && editing.sourceId && formSource && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap">
+                      <p className="text-[11px]" style={{ color: formAvailable <= 0 ? 'var(--danger)' : 'var(--text-muted)' }}>
+                        Sisa sumber {formatRp(formAvailable)}
+                        {formAvailable <= 0 && ' — tidak ada yang bisa dikembalikan dari sumber ini.'}
+                      </p>
+                      <button type="button" disabled={formAvailable <= 0}
+                        onClick={() => setEditing({ ...editing, amount: String(formAvailable) })}
+                        className="btn-ghost text-[11px] font-semibold disabled:opacity-40" style={{ padding: '4px 10px' }}>
+                        Lunasi semua sisa
+                      </button>
+                    </div>
+                  )}
+                </Field>
+              )}
+
               <Field label="Dompet" required>
                 <SearchSelect value={editing.walletId} onChange={v => setEditing({ ...editing, walletId: v })}
                   options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
@@ -671,6 +993,7 @@ export default function CapitalTab({ creds }: { creds: string }) {
               <Field label="Jumlah (Rp)" required>
                 <NumberInput value={editing.amount} onChange={raw => setEditing({ ...editing, amount: raw })}
                   placeholder="0" autoFocus />
+                {priveError && <p role="alert" className="text-[11px] mt-1.5" style={{ color: 'var(--danger)' }}>{priveError}</p>}
               </Field>
 
               <Field label="Catatan (opsional)">
@@ -689,13 +1012,64 @@ export default function CapitalTab({ creds }: { creds: string }) {
             <button onClick={closeEdit} className="btn-ghost" style={{ flex: 1, justifyContent: 'center', padding: '10px 0' }}>
               Batal
             </button>
-            <button onClick={save} disabled={saving} className="btn-primary" style={{ flex: 2, justifyContent: 'center', padding: '10px 0' }}>
+            <button onClick={save} disabled={saving || !!priveError} className="btn-primary" style={{ flex: 2, justifyContent: 'center', padding: '10px 0' }}>
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               {saving ? 'Menyimpan…' : 'Simpan'}
             </button>
           </div>
         </Modal>
       )}
+
+      {manageOpen && (
+        <ManageSourcesModal sources={sources} headers={headers} can={can} onChanged={reloadAll} onClose={() => setManageOpen(false)} />
+      )}
+
+      {assignOpen && (() => {
+        const { ids, skipped } = splitAssignable(entries, selected);
+        return (
+          <Modal onClose={() => !assigning && setAssignOpen(false)} className="modal-sm" ariaLabel="Tetapkan sumber">
+            <div className="modal-accent" />
+            <span className="modal-handle" />
+            <div className="modal-header">
+              <div className="modal-header-left">
+                <div className="modal-icon"><Tags size={17} /></div>
+                <div>
+                  <p className="modal-title">Tetapkan Sumber</p>
+                  <p className="modal-subtitle">{ids.length} catatan akan dipindah ke sumber pilihan</p>
+                </div>
+              </div>
+              <Tooltip label="Tutup"><button onClick={() => setAssignOpen(false)} disabled={assigning} className="modal-close" aria-label="Tutup"><X size={14} /></button></Tooltip>
+            </div>
+            <div className="modal-body">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <Field label="Sumber" required>
+                  <SearchSelect value={assignSource} onChange={setAssignSource}
+                    options={sources.filter(s => s.id).map(s => ({ value: s.id as string, label: s.name, sublabel: `Sisa ${formatRp(s.remaining)}` }))}
+                    placeholder="– Pilih Sumber –" searchPlaceholder="Cari sumber…" />
+                </Field>
+                {skipped > 0 && (
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    {skipped} catatan penyesuaian (&quot;Nolkan Saldo&quot;) tidak punya sumber dan dilewati.
+                  </p>
+                )}
+                {ids.length === 0 && (
+                  <p className="text-[11px]" style={{ color: 'var(--danger)' }}>Tidak ada catatan yang bisa ditetapkan sumbernya.</p>
+                )}
+                {assignError && (
+                  <p role="alert" style={{ fontSize: 12, fontWeight: 500, padding: '8px 12px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)' }}>{assignError}</p>
+                )}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button onClick={() => setAssignOpen(false)} disabled={assigning} className="btn-ghost" style={{ flex: 1, justifyContent: 'center', padding: '10px 0' }}>Batal</button>
+              <button onClick={doAssign} disabled={assigning || !assignSource || ids.length === 0} className="btn-primary" style={{ flex: 2, justifyContent: 'center', padding: '10px 0' }}>
+                {assigning ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                {assigning ? 'Menetapkan…' : 'Tetapkan'}
+              </button>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

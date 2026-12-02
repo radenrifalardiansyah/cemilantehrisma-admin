@@ -1849,7 +1849,7 @@ export default function AdminPage() {
       {tab === 'stall-report' && <StallSalesReportTab creds={creds} />}
       {tab === 'income'     && <IncomeTab     creds={creds} />}
       {tab === 'expenses'   && <ExpensesTab   creds={creds} />}
-      {tab === 'capital'    && <CapitalTab    creds={creds} />}
+      {tab === 'capital'    && <CapitalTab    creds={creds} can={(a: Action) => can('capital', a)} />}
       {tab === 'wallets'    && <WalletsTab    creds={creds} />}
       {tab === 'finance-report' && (
         <FinanceReportTab creds={creds}
