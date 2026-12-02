@@ -118,7 +118,7 @@ async function main() {
         if (pribadiGap > 0) {
           await tx`
             insert into capital_entries (id, type, amount, date, note, wallet_id, is_adjustment, source_id, created_at, updated_at)
-            values (${randomUUID()}, 'modal', ${pribadiGap}, ${PRIBADI_DATE}, ${PRIBADI_NOTE}, null, false, ${ids.get(PRIBADI)}, now(), now())`;
+            values (${randomUUID()}, 'modal', ${pribadiGap}, ${PRIBADI_DATE}, ${PRIBADI_NOTE}, null, true, ${ids.get(PRIBADI)}, now(), now())`;
           console.log(`Catatan modal ${PRIBADI} Rp${pribadiGap} ditambahkan (tanpa dompet).`);
         }
       });
@@ -129,7 +129,7 @@ async function main() {
         if (dup) { console.log('Catatan penyesuaian Sindy sudah ada, dilewati.'); return; }
         await tx`
           insert into capital_entries (id, type, amount, date, note, wallet_id, is_adjustment, source_id, created_at, updated_at)
-          values (${randomUUID()}, 'modal', ${sindyGap}, ${SINDY_DATE}, ${SINDY_NOTE}, null, false, ${ids.get('Sindy')}, now(), now())`;
+          values (${randomUUID()}, 'modal', ${sindyGap}, ${SINDY_DATE}, ${SINDY_NOTE}, null, true, ${ids.get('Sindy')}, now(), now())`;
         console.log(`Catatan modal Sindy Rp${sindyGap} ditambahkan (tanpa dompet).`);
       });
     }

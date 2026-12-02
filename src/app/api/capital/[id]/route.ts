@@ -46,9 +46,10 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       const adjustment = before.is_adjustment === true;
       // Entri penyesuaian tidak punya sumber (sourceId diabaikan); selain itu sumber wajib (termasuk entri lama
       // tanpa sumber yang diedit) dan harus ada.
-      if (adjustment) payload.sourceId = null;
       const oldSourceId = before.source_id ?? null;
-      if (!adjustment) {
+      // Penyeimbang bersumber (skrip data lama) mempertahankan sumbernya; penyesuaian murni tetap tanpa sumber.
+      if (adjustment) payload.sourceId = oldSourceId;
+      if (!adjustment || oldSourceId) {
         await lockSources(pgTx, [oldSourceId, payload.sourceId]);
         await requireExistingSource(pgTx, payload.type, payload.sourceId);
         sourceBefore = await snapshotRemainings(pgTx, [oldSourceId, payload.sourceId]);
@@ -116,7 +117,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       // Baris dikunci dulu (supaya sumbernya tidak berubah dari bawah kita), lalu sumber, lalu dompet.
       [before] = await pgTx`select * from capital_entries where id = ${id} for update`;
       if (!before) throw new CapitalNotFoundError('Data tidak ditemukan.');
-      const sourceId = before.is_adjustment ? null : ((before.source_id as string | null | undefined) ?? null);
+      const sourceId = (before.source_id as string | null | undefined) ?? null;
       await lockSources(pgTx, [sourceId]);
       const sourceBefore = await snapshotRemainings(pgTx, [sourceId]);
       await guardWalletBalances(pgTx, [before.wallet_id as string | null], async () => {

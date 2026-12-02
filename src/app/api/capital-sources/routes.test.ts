@@ -33,6 +33,14 @@ describe('GET /api/capital-sources', () => {
       { id: null, name: 'Tanpa sumber', sortOrder: 9999, modal: 0, prive: 250, remaining: -250, entryCount: 1 },
     ]);
   });
+  it('penyeimbang bersumber (is_adjustment + source_id) ikut dihitung di sumbernya; penyesuaian tanpa sumber tidak', async () => {
+    fake.addEntry({ id: 'a1', type: 'prive', amount: 300, source_id: 's2' });
+    fake.addEntry({ id: 'a2', type: 'modal', amount: 300, source_id: 's2', is_adjustment: true });
+    fake.addEntry({ id: 'a3', type: 'modal', amount: 7777, is_adjustment: true });
+    const { sources } = await (await GET(R())).json();
+    expect(sources.find((x: { id: string | null }) => x.id === 's2')).toMatchObject({ modal: 300, prive: 300, remaining: 0, entryCount: 2 });
+    expect(sources.some((x: { id: string | null }) => x.id === null)).toBe(false);
+  });
   it('tanpa entri semu bila tidak ada entri tanpa sumber', async () => {
     const { sources } = await (await GET(R())).json();
     expect(sources.map((s: { id: string | null }) => s.id)).toEqual(['s1', 's2']);

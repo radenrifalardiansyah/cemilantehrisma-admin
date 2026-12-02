@@ -13,10 +13,10 @@ export async function GET(req: NextRequest) {
   const sql = getSql();
   const [sources, totals] = await Promise.all([
     sql<{ id: string; name: string; sort_order: number }[]>`select id, name, sort_order from capital_sources order by sort_order, lower(name)`,
-    // Agregat per (sumber, jenis) — penyesuaian dikecualikan; baris source_id NULL = "Tanpa sumber".
+    // Agregat per (sumber, jenis) — penyesuaian tanpa sumber dikecualikan; baris source_id NULL = "Tanpa sumber".
     sql<{ source_id: string | null; type: string; total: string; n: number }[]>`
       select source_id, type, sum(amount) as total, count(*)::int as n
-      from capital_entries where not is_adjustment group by source_id, type
+      from capital_entries where (not is_adjustment or source_id is not null) group by source_id, type
     `,
   ]);
   const byId = computeSourceRemaining(totals.map(t => ({ type: t.type, amount: Number(t.total), sourceId: t.source_id, isAdjustment: false, count: t.n })));

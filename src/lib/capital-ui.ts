@@ -55,4 +55,4 @@ export function splitAssignable(entries: { id: string; isAdjustment?: boolean }[
 
 /** Label sumber untuk ekspor. */
 export const sourceLabel = (e: { sourceName?: string | null; isAdjustment?: boolean }) =>
-  e.isAdjustment ? '–' : (e.sourceName || 'Tanpa sumber');
+  e.isAdjustment && !e.sourceName ? '–' : (e.sourceName || 'Tanpa sumber');

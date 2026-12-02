@@ -19,7 +19,7 @@ export const fake = {
     this.entries.push({ type: 'modal', amount: 0, date: '2026-12-01', note: '', wallet_id: null, source_id: null, is_adjustment: false, created_at: new Date(), updated_at: null, ...e });
   },
   remaining(sourceId: string) {
-    return this.entries.filter(e => e.source_id === sourceId && !e.is_adjustment).reduce((a, e) => a + (e.type === 'prive' ? -e.amount : e.amount), 0);
+    return this.entries.filter(e => e.source_id === sourceId).reduce((a, e) => a + (e.type === 'prive' ? -e.amount : e.amount), 0);
   },
   sql: null as unknown as ReturnType<typeof makeSql>,
 };
@@ -39,9 +39,9 @@ function makeSql() {
     if (t === 'select name from capital_sources where id = ?') { const s = fake.sources.find(x => x.id === v[0]); return ok(s ? [{ name: s.name }] : []); }
     if (t === 'select id, name from capital_sources') return ok(fake.sources.map(s => ({ id: s.id, name: s.name })));
     if (t.startsWith('select id, name, sort_order from capital_sources')) return ok([...fake.sources].sort((a, b) => a.sort_order - b.sort_order));
-    if (t.includes('from capital_entries where not is_adjustment group by source_id, type')) {
+    if (t.includes('from capital_entries where (not is_adjustment or source_id is not null) group by source_id, type')) {
       const g = new Map<string, { source_id: string | null; type: string; total: number; n: number }>();
-      for (const e of fake.entries.filter(x => !x.is_adjustment)) {
+      for (const e of fake.entries.filter(x => !x.is_adjustment || x.source_id !== null)) {
         const k = `${e.source_id}|${e.type}`;
         const r = g.get(k) ?? { source_id: e.source_id, type: e.type, total: 0, n: 0 };
         r.total += e.amount; r.n += 1; g.set(k, r);
@@ -60,7 +60,7 @@ function makeSql() {
     // sisa sumber
     if (t.includes("select coalesce(sum(case when type = 'prive' then -amount else amount end), 0) as remaining")) {
       const [sid, excl] = v;
-      const sum = fake.entries.filter(e => e.source_id === sid && !e.is_adjustment && e.id !== excl)
+      const sum = fake.entries.filter(e => e.source_id === sid && e.id !== excl)
         .reduce((a, e) => a + (e.type === 'prive' ? -e.amount : e.amount), 0);
       return ok([{ remaining: String(sum) }]);
     }

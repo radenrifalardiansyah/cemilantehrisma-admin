@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
       const rows = await pgTx<{ id: string; wallet_id: string | null; source_id: string | null; is_adjustment: boolean }[]>`
         select id, wallet_id, source_id, is_adjustment from capital_entries where id in ${pgTx(validIds)} order by id for update
       `;
-      const sourceIds = rows.filter(r => !r.is_adjustment).map(r => r.source_id);
+      const sourceIds = rows.map(r => r.source_id);
       await lockSources(pgTx, sourceIds);
       const sourceBefore = await snapshotRemainings(pgTx, sourceIds);
       await guardWalletBalances(pgTx, rows.map(r => r.wallet_id), async () => {

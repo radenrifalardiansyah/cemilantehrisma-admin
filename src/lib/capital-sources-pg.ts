@@ -3,7 +3,8 @@ import type postgres from 'postgres';
 // Sumber Modal: logika murni + query. Tabel `capital_sources` dan kolom `capital_entries.source_id`
 // dibuat oleh scripts/add-capital-sources.mjs. Sisa per sumber SELALU turunan:
 //   sisa = SUM(modal non-penyesuaian) - SUM(prive non-penyesuaian) dengan source_id itu.
-// Entri penyesuaian (is_adjustment) tidak punya sumber dan tidak ikut hitungan per sumber.
+// Entri penyesuaian murni (is_adjustment, tombol "Nolkan Saldo") tidak punya sumber dan tidak ikut hitungan per sumber.
+// Entri penyeimbang BERSUMBER (is_adjustment + source_id, dari skrip penetapan data lama) ikut dihitung di sumbernya.
 //
 // Urutan kunci (WAJIB sama di semua penulis supaya tidak deadlock): baris capital_entries
 // (`for update`, urut id) -> advisory lock sumber (urut id) -> advisory lock dompet.
@@ -45,11 +46,11 @@ export interface SourceEntryRow {
 
 export interface SourceTotals { modal: number; prive: number; remaining: number; entryCount: number }
 
-/** Hitung modal/prive/sisa per sourceId (kunci null = "Tanpa sumber"). Penyesuaian diabaikan. */
+/** Hitung modal/prive/sisa per sourceId (kunci null = "Tanpa sumber"). Penyesuaian tanpa sumber diabaikan. */
 export function computeSourceRemaining(rows: SourceEntryRow[]): Map<string | null, SourceTotals> {
   const out = new Map<string | null, SourceTotals>();
   for (const r of rows) {
-    if (r.isAdjustment) continue;
+    if (r.isAdjustment && !r.sourceId) continue; // penyesuaian murni (Nolkan) tanpa sumber diabaikan; penyeimbang bersumber tetap dihitung
     const amount = Number(r.amount) || 0;
     const t = out.get(r.sourceId) ?? { modal: 0, prive: 0, remaining: 0, entryCount: 0 };
     if (r.type === 'prive') t.prive += amount; else t.modal += amount;
@@ -96,7 +97,7 @@ export async function getSourceRemaining(pgTx: PgTx, id: string, excludeEntryId?
   const [row] = await pgTx<{ remaining: string }[]>`
     select coalesce(sum(case when type = 'prive' then -amount else amount end), 0) as remaining
     from capital_entries
-    where source_id = ${id} and not is_adjustment and id != ${excludeEntryId ?? ''}
+    where source_id = ${id} and id != ${excludeEntryId ?? ''}
   `;
   return Number(row?.remaining) || 0;
 }
