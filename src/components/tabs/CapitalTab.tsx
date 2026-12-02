@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   Landmark, Plus, Pencil, Trash2, X, Check, Loader2, Search,
-  ChevronLeft, ChevronRight, ArrowDownCircle, ArrowUpCircle, Scale, Tags, Settings2, AlertTriangle,
+  ChevronLeft, ChevronRight, ArrowDownCircle, ArrowUpCircle, Scale, Tags, Settings2, AlertTriangle, ChevronDown,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -16,6 +16,7 @@ import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import FilterSelect from '@/components/FilterSelect';
 import PageSizeSelect from '@/components/PageSizeSelect';
+import Pagination from '@/components/Pagination';
 import NumberInput from '@/components/NumberInput';
 import SearchSelect from '@/components/SearchSelect';
 import Tooltip from '@/components/Tooltip';
@@ -248,6 +249,17 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
 
   const [sources,      setSources]      = useState<CapitalSourceSummary[]>([]);
   const [sourceFilter, setSourceFilter] = useState<string>(ALL_FILTER);
+  // Ringkasan sumber bisa dilipat; pilihan diingat per perangkat (localStorage opsional, aman bila diblokir).
+  const [sourcesOpen, setSourcesOpen] = useState<boolean>(() => {
+    try { return window.localStorage.getItem('capital:sourcesOpen') !== '0'; } catch { return true; }
+  });
+  const [srcPage, setSrcPage] = useState(1);
+  const [srcPageSize, setSrcPageSize] = useState(10);
+  const toggleSources = () => setSourcesOpen(v => {
+    const next = !v;
+    try { window.localStorage.setItem('capital:sourcesOpen', next ? '1' : '0'); } catch { /* abaikan */ }
+    return next;
+  });
   const [manageOpen,   setManageOpen]   = useState(false);
   const [assignOpen,   setAssignOpen]   = useState(false);
   const [assignSource, setAssignSource] = useState('');
@@ -442,6 +454,10 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
       return matchType && matchQ && matchSourceFilter(e, sourceFilter);
     })
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+  const srcSize = Number.isFinite(srcPageSize) ? srcPageSize : Math.max(1, sources.length);
+  const srcTotalPages = Math.max(1, Math.ceil(sources.length / srcSize));
+  const srcSafePage = Math.min(srcPage, srcTotalPages);
+  const pagedSources = sources.slice((srcSafePage - 1) * srcSize, srcSafePage * srcSize);
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -595,8 +611,19 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
       {(sources.length > 0 || can('create')) && (
         <section aria-label="Ringkasan per sumber modal" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Sumber Modal</h2>
-            <div className="flex items-center gap-1">
+            <button type="button" onClick={toggleSources} aria-expanded={sourcesOpen} aria-controls="capital-sources-panel"
+              className="flex items-center gap-1.5 min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" style={{ outlineColor: 'var(--accent)' }}>
+              <ChevronDown size={14} className="flex-shrink-0" style={{ color: 'var(--text-muted)', transform: sourcesOpen ? undefined : 'rotate(-90deg)', transition: 'transform 0.15s' }} />
+              <h2 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Sumber Modal</h2>
+              {!sourcesOpen && sources.length > 0 && (
+                <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  · {sources.filter(x => x.id !== null).length} sumber
+                  {sources.some(x => x.remaining < 0) && <b style={{ color: 'var(--danger)' }}> · {sources.filter(x => x.remaining < 0).length} minus</b>}
+                  {sources.some(x => x.id === null) && <b style={{ color: 'var(--warning)' }}> · ada tanpa sumber</b>}
+                </span>
+              )}
+            </button>
+            <div className="flex items-center gap-1 flex-shrink-0">
               {sourceFilter !== ALL_FILTER && (
                 <button onClick={() => { setSourceFilter(ALL_FILTER); resetPage(); }} className="btn-ghost text-xs" style={{ height: 30 }}>
                   <X size={12} /> Hapus filter
@@ -607,11 +634,12 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
               </button>
             </div>
           </div>
-          {sources.length === 0 ? (
+          {!sourcesOpen ? null : sources.length === 0 ? (
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Belum ada sumber modal. Buka Kelola untuk menambahkan.</p>
           ) : (
+            <div id="capital-sources-panel" className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {sources.map(src => {
+              {pagedSources.map(src => {
                 const key = filterKeyOf(src.id);
                 const active = sourceFilter === key;
                 const none = src.id === null;
@@ -646,6 +674,9 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
                   </button>
                 );
               })}
+            </div>
+            <Pagination total={sources.length} safePage={srcSafePage} totalPages={srcTotalPages} pageSize={srcPageSize} unit="sumber"
+              onPageSize={n => { setSrcPageSize(n); setSrcPage(1); }} onGoPage={n => setSrcPage(Math.max(1, Math.min(n, srcTotalPages)))} />
             </div>
           )}
         </section>
