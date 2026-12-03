@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
-import { Loader2, RefreshCw, Trash2, ChevronLeft, ChevronRight, Receipt, TrendingUp, ShoppingBag, Upload, ShoppingCart, Globe, Truck, Package, MapPin, FileText, CheckCircle2, Ban, Pencil, X, Plus, Minus, Search, Check, Printer, AlertTriangle, MessageCircle, Undo2, HandCoins } from 'lucide-react';
+import { Loader2, RefreshCw, Trash2, ChevronLeft, ChevronRight, Receipt, TrendingUp, ShoppingBag, Upload, ShoppingCart, Globe, Truck, Package, MapPin, FileText, CheckCircle2, Ban, Pencil, X, Plus, Minus, Search, Check, Printer, AlertTriangle, MessageCircle, Undo2, HandCoins, FileClock } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import { cellText, cellNumber } from '@/lib/excel-cell';
 import { pdf } from '@react-pdf/renderer';
@@ -22,18 +22,20 @@ import SearchSelect from '@/components/SearchSelect';
 import NumberInput from '@/components/NumberInput';
 import { WHATSAPP_NUMBER } from '@/lib/whatsapp';
 import { normalizePhone, isValidIdMobile } from '@/lib/phone';
-import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
+import { RecordHistoryPanel } from '@/components/RecordHistory';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import PageLoader from '@/components/PageLoader';
 import { dueInfo, formatDueDate } from '@/lib/receivable';
+import { paymentBadgeInfo, planOrderActions, ORDER_ACTION_LABEL, ORDER_PRIMARY_LABEL, type OrderActionId, type OrderActionPlan } from '@/lib/order-ui';
+import ActionMenu, { type MenuItem } from '@/components/ActionMenu';
 import { UNPAID_ORDER_EXPIRY_HOURS, isExpirableUnpaidOrder } from '@/lib/order-expiry';
 import { computeReturn } from '@/lib/order-return';
 import { paymentProblem } from '@/lib/installment';
 import DateTimeInput, { DateInput } from '@/components/DateTimeInput';
 import { SHIPPING_COURIERS } from '@/lib/shipping-couriers';
 import {
-  FULFILLMENT_LABEL, TRACKING_NO_MAX, buildFulfillmentMessage, nextFulfillmentActions, whatsAppStateOf,
+  FULFILLMENT_LABEL, TRACKING_NO_MAX, buildFulfillmentMessage, whatsAppStateOf,
   isFulfillmentStatus, type FulfillmentStatus,
 } from '@/lib/order-fulfillment';
 
@@ -74,11 +76,15 @@ interface Order {
 interface EditItem { productId?: string; name: string; weight: string; qty: number; price: number; }
 interface PickerProduct { id: string; name: string; price: number; weight: string; published?: boolean; emoji?: string; imageUrls?: string[]; }
 
-function SourceBadge({ source }: { source?: 'kasir' | 'portal' }) {
-  return source === 'portal' ? (
-    <span className="badge badge-blue" style={{ gap: 4 }}><Globe size={10} /> Website</span>
-  ) : (
-    <span className="badge badge-green" style={{ gap: 4 }}><ShoppingCart size={10} /> Kasir</span>
+// Sumber pesanan: ikon kecil berwarna di depan nama (bukan badge teks); teks ada di title/aria-label.
+function SourceIcon({ source }: { source?: 'kasir' | 'portal' }) {
+  const web = source === 'portal';
+  const label = web ? 'Website' : 'Kasir';
+  return (
+    <span role="img" aria-label={label} title={label} className="inline-flex items-center justify-center flex-shrink-0 w-5 h-5 rounded-md"
+      style={{ background: web ? 'var(--info-bg)' : 'var(--success-bg)', color: web ? 'var(--info-dark)' : 'var(--success)' }}>
+      {web ? <Globe size={11} aria-hidden /> : <ShoppingCart size={11} aria-hidden />}
+    </span>
   );
 }
 
@@ -86,10 +92,11 @@ function SourceBadge({ source }: { source?: 'kasir' | 'portal' }) {
 // "Buka PO" (stok belum ada), pesanan itu juga disimpan sebagai 'baru' persis pesanan Website —
 // perlu ditandai Selesai manual sebelum stok dipotong & ikut terhitung di Laporan Keuangan.
 // Badge "Dibatalkan" berlaku untuk semua sumber pesanan.
-function StatusBadge({ status }: { status: string }) {
+// 'Selesai' dibuat netral (tidak butuh perhatian). Pesanan Website 'baru' sudah diwakili FulfillmentBadge, jadi "Baru" tidak diulang.
+function StatusBadge({ status, portalFlow }: { status: string; portalFlow?: boolean }) {
   if (status === 'dibatalkan') return <span className="badge badge-red">Dibatalkan</span>;
-  if (status === 'baru') return <span className="badge badge-amber">Baru</span>;
-  if (status === 'selesai') return <span className="badge badge-green">Selesai</span>;
+  if (status === 'baru') return portalFlow ? null : <span className="badge badge-amber">Baru</span>;
+  if (status === 'selesai') return <span className="badge badge-gray">Selesai</span>;
   return null;
 }
 
@@ -121,18 +128,11 @@ function PoBadge({ o, names }: { o: Order; names: Record<string, string> }) {
   return <span className="badge badge-blue" title="Pesanan PO berperiode: boleh bayar saat ambil, tidak dibatalkan otomatis">PO{name ? ` · ${name}` : ''}</span>;
 }
 
+// Satu badge ringkas: belum lunas + dibayar + tempo (fakta lengkap di title). Lunas tidak menampilkan badge.
 function PaymentStatusBadge({ paymentStatus, dueDate, status, paid }: { paymentStatus?: 'lunas' | 'belum_lunas'; dueDate?: string; status?: string; paid?: number }) {
-  if (paymentStatus !== 'belum_lunas') return null;
-  const due = status === 'dibatalkan' ? null : dueInfo(dueDate);
-  return (
-    <>
-      <span className="badge badge-red">Belum Lunas</span>
-      {paid != null && paid > 0 && <span className="badge badge-amber">Dibayar {formatRp(paid)}</span>}
-      {due?.state === 'overdue' && <span className="badge badge-red">Terlambat {due.days} hari</span>}
-      {due?.state === 'today' && <span className="badge badge-amber">Jatuh tempo hari ini</span>}
-      {due?.state === 'upcoming' && dueDate && <span className="badge badge-amber">Tempo {formatDueDate(dueDate)}</span>}
-    </>
-  );
+  const info = paymentBadgeInfo({ paymentStatus, dueDate, status, paid });
+  if (!info) return null;
+  return <span className="badge badge-red" title={info.title}>{info.label}</span>;
 }
 
 function Checkbox({ checked, indeterminate, onChange }: {
@@ -156,6 +156,9 @@ function Checkbox({ checked, indeterminate, onChange }: {
   );
 }
 
+
+// Tanggal hari ini (WIB) yyyy-mm-dd. Di luar komponen supaya tidak dianggap pemanggilan fungsi tak-murni saat render.
+function todayWibYmd() { return new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); }
 
 function formatDate(o: Order) {
   if (o.createdAt?.seconds)
@@ -457,7 +460,7 @@ _${storeName}_`.trim();
   };
   const openPayment = (o: Order) => {
     setPayOrder(o); setPayments(null); setPayWalletId(o.walletId ?? ''); setPayNote('');
-    setPayDate(new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10));
+    setPayDate(todayWibYmd());
     setPayAmountRaw(String(Math.max(0, o.total - (o.paidAmount ?? 0))));
     loadPayments(o.id);
   };
@@ -681,49 +684,83 @@ _${storeName}_`.trim();
       state, courier: o.shippingCourier, trackingNo: o.trackingNo,
     }));
   };
-  // Tombol aksi layanan (Terima / Kirim / Siap diambil) — dipakai di tampilan tabel dan kartu.
-  // Koreksi kurir/resi setelah Dikirim (server mengizinkan dikirim -> dikirim).
-  const renderFulfillmentEditButton = (o: Order) => o.source === 'portal' && o.status === 'baru' && o.fulfillmentStatus === 'dikirim' ? (
-    <Tooltip label="Ubah Kurir / No. Resi">
-      <button onClick={() => openShip(o)} disabled={fulfillingId === o.id}
-        className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }} title="Ubah Kurir / No. Resi">
-        <Pencil size={12} />
-      </button>
-    </Tooltip>
-  ) : null;
-  // Kirim dinonaktifkan bila belum lunas: tombol tetap tampil (abu, tidak bisa diklik) dengan penjelasan.
-  const renderShipBlocked = (o: Order) => o.source === 'portal' && o.status === 'baru' && o.deliveryMethod === 'delivery'
-    && o.paymentStatus === 'belum_lunas' && !o.fulfillmentStatus?.match(/^(dikirim|siap_diambil)$/) ? (
-    <Tooltip label="Belum lunas: catat pembayaran dulu sebelum dikirim">
-      <button disabled aria-label="Belum lunas, belum bisa dikirim" className="w-7 h-7 rounded-lg flex items-center justify-center cursor-not-allowed opacity-50"
-        style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }} title="Belum lunas: catat pembayaran dulu sebelum dikirim">
-        <Truck size={12} />
-      </button>
-    </Tooltip>
-  ) : null;
-  const renderFulfillmentButtons = (o: Order) => nextFulfillmentActions(o).map(next => {
-    const busy = fulfillingId === o.id;
-    const cfg = next === 'diproses'
-      ? { label: 'Terima Pesanan', icon: <Check size={12} />, onClick: () => setFulfillment(o, 'diproses') }
-      : next === 'dikirim'
-        ? { label: 'Kirim Pesanan (kurir & resi)', icon: <Truck size={12} />, onClick: () => openShip(o) }
-        : { label: 'Tandai Siap Diambil', icon: <Package size={12} />, onClick: () => setFulfillment(o, 'siap_diambil') };
-    return (
-      <Tooltip key={next} label={cfg.label}>
-        <button onClick={cfg.onClick} disabled={busy}
-          className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }} title={cfg.label}>
-          {busy ? <Loader2 size={12} className="animate-spin" /> : cfg.icon}
-        </button>
-      </Tooltip>
-    );
+  // Aksi per pesanan: SATU rencana (planOrderActions) dipakai baris dan kartu. Dua tombol utama kontekstual
+  // (slot alur + slot pembayaran), sisanya masuk menu "⋯", lalu chevron Detail.
+  const ACTION_ICON: Partial<Record<OrderActionId, MenuItem['Icon']>> = {
+    'ful:diproses': Check, 'ful:dikirim': Truck, 'ful:siap_diambil': Package, selesai: CheckCircle2, lunas: HandCoins, bayar: HandCoins,
+    'ful-edit': Pencil, 'ship-blocked': Truck, pengingat: AlertTriangle, 'wa-status': MessageCircle, 'wa-invoice': MessageCircle,
+    struk: Printer, invoice: FileText, retur: Undo2, edit: Pencil, riwayat: FileClock, batal: Ban, hapus: Trash2,
+  };
+  const orderActionRun = (id: OrderActionId, o: Order): { run?: () => void; busy: boolean } => {
+    switch (id) {
+      case 'ful:diproses': return { run: () => setFulfillment(o, 'diproses'), busy: fulfillingId === o.id };
+      case 'ful:siap_diambil': return { run: () => setFulfillment(o, 'siap_diambil'), busy: fulfillingId === o.id };
+      case 'ful:dikirim': case 'ful-edit': return { run: () => openShip(o), busy: fulfillingId === o.id };
+      case 'selesai': return { run: () => markSelesai(o.id), busy: markingId === o.id };
+      case 'lunas': return { run: () => { setMarkLunasOrder(o); setMarkLunasWalletId(o.walletId ?? ''); }, busy: markingLunasId === o.id };
+      case 'bayar': return { run: () => openPayment(o), busy: false };
+      case 'pengingat': return { run: () => sendReminderWhatsApp(o), busy: false };
+      case 'wa-status': return { run: () => sendFulfillmentWhatsApp(o), busy: false };
+      case 'wa-invoice': return { run: () => sendInvoiceWhatsApp(o), busy: false };
+      case 'struk': return { run: () => printReceiptFor(o), busy: false };
+      case 'invoice': return { run: () => printInvoicePdf(o), busy: printingInvoiceId === o.id };
+      case 'retur': return { run: () => openReturn(o), busy: false };
+      case 'edit': return { run: () => openEdit(o), busy: false };
+      case 'riwayat': return { run: () => toggleHistory(o.id), busy: false };
+      case 'batal': return { run: () => cancelOrder(o.id), busy: cancelingId === o.id };
+      case 'hapus': return { run: () => del(o.id), busy: false };
+      case 'ship-blocked': return { busy: false };
+    }
+  };
+  const orderMenuItems = (o: Order, plan: OrderActionPlan): MenuItem[] => plan.menu.map((e, i): MenuItem => {
+    if (e === 'sep') return { id: `sep${i}`, separator: true };
+    const { run, busy } = orderActionRun(e, o);
+    const label = e === 'riwayat' && historyId === o.id ? 'Tutup riwayat perubahan' : ORDER_ACTION_LABEL[e];
+    return { id: e, label: busy ? `${label}…` : label, Icon: ACTION_ICON[e], danger: e === 'batal' || e === 'hapus', disabled: !run || busy, onSelect: run };
   });
-  const renderFulfillmentWaButton = (o: Order) => whatsAppStateOf(o) && o.customerPhone ? (
-    <Tooltip label="Kirim Status Pesanan via WhatsApp">
-      <button onClick={() => sendFulfillmentWhatsApp(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }} title="Kirim Status Pesanan via WhatsApp">
-        <MessageCircle size={12} />
-      </button>
-    </Tooltip>
-  ) : null;
+  // Baris judul: sumber (ikon kecil) + nama + badge yang butuh perhatian. Dipakai tampilan baris dan kartu.
+  const renderOrderTitle = (o: Order) => (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      <SourceIcon source={o.source} />
+      <p className="text-sm font-bold truncate min-w-0" style={{ color: 'var(--text-primary)' }}>{o.customerName}</p>
+      <StatusBadge status={o.status} portalFlow={o.source === 'portal'} />
+      <FulfillmentBadge o={o} />
+      <PoBadge o={o} names={poNames} />
+      <PaymentStatusBadge paymentStatus={o.paymentStatus} dueDate={o.dueDate} status={o.status} paid={o.paidAmount} />
+      {isProofPending(o) && <span className="badge badge-amber" title="Pelanggan sudah mengunggah bukti transfer — cek lalu Tandai Lunas atau Tolak bukti">Bukti menunggu cek</span>}
+      {isUnpaidExpired(o) && <span className="badge badge-red" title={`Belum dibayar lebih dari ${UNPAID_ORDER_EXPIRY_HOURS} jam tanpa bukti bayar — dibatalkan otomatis oleh sistem`}>Kedaluwarsa</span>}
+      {o.isFree && <span className="badge badge-amber" title={o.freeReason}>Gratis{o.freeReason ? ` · ${o.freeReason}` : ''}</span>}
+      {o.returns && o.returns.length > 0 && <span className="badge badge-amber">Ada retur</span>}
+    </div>
+  );
+  // fixed: slot tombol utama selalu selebar tetap (kosong bila tidak berlaku) supaya kolom antar baris rata (lebar >= sm).
+  const renderOrderActions = (o: Order, fixed: boolean) => {
+    const plan = planOrderActions(o);
+    const slotCls = 'btn-ghost h-7 px-2.5 !py-0 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap flex-shrink-0' + (fixed ? ' sm:w-[112px]' : '');
+    const primary = (id: OrderActionId, color: string) => {
+      const { run, busy } = orderActionRun(id, o);
+      return (
+        <button key={id} type="button" onClick={run} disabled={busy} className={slotCls} style={{ color }} title={ORDER_ACTION_LABEL[id]}>
+          {busy && <Loader2 size={12} className="animate-spin" />}{ORDER_PRIMARY_LABEL[id]}
+        </button>
+      );
+    };
+    const empty = fixed ? <span aria-hidden className="hidden sm:block w-[112px] flex-shrink-0" /> : null;
+    const detailOpen = expandedId === o.id;
+    return (
+      <>
+        {plan.flow ? primary(plan.flow, 'var(--accent)') : empty}
+        {plan.pay ? primary(plan.pay, 'var(--success)') : empty}
+        <ActionMenu items={orderMenuItems(o, plan)} label="Aksi lainnya" menuLabel={`Aksi pesanan ${o.invoiceNo}`} />
+        <Tooltip label="Lihat Detail">
+          <button type="button" aria-label="Lihat Detail" aria-expanded={detailOpen} onClick={() => setExpandedId(detailOpen ? null : o.id)}
+            className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            <ChevronRight size={12} style={{ transform: detailOpen ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      </>
+    );
+  };
 
   const [markingLunasId, setMarkingLunasId] = useState<string | null>(null);
   const [markLunasOrder, setMarkLunasOrder] = useState<Order | null>(null);
@@ -1514,90 +1551,6 @@ _${storeName}_`.trim();
           {paginated.map((o, idx) => {
             const rowNum = (safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + idx + 1;
             const isSelected = selected.has(o.id);
-            const actionButtons = (
-              <>
-                {renderFulfillmentButtons(o)}{renderShipBlocked(o)}{renderFulfillmentEditButton(o)}
-                {o.status === 'baru' && (
-                  <Tooltip label="Tandai Selesai">
-                    <button onClick={() => markSelesai(o.id)} disabled={markingId === o.id}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--success)' }} title="Tandai Selesai">
-                      {markingId === o.id ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
-                    </button>
-                  </Tooltip>
-                )}
-                {o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan' && (
-                  <Tooltip label="Catat Pembayaran / Cicilan">
-                    <button onClick={() => openPayment(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--success)' }} title="Catat Pembayaran / Cicilan">
-                      <HandCoins size={12} />
-                    </button>
-                  </Tooltip>
-                )}
-                {o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan' && (
-                  <button onClick={() => { setMarkLunasOrder(o); setMarkLunasWalletId(o.walletId ?? ''); }} disabled={markingLunasId === o.id}
-                    className="btn-ghost h-7 px-2.5 !py-0 rounded-lg inline-flex items-center justify-center text-xs font-semibold" style={{ color: 'var(--success)' }} title="Tandai Lunas">
-                    {markingLunasId === o.id ? <Loader2 size={13} className="animate-spin" /> : 'Tandai Lunas'}
-                  </button>
-                )}
-                {o.status !== 'dibatalkan' && (
-                  <Tooltip label="Batalkan Pesanan">
-                    <button onClick={() => cancelOrder(o.id)} disabled={cancelingId === o.id}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }} title="Batalkan Pesanan">
-                      {cancelingId === o.id ? <Loader2 size={12} className="animate-spin" /> : <Ban size={12} />}
-                    </button>
-                  </Tooltip>
-                )}
-                <Tooltip label="Cetak Ulang Struk">
-                  <button onClick={() => printReceiptFor(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Cetak Ulang Struk">
-                    <Printer size={12} />
-                  </button>
-                </Tooltip>
-                <Tooltip label="Cetak Invoice PDF">
-                  <button onClick={() => printInvoicePdf(o)} disabled={printingInvoiceId === o.id} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Cetak Invoice PDF">
-                    {printingInvoiceId === o.id ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
-                  </button>
-                </Tooltip>
-                {o.customerPhone && o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan' && (
-                  <Tooltip label="Kirim Pengingat Tagihan">
-                    <button onClick={() => sendReminderWhatsApp(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--accent-bg)', color: 'var(--warning, var(--text-secondary))' }} title="Kirim Pengingat Tagihan">
-                      <AlertTriangle size={12} />
-                    </button>
-                  </Tooltip>
-                )}
-                {renderFulfillmentWaButton(o)}
-                {o.customerPhone && (
-                  <Tooltip label="Kirim Invoice via WhatsApp">
-                    <button onClick={() => sendInvoiceWhatsApp(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Kirim Invoice via WhatsApp">
-                      <MessageCircle size={12} />
-                    </button>
-                  </Tooltip>
-                )}
-                {o.status !== 'dibatalkan' && o.items.reduce((s, it) => s + it.qty, 0) > 1 && (
-                  <Tooltip label="Retur Barang">
-                    <button onClick={() => openReturn(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Retur Barang">
-                      <Undo2 size={12} />
-                    </button>
-                  </Tooltip>
-                )}
-                {o.status !== 'dibatalkan' && (
-                  <Tooltip label="Edit">
-                    <button onClick={() => openEdit(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Edit Pesanan">
-                      <Pencil size={12} />
-                    </button>
-                  </Tooltip>
-                )}
-                <Tooltip label="Hapus">
-                  <button onClick={() => del(o.id)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }} title="Hapus Pesanan">
-                    <Trash2 size={12} />
-                  </button>
-                </Tooltip>
-                <RecordHistoryButton open={historyId === o.id} onToggle={() => toggleHistory(o.id)} />
-                <Tooltip label="Lihat Detail">
-                  <button aria-label="Lihat Detail" onClick={() => setExpandedId(expandedId === o.id ? null : o.id)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
-                    <ChevronRight size={12} style={{ transform: expandedId === o.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
-                  </button>
-                </Tooltip>
-              </>
-            );
             return (
             <div key={o.id} ref={el => { rowRefs.current[o.id] = el; }}
               style={{ transition: 'background-color 0.6s ease', backgroundColor: highlightedId === o.id ? 'var(--accent-bg)' : isSelected ? 'rgba(212,105,30,0.05)' : undefined }}>
@@ -1613,18 +1566,7 @@ _${storeName}_`.trim();
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{o.customerName}</p>
-                      <SourceBadge source={o.source} />
-                      <StatusBadge status={o.status} />
-                      <FulfillmentBadge o={o} />
-                      <PoBadge o={o} names={poNames} />
-                      <PaymentStatusBadge paymentStatus={o.paymentStatus} dueDate={o.dueDate} status={o.status} paid={o.paidAmount} />
-                      {isProofPending(o) && <span className="badge badge-amber" title="Pelanggan sudah mengunggah bukti transfer — cek lalu Tandai Lunas atau Tolak bukti">Bukti menunggu cek</span>}
-                      {isUnpaidExpired(o) && <span className="badge badge-red" title={`Belum dibayar lebih dari ${UNPAID_ORDER_EXPIRY_HOURS} jam tanpa bukti bayar — dibatalkan otomatis oleh sistem`}>Kedaluwarsa</span>}
-                      {o.isFree && <span className="badge badge-amber" title={o.freeReason}>Gratis{o.freeReason ? ` · ${o.freeReason}` : ''}</span>}
-                      {o.returns && o.returns.length > 0 && <span className="badge badge-amber">Ada retur</span>}
-                    </div>
+                    {renderOrderTitle(o)}
                     <p className="text-xs tabular truncate" style={{ color: 'var(--text-muted)' }}>
                       {o.invoiceNo} · {formatDate(o)}
                     </p>
@@ -1635,8 +1577,8 @@ _${storeName}_`.trim();
                     <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{o.items?.length ?? 0} produk</p>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-1 flex-shrink-0">
-                    {actionButtons}
+                  <div className="hidden sm:flex items-center justify-end gap-1 flex-shrink-0">
+                    {renderOrderActions(o, true)}
                   </div>
                 </div>
 
@@ -1646,7 +1588,7 @@ _${storeName}_`.trim();
                     <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{o.items?.length ?? 0} produk</p>
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0 flex-wrap justify-end">
-                    {actionButtons}
+                    {renderOrderActions(o, false)}
                   </div>
                 </div>
               </div>
@@ -1674,111 +1616,20 @@ _${storeName}_`.trim();
                     <Receipt size={17} style={{ color: 'var(--accent)' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{o.customerName}</p>
-                      <SourceBadge source={o.source} />
-                      <StatusBadge status={o.status} />
-                      <FulfillmentBadge o={o} />
-                      <PoBadge o={o} names={poNames} />
-                      <PaymentStatusBadge paymentStatus={o.paymentStatus} dueDate={o.dueDate} status={o.status} paid={o.paidAmount} />
-                      {isProofPending(o) && <span className="badge badge-amber" title="Pelanggan sudah mengunggah bukti transfer — cek lalu Tandai Lunas atau Tolak bukti">Bukti menunggu cek</span>}
-                      {isUnpaidExpired(o) && <span className="badge badge-red" title={`Belum dibayar lebih dari ${UNPAID_ORDER_EXPIRY_HOURS} jam tanpa bukti bayar — dibatalkan otomatis oleh sistem`}>Kedaluwarsa</span>}
-                      {o.isFree && <span className="badge badge-amber" title={o.freeReason}>Gratis{o.freeReason ? ` · ${o.freeReason}` : ''}</span>}
-                      {o.returns && o.returns.length > 0 && <span className="badge badge-amber">Ada retur</span>}
-                    </div>
+                    {renderOrderTitle(o)}
                     <p className="text-xs tabular truncate" style={{ color: 'var(--text-muted)' }}>
                       {o.invoiceNo} · {formatDate(o)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1 flex-shrink-0">
-                    {o.status !== 'dibatalkan' && (
-                      <Tooltip label="Batalkan Pesanan">
-                        <button onClick={() => cancelOrder(o.id)} disabled={cancelingId === o.id}
-                          className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }} title="Batalkan Pesanan">
-                          {cancelingId === o.id ? <Loader2 size={12} className="animate-spin" /> : <Ban size={12} />}
-                        </button>
-                      </Tooltip>
-                    )}
-                    <Tooltip label="Cetak Ulang Struk">
-                      <button onClick={() => printReceiptFor(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Cetak Ulang Struk">
-                        <Printer size={12} />
-                      </button>
-                    </Tooltip>
-                    <Tooltip label="Cetak Invoice PDF">
-                      <button onClick={() => printInvoicePdf(o)} disabled={printingInvoiceId === o.id} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Cetak Invoice PDF">
-                        {printingInvoiceId === o.id ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
-                      </button>
-                    </Tooltip>
-                    {o.customerPhone && o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan' && (
-                      <Tooltip label="Kirim Pengingat Tagihan">
-                        <button onClick={() => sendReminderWhatsApp(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--accent-bg)', color: 'var(--warning, var(--text-secondary))' }} title="Kirim Pengingat Tagihan">
-                          <AlertTriangle size={12} />
-                        </button>
-                      </Tooltip>
-                    )}
-                    {renderFulfillmentWaButton(o)}
-                    {o.customerPhone && (
-                      <Tooltip label="Kirim Invoice via WhatsApp">
-                        <button onClick={() => sendInvoiceWhatsApp(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Kirim Invoice via WhatsApp">
-                          <MessageCircle size={12} />
-                        </button>
-                      </Tooltip>
-                    )}
-                    {o.status !== 'dibatalkan' && o.items.reduce((s, it) => s + it.qty, 0) > 1 && (
-                      <Tooltip label="Retur Barang">
-                        <button onClick={() => openReturn(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Retur Barang">
-                          <Undo2 size={12} />
-                        </button>
-                      </Tooltip>
-                    )}
-                    {o.status !== 'dibatalkan' && (
-                      <Tooltip label="Edit">
-                        <button onClick={() => openEdit(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }} title="Edit Pesanan">
-                          <Pencil size={12} />
-                        </button>
-                      </Tooltip>
-                    )}
-                    <Tooltip label="Hapus">
-                      <button onClick={() => del(o.id)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }} title="Hapus Pesanan">
-                        <Trash2 size={12} />
-                      </button>
-                    </Tooltip>
-                    <RecordHistoryButton open={historyId === o.id} onToggle={() => toggleHistory(o.id)} />
-                  </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid var(--border-2)' }}>
+                <div className="flex items-center justify-between gap-2 pt-1 flex-wrap" style={{ borderTop: '1px solid var(--border-2)' }}>
                   <div>
                     <p className="text-base font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(o.total)}</p>
                     <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{o.items?.length ?? 0} produk</p>
                   </div>
-                  <div className="flex items-center gap-1">
-                    {renderFulfillmentButtons(o)}{renderShipBlocked(o)}{renderFulfillmentEditButton(o)}
-                    {o.status === 'baru' && (
-                      <Tooltip label="Tandai Selesai">
-                        <button onClick={() => markSelesai(o.id)} disabled={markingId === o.id}
-                          className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--success)' }} title="Tandai Selesai">
-                          {markingId === o.id ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
-                        </button>
-                      </Tooltip>
-                    )}
-                    {o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan' && (
-                      <Tooltip label="Catat Pembayaran / Cicilan">
-                        <button onClick={() => openPayment(o)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--success)' }} title="Catat Pembayaran / Cicilan">
-                          <HandCoins size={12} />
-                        </button>
-                      </Tooltip>
-                    )}
-                    {o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan' && (
-                      <button onClick={() => { setMarkLunasOrder(o); setMarkLunasWalletId(o.walletId ?? ''); }} disabled={markingLunasId === o.id}
-                        className="btn-ghost h-7 px-2.5 !py-0 rounded-lg inline-flex items-center justify-center text-xs font-semibold" style={{ color: 'var(--success)' }} title="Tandai Lunas">
-                        {markingLunasId === o.id ? <Loader2 size={13} className="animate-spin" /> : 'Lunas'}
-                      </button>
-                    )}
-                    <button onClick={() => setExpandedId(expandedId === o.id ? null : o.id)}
-                      className="btn-ghost px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1">
-                      Detail <ChevronRight size={13} style={{ transform: expandedId === o.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
-                    </button>
+                  <div className="flex items-center gap-1 flex-wrap justify-end">
+                    {renderOrderActions(o, false)}
                   </div>
                 </div>
               </div>

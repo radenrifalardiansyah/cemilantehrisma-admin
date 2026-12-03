@@ -7,6 +7,7 @@ import {
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
+import ActionMenu, { type MenuItem } from '@/components/ActionMenu';
 import TopbarPortal from '@/components/TopbarPortal';
 import PageLoader from '@/components/PageLoader';
 import Pagination from '@/components/Pagination';
@@ -22,7 +23,7 @@ import { formatRp, formatDate } from '@/lib/format';
 import { useOnDataRevision } from '@/lib/data-sync';
 import type { Action } from '@/types/rbac';
 import {
-  buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, poDiscountPct, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
+  buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, periodPrimaryAction, poDiscountPct, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
   type FormItem, type PeriodForm, type PoStatus,
 } from '@/lib/po-periods-ui';
 import { buildPoAdminSummary, buildPoAnnouncement, buildPoMessage, formatPickupDate, poShareLink, poWaLink, type PoWaKind } from '@/lib/po-wa-templates';
@@ -79,6 +80,35 @@ function IconBtn({ label, onClick, href, disabled, tone = 'neutral', children }:
         ? <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cls} style={ICON_TONE[tone]}>{children}</a>
         : <button type="button" aria-label={label} onClick={onClick} disabled={disabled} className={cls} style={ICON_TONE[tone]}>{children}</button>}
     </Tooltip>
+  );
+}
+
+/** Aksi satu periode: 1 tombol utama berlabel (lebar tetap) + menu "⋯" (Ubah, Hapus) + chevron Detail. */
+function PeriodActions({ p, canEdit, canDelete, busy, onAction, onEdit, onDelete, onDetail }: {
+  p: PeriodRow; canEdit: boolean; canDelete: boolean; busy: string | null;
+  onAction: (a: 'open' | 'close' | 'reopen') => void; onEdit: () => void; onDelete: () => void; onDetail: () => void;
+}) {
+  const primary = periodPrimaryAction(p.status, canEdit);
+  const hasOrders = (p.orderCount ?? 0) > 0;
+  const loading = !!primary && busy === p.id + primary.action;
+  const items: MenuItem[] = [];
+  if (canEdit && p.status !== 'closed') items.push({ id: 'edit', label: 'Ubah', Icon: Pencil, disabled: busy === p.id + 'edit', onSelect: onEdit });
+  if (canDelete) {
+    if (items.length > 0) items.push({ id: 'sep', separator: true });
+    items.push({ id: 'delete', label: hasOrders ? 'Hapus periode (sudah ada pesanan)' : 'Hapus periode', Icon: Trash2, danger: true, disabled: !!busy || hasOrders, onSelect: onDelete });
+  }
+  return (
+    <>
+      {primary
+        ? <button type="button" onClick={() => onAction(primary.action)} disabled={!!busy}
+            className="btn-ghost h-7 px-2.5 !py-0 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap flex-shrink-0 sm:w-[112px]"
+            style={{ color: primary.action === 'close' ? 'var(--text-secondary)' : 'var(--success)' }} title={`${primary.label} periode`}>
+            {loading && <Loader2 size={12} className="animate-spin" />}{primary.label}
+          </button>
+        : <span aria-hidden className="hidden sm:block w-[112px] flex-shrink-0" />}
+      {items.length > 0 && <ActionMenu items={items} label="Aksi lainnya" menuLabel={`Aksi periode ${p.name}`} />}
+      <IconBtn label="Lihat Detail" onClick={onDetail}><ChevronRight size={12} /></IconBtn>
+    </>
   );
 }
 
@@ -379,18 +409,8 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
                         extra={<p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{p.itemCount ?? 0} produk · {p.orderCount ?? 0} pesanan</p>}
                         value={<span className="tabular">{ordered}/{quota}</span>}
                         valueSub={<><span className="block w-24 ml-auto mb-1"><QuotaBar ordered={ordered} quota={quota} /></span>kuota terpakai</>}
-                        actions={<>
-                          {canEdit && p.status === 'draft' && (
-                            <IconBtn label="Buka periode" tone="success" disabled={busy === p.id + 'open'} onClick={() => runAction(p, 'open')}>
-                              {busy === p.id + 'open' ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-                            </IconBtn>
-                          )}
-                          {canEdit && p.status === 'open' && <IconBtn label="Tutup periode" disabled={!!busy} onClick={() => runAction(p, 'close')}><Square size={12} /></IconBtn>}
-                          {canEdit && p.status === 'closed' && <IconBtn label="Buka kembali" tone="success" disabled={!!busy} onClick={() => runAction(p, 'reopen')}><RotateCcw size={12} /></IconBtn>}
-                          {canEdit && p.status !== 'closed' && <IconBtn label="Ubah" disabled={busy === p.id + 'edit'} onClick={() => openEdit(p.id)}><Pencil size={12} /></IconBtn>}
-                          {canDelete && <IconBtn label={(p.orderCount ?? 0) > 0 ? 'Sudah ada pesanan: tidak bisa dihapus' : 'Hapus periode'} tone="danger" disabled={!!busy || (p.orderCount ?? 0) > 0} onClick={() => deletePeriod(p)}><Trash2 size={12} /></IconBtn>}
-                          <IconBtn label="Lihat Detail" onClick={() => setDetailId(p.id)}><ChevronRight size={12} /></IconBtn>
-                        </>}
+                        actions={<PeriodActions p={p} canEdit={canEdit} canDelete={canDelete} busy={busy}
+                          onAction={action => runAction(p, action)} onEdit={() => openEdit(p.id)} onDelete={() => deletePeriod(p)} onDetail={() => setDetailId(p.id)} />}
                       />
                     );
                   })}

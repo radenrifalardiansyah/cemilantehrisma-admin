@@ -27,6 +27,10 @@ export interface ContextMenuProps {
   /** Elemen pemicu: fokus dikembalikan ke sini saat menu tertutup. */
   returnFocus?: HTMLElement | null;
   label?: string;
+  /** 'right': x adalah tepi KANAN menu (menu terbuka ke kiri, mis. dari tombol di ujung kanan baris). */
+  align?: 'left' | 'right';
+  /** Batas atas elemen pemicu: bila menu tidak muat di bawah, dibalik ke atas pemicu. */
+  anchorTop?: number;
   onClose: () => void;
 }
 
@@ -42,7 +46,7 @@ export function clampMenuPosition(x: number, y: number, w: number, h: number, b:
 
 // Menu klik kanan generik: muncul di posisi kursor, dijepit ke area kerja, navigasi keyboard penuh (panah, Home/End, Enter/Spasi, Esc, huruf pertama),
 // menutup saat klik di luar / gulir / resize / blur, mengembalikan fokus ke pemicu. Gaya mengikuti token tema (ikut aksen Personalisasi).
-export default function ContextMenu({ x, y, items, bounds, returnFocus, label = 'Menu konteks', onClose }: ContextMenuProps) {
+export default function ContextMenu({ x, y, items, bounds, returnFocus, label = 'Menu konteks', align = 'left', anchorTop, onClose }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const firstEnabled = items.findIndex(actionable);
@@ -54,9 +58,12 @@ export default function ContextMenu({ x, y, items, bounds, returnFocus, label = 
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    setPos(clampMenuPosition(x, y, r.width, r.height, b));
+    const px = align === 'right' ? x - r.width : x;
+    const fitsBelow = y + r.height <= b.h - b.bottom - MARGIN;
+    const py = !fitsBelow && anchorTop !== undefined && anchorTop - r.height >= b.top + MARGIN ? anchorTop - r.height : y;
+    setPos(clampMenuPosition(px, py, r.width, r.height, b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [x, y, items.length, b.w, b.h, b.top, b.bottom]);
+  }, [x, y, align, anchorTop, items.length, b.w, b.h, b.top, b.bottom]);
 
   useEffect(() => { itemRefs.current[active]?.focus(); }, [active]);
 

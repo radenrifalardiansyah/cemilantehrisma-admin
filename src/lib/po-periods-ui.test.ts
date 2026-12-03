@@ -95,3 +95,13 @@ describe('usedPercent', () => {
     expect(usedPercent(1, 0)).toBe(0);
   });
 });
+
+import { periodPrimaryAction } from './po-periods-ui';
+describe('periodPrimaryAction', () => {
+  it('menurut status; tanpa izin ubah: tidak ada tombol utama', () => {
+    expect(periodPrimaryAction('draft', true)).toEqual({ action: 'open', label: 'Buka' });
+    expect(periodPrimaryAction('open', true)).toEqual({ action: 'close', label: 'Tutup' });
+    expect(periodPrimaryAction('closed', true)).toEqual({ action: 'reopen', label: 'Buka kembali' });
+    expect(periodPrimaryAction('open', false)).toBeNull();
+  });
+});

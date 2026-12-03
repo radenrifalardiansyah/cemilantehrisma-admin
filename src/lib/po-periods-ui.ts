@@ -103,3 +103,12 @@ export function poDiscountPct(catalogPrice: number, override: number | null | un
   const pct = Math.round((1 - override / catalogPrice) * 100);
   return pct >= 1 ? pct : null;
 }
+
+/** Tombol utama berlabel pada daftar periode, menurut status; null bila tidak boleh mengubah. */
+export function periodPrimaryAction(status: PoStatus, canEdit: boolean): { action: 'open' | 'close' | 'reopen'; label: string } | null {
+  if (!canEdit) return null;
+  if (status === 'draft') return { action: 'open', label: 'Buka' };
+  if (status === 'open') return { action: 'close', label: 'Tutup' };
+  if (status === 'closed') return { action: 'reopen', label: 'Buka kembali' };
+  return null;
+}
