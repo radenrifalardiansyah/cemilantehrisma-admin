@@ -28,7 +28,7 @@ import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import PageLoader from '@/components/PageLoader';
 import { SITE_URL } from '@/lib/branding';
 import { dueInfo, formatDueDate } from '@/lib/receivable';
-import { paymentBadgeInfo, planOrderActions, ORDER_ACTION_LABEL, ORDER_PRIMARY_LABEL, type OrderActionId, type OrderActionPlan } from '@/lib/order-ui';
+import { paymentBadgeInfo, planOrderActions, ORDER_ACTION_LABEL, type OrderActionId, type OrderActionPlan } from '@/lib/order-ui';
 import ActionMenu, { type MenuItem } from '@/components/ActionMenu';
 import { UNPAID_ORDER_EXPIRY_HOURS, isExpirableUnpaidOrder } from '@/lib/order-expiry';
 import { computeReturn } from '@/lib/order-return';
@@ -739,16 +739,20 @@ _${storeName}_`.trim();
   // fixed: slot tombol utama selalu selebar tetap (kosong bila tidak berlaku) supaya kolom antar baris rata (lebar >= sm).
   const renderOrderActions = (o: Order, fixed: boolean) => {
     const plan = planOrderActions(o);
-    const slotCls = 'btn-ghost h-7 px-2.5 !py-0 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap flex-shrink-0' + (fixed ? ' sm:w-[112px]' : '');
+    // Tombol utama berupa ikon saja (label di tooltip dan aria-label); tiap slot selebar ikon supaya kolom kanan rata antar baris.
+    const iconCls = 'w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 disabled:opacity-60';
     const primary = (id: OrderActionId, color: string) => {
       const { run, busy } = orderActionRun(id, o);
+      const Icon = ACTION_ICON[id] ?? CheckCircle2;
       return (
-        <button key={id} type="button" onClick={run} disabled={busy} className={slotCls} style={{ color }} title={ORDER_ACTION_LABEL[id]}>
-          {busy && <Loader2 size={12} className="animate-spin" />}{ORDER_PRIMARY_LABEL[id]}
-        </button>
+        <Tooltip key={id} label={ORDER_ACTION_LABEL[id]}>
+          <button type="button" onClick={run} disabled={busy} aria-label={ORDER_ACTION_LABEL[id]} className={iconCls} style={{ background: 'var(--surface-2)', color }}>
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <Icon size={12} />}
+          </button>
+        </Tooltip>
       );
     };
-    const empty = fixed ? <span aria-hidden className="hidden sm:block w-[112px] flex-shrink-0" /> : null;
+    const empty = fixed ? <span aria-hidden className="hidden sm:block w-7 h-7 flex-shrink-0" /> : null;
     const detailOpen = expandedId === o.id;
     return (
       <>
