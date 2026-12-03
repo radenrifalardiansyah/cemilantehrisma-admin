@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPoClosedMessage, buildPoConfirmMessage, buildPoMessage, buildPoReadyMessage, buildPoAdminSummary, buildPoAnnouncement, poPrepTotals, formatPickupDate, formatWibDateTime, poShareLink, poWaLink } from './po-wa-templates';
+import { buildPoClosedMessage, buildPoConfirmMessage, buildPoDoneMessage, buildPoMessage, buildPoReadyMessage, buildPoAdminSummary, buildPoAnnouncement, poPrepTotals, formatPickupDate, formatWibDateTime, poShareLink, poWaLink } from './po-wa-templates';
 
 const period = { name: 'Lebaran 2027', pickupDate: '2027-03-08', pickupNote: 'di toko pukul 09.00-15.00', paymentNote: 'Bayar saat ambil atau transfer BCA 123' };
 const order = { customerName: 'Sari', invoiceNo: 'INV-1', total: 45000, items: [{ name: 'Nastar', weight: '500g', qty: 2, subtotal: 40000 }, { name: 'Kastengel', qty: 1, subtotal: 5000 }] };
@@ -143,5 +143,24 @@ describe('rekap PO untuk admin', () => {
   });
   it('tanpa pesanan: tetap menghasilkan pesan yang jelas', () => {
     expect(buildPoAdminSummary({ name: 'X' }, [], new Date())).toContain('Belum ada pesanan yang perlu disiapkan.');
+  });
+});
+
+describe('pesan PO selesai + ulasan', () => {
+  it('memuat ucapan terima kasih, ajakan ulasan, dan tautan; tanpa baris kosong ganda', () => {
+    const m = buildPoDoneMessage(period, order, 'https://toko.test/pesanan');
+    expect(m).toContain('Halo Kak Sari, pesanan PO Lebaran 2027 (INV-1) sudah selesai.');
+    expect(m).toContain('mohon beri ulasan ya, Kak. Masuk dengan akun yang sama saat memesan di:\nhttps://toko.test/pesanan');
+    expect(m).toContain('Masukan Kakak sangat berarti untuk kami.');
+    expect(m).not.toMatch(/\n{3,}/);
+  });
+  it('tanpa reviewUrl: hanya ucapan terima kasih', () => {
+    const m = buildPoDoneMessage(period, order);
+    expect(m).toBe('Halo Kak Sari, pesanan PO Lebaran 2027 (INV-1) sudah selesai. Terima kasih sudah memesan di PO kami.');
+    expect(m).not.toContain('ulasan');
+  });
+  it("buildPoMessage('done') meneruskan reviewUrl; jenis lain tidak memuat ulasan", () => {
+    expect(buildPoMessage('done', period, order, 'https://toko.test/pesanan')).toBe(buildPoDoneMessage(period, order, 'https://toko.test/pesanan'));
+    for (const k of ['confirm', 'ready', 'closed'] as const) expect(buildPoMessage(k, period, order, 'https://toko.test/pesanan')).not.toContain('ulasan');
   });
 });

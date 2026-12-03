@@ -55,9 +55,13 @@ const WA_KINDS: { id: PoWaKind; label: string }[] = [
   { id: 'confirm', label: 'Konfirmasi pesanan' },
   { id: 'ready', label: 'Siap diambil' },
   { id: 'closed', label: 'PO ditutup / produksi mulai' },
+  { id: 'done', label: 'Selesai + minta ulasan' },
 ];
 // Pesanan yang masih perlu dikabari lewat WA massal: bukan yang sudah selesai atau dibatalkan.
 const isOpenOrderStatus = (status: string) => status !== 'dibatalkan' && status !== 'selesai' && status !== 'done';
+const isDoneOrderStatus = (status: string) => status === 'selesai' || status === 'done';
+// Penerima WA massal: jenis 'Selesai + minta ulasan' hanya untuk pesanan yang sudah selesai; jenis lain untuk yang belum selesai/dibatalkan.
+const bulkEligible = (kind: PoWaKind, status: string) => (kind === 'done' ? isDoneOrderStatus(status) : isOpenOrderStatus(status));
 const ORDER_STATUS: Record<string, string> = { baru: 'Baru', selesai: 'Selesai', done: 'Selesai', dibatalkan: 'Dibatalkan' };
 
 // PO Berperiode: daftar periode + form, dan detail periode (ringkasan item, Peserta dengan WA semi-manual, Rekap Produksi).
@@ -100,12 +104,13 @@ function PeriodActions({ p, canEdit, canDelete, busy, onAction, onEdit, onDelete
   return (
     <>
       {primary
-        ? <button type="button" onClick={() => onAction(primary.action)} disabled={!!busy}
-            className="btn-ghost h-7 px-2.5 !py-0 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap flex-shrink-0 sm:w-[112px]"
-            style={{ color: primary.action === 'close' ? 'var(--text-secondary)' : 'var(--success)' }} title={`${primary.label} periode`}>
-            {loading && <Loader2 size={12} className="animate-spin" />}{primary.label}
-          </button>
-        : <span aria-hidden className="hidden sm:block w-[112px] flex-shrink-0" />}
+        ? (
+          <IconBtn label={primary.action === 'reopen' ? 'Buka kembali periode' : `${primary.label} periode`} tone={primary.action === 'close' ? 'neutral' : 'success'}
+            disabled={!!busy} onClick={() => onAction(primary.action)}>
+            {loading ? <Loader2 size={12} className="animate-spin" /> : primary.action === 'open' ? <Play size={12} /> : primary.action === 'close' ? <Square size={12} /> : <RotateCcw size={12} />}
+          </IconBtn>
+        )
+        : <span aria-hidden className="hidden sm:block w-7 h-7 flex-shrink-0" />}
       {items.length > 0 && <ActionMenu items={items} label="Aksi lainnya" menuLabel={`Aksi periode ${p.name}`} />}
       <IconBtn label="Lihat Detail" onClick={onDetail}><ChevronRight size={12} /></IconBtn>
     </>
@@ -664,12 +669,12 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
 
   const waPeriod = useMemo(() => ({ name: detail.name, pickupDate: toDateOnly(detail.pickupDate), pickupNote: detail.pickupNote, paymentNote: detail.paymentNote }), [detail]);
   const linkFor = useCallback((o: Participant, k: PoWaKind) =>
-    poWaLink(o.customerPhone, buildPoMessage(k, waPeriod, { customerName: o.customerName, invoiceNo: o.invoiceNo, items: o.items, total: o.total })), [waPeriod]);
+    poWaLink(o.customerPhone, buildPoMessage(k, waPeriod, { customerName: o.customerName, invoiceNo: o.invoiceNo, items: o.items, total: o.total }, `${SITE_URL}/pesanan`)), [waPeriod]);
 
   if (error) return <div className="card p-6 text-center space-y-3" role="alert"><p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p><button onClick={load} className="btn-ghost text-sm"><RefreshCw size={14} /> Coba lagi</button></div>;
   if (!rows) return <PageLoader compact />;
 
-  const reachable = rows.filter(r => isOpenOrderStatus(r.status) && linkFor(r, kind));
+  const reachable = rows.filter(r => bulkEligible(kind, r.status) && linkFor(r, kind));
   const k = q.trim().toLowerCase();
   const visible = k ? rows.filter(o => `${o.customerName} ${o.invoiceNo} ${o.customerPhone ?? ''}`.toLowerCase().includes(k)) : rows;
   const size = Number.isFinite(pageSize) ? pageSize : Math.max(1, visible.length);
@@ -694,7 +699,7 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
         </div>
       </div>
       {rows.length > 0 && <SearchBox value={q} onChange={v => { setQ(v); setPage(1); }} placeholder="Cari nama pembeli, no. invoice, atau no. HP…" />}
-      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>WhatsApp dibuka satu per satu dengan pesan terisi; Anda yang menekan Kirim di WhatsApp. Tidak ada pengiriman otomatis. &quot;Kirim ke semua peserta&quot; hanya mencakup pesanan yang belum selesai/dibatalkan dan bernomor HP valid ({reachable.length} dari {rows.length} pesanan).</p>
+      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>WhatsApp dibuka satu per satu dengan pesan terisi; Anda yang menekan Kirim di WhatsApp. Tidak ada pengiriman otomatis. &quot;Kirim ke semua peserta&quot; hanya mencakup pesanan yang {kind === 'done' ? 'sudah selesai' : 'belum selesai/dibatalkan'} dan bernomor HP valid ({reachable.length} dari {rows.length} pesanan).</p>
 
       {rows.length === 0 ? (
         <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada pesanan di periode ini.</div>

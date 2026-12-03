@@ -16,7 +16,7 @@ export interface PoWaOrder {
   items: { name: string; weight?: string; qty: number; price?: number; subtotal?: number }[];
   total: number;
 }
-export type PoWaKind = 'confirm' | 'ready' | 'closed';
+export type PoWaKind = 'confirm' | 'ready' | 'closed' | 'done';
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -84,8 +84,22 @@ export function buildPoClosedMessage(p: PoWaPeriod, o: PoWaOrder): string {
   ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1)).join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-export function buildPoMessage(kind: PoWaKind, p: PoWaPeriod, o: PoWaOrder): string {
-  return kind === 'confirm' ? buildPoConfirmMessage(p, o) : kind === 'ready' ? buildPoReadyMessage(p, o) : buildPoClosedMessage(p, o);
+/** Pesanan PO selesai: terima kasih + ajakan ulasan (tautan halaman ulasan storefront; tanpa tautan, hanya ucapan terima kasih). */
+export function buildPoDoneMessage(p: PoWaPeriod, o: PoWaOrder, reviewUrl?: string): string {
+  return [
+    `Halo Kak ${o.customerName}, pesanan PO ${p.name} (${o.invoiceNo}) sudah selesai. Terima kasih sudah memesan di PO kami.`,
+    '',
+    reviewUrl ? 'Kalau berkenan, mohon beri ulasan ya, Kak. Masuk dengan akun yang sama saat memesan di:' : '',
+    reviewUrl ?? '',
+    reviewUrl ? 'Masukan Kakak sangat berarti untuk kami.' : '',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function buildPoMessage(kind: PoWaKind, p: PoWaPeriod, o: PoWaOrder, reviewUrl?: string): string {
+  return kind === 'confirm' ? buildPoConfirmMessage(p, o)
+    : kind === 'ready' ? buildPoReadyMessage(p, o)
+    : kind === 'done' ? buildPoDoneMessage(p, o, reviewUrl)
+    : buildPoClosedMessage(p, o);
 }
 
 /** Tautan WhatsApp semi-manual; null bila nomor kosong/tidak valid. */
