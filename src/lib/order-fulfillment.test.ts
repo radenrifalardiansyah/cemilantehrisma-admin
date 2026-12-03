@@ -90,6 +90,21 @@ describe('pesan WhatsApp', () => {
     expect(buildFulfillmentMessage({ ...base, state: 'siap_diambil' })).toContain('siap diambil di toko');
     expect(buildFulfillmentMessage({ ...base, state: 'selesai' })).toContain('Terima kasih');
   });
+  it("pesan 'selesai' mengajak memberi ulasan hanya bila reviewUrl diberikan (ASCII murni)", () => {
+    const tanpa = buildFulfillmentMessage({ ...base, state: 'selesai' });
+    expect(tanpa).not.toContain('ulasan');
+    expect(tanpa).toBe('*CEMILAN TEH RISMA*\n\nHalo *Budi*,\nPesanan INV-1 sudah selesai.\nTerima kasih telah berbelanja di Cemilan Teh Risma.\n_Cemilan Teh Risma_');
+    const dengan = buildFulfillmentMessage({ ...base, state: 'selesai', reviewUrl: 'https://toko.test/pesanan' });
+    expect(dengan).toContain('mohon beri ulasan di:\nhttps://toko.test/pesanan');
+    expect(dengan.endsWith('_Cemilan Teh Risma_')).toBe(true);
+    expect(dengan).toMatch(/^[\x20-\x7E\n]+$/);
+    expect(dengan).not.toMatch(/\n{3,}/);
+  });
+  it('status selain selesai tidak memuat ajakan ulasan walau reviewUrl diberikan', () => {
+    for (const state of ['diproses', 'dikirim', 'siap_diambil'] as const) {
+      expect(buildFulfillmentMessage({ ...base, state, reviewUrl: 'https://toko.test/pesanan' })).not.toContain('ulasan');
+    }
+  });
   it('whatsAppStateOf', () => {
     expect(whatsAppStateOf(delivery)).toBeNull();
     expect(whatsAppStateOf({ ...delivery, fulfillmentStatus: 'dikirim' })).toBe('dikirim');

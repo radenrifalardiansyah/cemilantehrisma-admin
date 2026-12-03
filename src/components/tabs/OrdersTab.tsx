@@ -26,6 +26,7 @@ import { RecordHistoryPanel } from '@/components/RecordHistory';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import PageLoader from '@/components/PageLoader';
+import { SITE_URL } from '@/lib/branding';
 import { dueInfo, formatDueDate } from '@/lib/receivable';
 import { paymentBadgeInfo, planOrderActions, ORDER_ACTION_LABEL, ORDER_PRIMARY_LABEL, type OrderActionId, type OrderActionPlan } from '@/lib/order-ui';
 import ActionMenu, { type MenuItem } from '@/components/ActionMenu';
@@ -682,6 +683,8 @@ _${storeName}_`.trim();
     openWhatsApp(phone, buildFulfillmentMessage({
       storeName, storeAddress: storeAddress || undefined, customerName: o.customerName, invoiceNo: o.invoiceNo,
       state, courier: o.shippingCourier, trackingNo: o.trackingNo,
+      // Pesan 'selesai' mengajak pelanggan memberi ulasan (kartu "Beri Ulasan" di storefront /pesanan). Pesan status ini hanya untuk pesanan Website.
+      reviewUrl: state === 'selesai' ? `${SITE_URL}/pesanan` : undefined,
     }));
   };
   // Aksi per pesanan: SATU rencana (planOrderActions) dipakai baris dan kartu. Dua tombol utama kontekstual

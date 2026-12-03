@@ -107,6 +107,8 @@ export interface FulfillmentMessageData {
   state: FulfillmentStatus | 'selesai';
   courier?: string;
   trackingNo?: string;
+  /** Tautan halaman ulasan (storefront /pesanan). Bila ada, pesan 'selesai' mengajak pelanggan memberi ulasan. */
+  reviewUrl?: string;
 }
 
 /** Status yang punya templat WA untuk pesanan ini, atau null (menunggu konfirmasi / dibatalkan / bukan website). */
@@ -127,7 +129,11 @@ export function buildFulfillmentMessage(d: FulfillmentMessageData): string {
       return `${head}\nPesanan ${d.invoiceNo} sudah kami kirim.\nKurir : ${d.courier ?? '-'}\nNo. Resi : ${d.trackingNo ?? '-'}${foot}`;
     case 'siap_diambil':
       return `${head}\nPesanan ${d.invoiceNo} sudah siap diambil di toko.${d.storeAddress ? `\nAlamat toko : ${d.storeAddress}` : ''}${foot}`;
-    case 'selesai':
-      return `${head}\nPesanan ${d.invoiceNo} sudah selesai.\nTerima kasih telah berbelanja di ${d.storeName}.\n_${d.storeName}_`;
+    case 'selesai': {
+      const base = `${head}\nPesanan ${d.invoiceNo} sudah selesai.\nTerima kasih telah berbelanja di ${d.storeName}.`;
+      // Tanpa tautan ulasan: pesan lama persis. Dengan tautan: ajakan ulasan, lalu penutup.
+      if (!d.reviewUrl) return `${base}\n_${d.storeName}_`;
+      return `${base}\n\nKalau berkenan, mohon beri ulasan di:\n${d.reviewUrl}\nMasukan Anda sangat berarti untuk kami.\n\n_${d.storeName}_`;
+    }
   }
 }
