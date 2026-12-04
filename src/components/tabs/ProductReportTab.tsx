@@ -34,7 +34,8 @@ import { formatRp } from '@/lib/format';
 // Palet kategorikal 4-slot, urutan tetap (bukan berdasar urutan seleksi) — supaya produk yang
 // tetap tampil tidak berganti warna saat produk lain di-toggle. Sudah divalidasi lolos cek CVD
 // adjacent DAN all-pairs (light & dark) via dataviz skill's validate_palette.js.
-const TREND_COLORS = ['#0284C7', '#D4691E', '#7C3AED', '#DB2777'];
+// Cadangan warna bila produk tidak punya warna sendiri; berputar bila produk lebih banyak dari warna.
+const TREND_COLORS = ['#0284C7', '#D4691E', '#7C3AED', '#DB2777', '#059669', '#CA8A04', '#DC2626', '#0891B2', '#4F46E5', '#65A30D', '#C026D3', '#EA580C'];
 
 const formatQty = (n: number) => new Intl.NumberFormat('id-ID').format(n);
 // HPP per pcs = total HPP ÷ qty berbayar (qty gratis tidak dihitung, HPP-nya juga tidak masuk Total HPP).
@@ -77,7 +78,7 @@ interface UnpaidProduct { key: string; productId: string; name: string; qtyRecap
 interface UnpaidSummary { recapCount: number; recapQty: number; recapRevenue: number; orderCount: number; orderQty: number; orderRevenue: number; qty: number; revenue: number; byProduct: UnpaidProduct[] }
 
 // Warna tema produk (bgColor di Produk); fallback ke palet tetap kalau kosong.
-const trendColor = (p: TrendProduct, i: number) => p.color || TREND_COLORS[i];
+const trendColor = (p: TrendProduct, i: number) => p.color || TREND_COLORS[i % TREND_COLORS.length];
 interface ProductMeta { emoji: string; imageUrls?: string[]; bgColor: string; category?: string }
 interface Category { id: string; name: string; emoji: string }
 
@@ -332,7 +333,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
 
       ws.mergeCells(1, 1, 1, colCount);
       const t = ws.getCell(1, 1);
-      t.value = 'TREN HARIAN PRODUK TERLARIS — CEMILAN TEH RISMA';
+      t.value = 'TREN HARIAN PENJUALAN PRODUK — CEMILAN TEH RISMA';
       t.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
       t.alignment = { horizontal: 'center', vertical: 'middle' };
       t.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC96018' } };
@@ -406,7 +407,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
         <GenericTablePDF
           store={storeHeader}
           data={{
-            title: 'TREN HARIAN PRODUK TERLARIS',
+            title: 'TREN HARIAN PENJUALAN PRODUK',
             label: `${periodLabel}: ${from} s/d ${to}, qty terjual per hari`,
             generatedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
             columns: [
@@ -605,7 +606,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
             )}
           </div>
 
-          {/* Tren harian — top 4 produk terlaris di periode ini */}
+          {/* Tren harian — semua produk yang terjual di periode ini */}
           {trendProducts.length > 0 && (
             <div className="card p-5">
               <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
@@ -614,7 +615,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
                     <LineChartIcon size={16} />
                   </div>
                   <div>
-                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Tren Harian Produk Terlaris</p>
+                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Tren Harian Penjualan Produk</p>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Klik nama produk untuk sembunyikan/tampilkan garisnya</p>
                   </div>
                 </div>

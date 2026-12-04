@@ -201,9 +201,9 @@ export async function GET(req: NextRequest) {
   const totalQtyFree = r2(products.reduce((s, p) => s + p.qtyFree, 0));
   const totalCogsFree = products.reduce((s, p) => s + p.cogsFree, 0);
 
-  // Grafik tren — dibatasi ke 4 produk terlaris supaya tetap terbaca (bukan spaghetti chart) dan
-  // warnanya bisa dipetakan tetap 1:1 per produk di client (lihat ProductReportTab).
-  const trendProducts = products.slice(0, 4).map(p => ({ key: p.key, name: p.name, color: productColorMap.get(p.productId) ?? null }));
+  // Grafik tren — SEMUA produk yang terjual di periode (urut terlaris); legenda di client bisa diklik untuk
+  // menyembunyikan garis, dan warnanya dipetakan tetap per produk (lihat ProductReportTab).
+  const trendProducts = products.map(p => ({ key: p.key, name: p.name, color: productColorMap.get(p.productId) ?? null }));
   const dailyTrend = eachDay(from, to).map(date => {
     const byProduct = dailyQty.get(date);
     const row: Record<string, string | number> = { date };
