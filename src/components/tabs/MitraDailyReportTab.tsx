@@ -237,6 +237,8 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
   const sum = (k: 'kirim' | 'nilaiKirim' | 'jual' | 'nilaiJual' | 'retur' | 'reject' | 'selisih' | 'transferMasuk' | 'transferKeluar') => filtered.reduce((t, s) => t + s.totals[k], 0);
   const rowOffset = Number.isFinite(pageSize) ? (safePage - 1) * pageSize : 0;
   const activeCount = filtered.filter(hasActivity).length;
+  // Hanya pilihan yang masih tampil di filter aktif (pilihan tersembunyi dari filter lama tidak ikut tercetak).
+  const selectedRows = filtered.filter(s => selected.has(s.locationId));
   const previewSection = previewId ? sections.find(s => s.locationId === previewId) ?? null : null;
 
   const exportExcel = async (rows: ReportSection[], label: string) => {
@@ -433,12 +435,12 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       {/* Header: filter + search + aksi */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="w-full sm:w-[170px] flex-shrink-0">
-          <FilterSelect searchable={false} value={statusFilter} onChange={v => { setStatusFilter(v); resetPage(); }} height={HEADER_BTN_H} options={statusOptions} />
+          <FilterSelect searchable={false} value={statusFilter} onChange={v => { setStatusFilter(v); setSelected(new Set()); resetPage(); }} height={HEADER_BTN_H} options={statusOptions} />
         </div>
         <div className="flex flex-row items-center gap-2 sm:gap-3 sm:flex-1">
           <div className="relative flex-1 min-w-0">
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
-            <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} className="input text-sm w-full"
+            <input value={search} onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }} className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder="Cari nama mitra, kode, kontak, atau telepon…" />
           </div>
           <div className="flex items-center gap-2 sm:justify-end flex-shrink-0">
@@ -486,7 +488,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
               <Checkbox checked={allPageSelected} indeterminate={pageIds.some(id => selected.has(id)) && !allPageSelected} onChange={togglePageAll} />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} mitra di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} mitra di halaman ini`}
               </span>
             </div>
           )}
@@ -686,21 +688,21 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
+      {selectedRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
-            <button onClick={() => exportExcel(sections.filter(s => selected.has(s.locationId)), 'terpilih')} disabled={exportingExcel}
+            <button onClick={() => exportExcel(selectedRows, 'terpilih')} disabled={exportingExcel}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exportingExcel ? <Loader2 size={13} className="animate-spin" /> : <ExcelIcon size={13} />} Export
             </button>
-            <button onClick={() => exportPdf(sections.filter(s => selected.has(s.locationId)), 'terpilih')} disabled={exportingPdf}
+            <button onClick={() => exportPdf(selectedRows, 'terpilih')} disabled={exportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exportingPdf ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />} PDF
             </button>
-            <button onClick={() => exportPdf(sections.filter(s => selected.has(s.locationId)), 'terpilih', true)} disabled={exportingPdf}
+            <button onClick={() => exportPdf(selectedRows, 'terpilih', true)} disabled={exportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               <PdfIcon size={13} /> PDF Ringkasan
             </button>
