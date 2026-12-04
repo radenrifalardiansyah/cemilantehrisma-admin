@@ -53,3 +53,48 @@ export function buildMitraWaSummary(opts: { storeName: string; from: string; to:
 }
 
 export const waComposeUrl = (text: string) => `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+
+// ── Dari rekap (tab Rekap, Mitra): satu pesan gabungan untuk banyak rekap, dikelompokkan per mitra ──
+export interface SummaryRecap {
+  locationId?: string; locationName: string;
+  items: { productName: string; qtySold: number; revenue: number }[];
+  totalRevenue: number;
+  paymentStatus?: 'lunas' | 'belum_lunas';
+  paidAmount?: number;
+  createdAt?: { seconds: number };
+}
+const wibDay = (seconds: number) => new Date((seconds + 7 * 3600) * 1000).toISOString().slice(0, 10);
+
+export function buildRecapsWaSummary(opts: { storeName: string; recaps: SummaryRecap[]; generatedAt: string }): string {
+  const SEP = '─────────────────────';
+  const byMitra = new Map<string, SummaryRecap[]>();
+  for (const r of opts.recaps) {
+    const k = r.locationId ?? r.locationName;
+    byMitra.set(k, [...(byMitra.get(k) ?? []), r]);
+  }
+  const groups = [...byMitra.values()].sort((a, b) => a[0].locationName.localeCompare(b[0].locationName, 'id', { numeric: true, sensitivity: 'base' }));
+  let totalPcs = 0, totalRp = 0;
+  const blocks = groups.map((rs, i) => {
+    const prod = new Map<string, { pcs: number; rp: number }>();
+    const days: string[] = [];
+    const pay: MitraPaymentSummary = { lunasCount: 0, lunasTotal: 0, belumCount: 0, belumTotal: 0, belumPaid: 0 };
+    for (const r of rs) {
+      for (const it of r.items) {
+        if (!(it.qtySold > 0)) continue;
+        const e = prod.get(it.productName) ?? { pcs: 0, rp: 0 };
+        e.pcs += it.qtySold; e.rp += it.revenue; prod.set(it.productName, e);
+      }
+      if (r.createdAt) days.push(wibDay(r.createdAt.seconds));
+      if ((r.paymentStatus ?? 'lunas') === 'lunas') { pay.lunasCount++; pay.lunasTotal += r.totalRevenue; }
+      else { pay.belumCount++; pay.belumTotal += r.totalRevenue; pay.belumPaid += Math.min(r.totalRevenue, r.paidAmount ?? 0); }
+    }
+    days.sort();
+    const pcs = [...prod.values()].reduce((t, p) => t + p.pcs, 0);
+    const rp = rs.reduce((t, r) => t + r.totalRevenue, 0);
+    totalPcs += pcs; totalRp += rp;
+    const lines = [...prod.entries()].sort(([a], [b]) => a.localeCompare(b, 'id', { sensitivity: 'base' })).map(([n, p]) => `• ${n}   ${p.pcs} pcs · ${formatRp(p.rp)}`);
+    const note = paymentNote(pay);
+    return [`*${i + 1}. ${rs[0].locationName}*`, ...(days.length ? [`Periode : ${periodShort(days[0], days[days.length - 1])}`] : []), ...lines, `Total   : ${pcs} pcs · *${formatRp(rp)}*`, ...(note ? [note] : [])].join('\n');
+  });
+  return [`*${opts.storeName.toUpperCase()}*`, SEP, '*Rekap Penjualan Mitra*', `Dibuat: ${opts.generatedAt}`, '', blocks.join('\n\n'), '', SEP, `*Total semua mitra : ${totalPcs} pcs · ${formatRp(totalRp)}*`].join('\n');
+}

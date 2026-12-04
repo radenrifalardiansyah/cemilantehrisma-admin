@@ -1,5 +1,6 @@
 'use client';
 
+import { buildRecapsWaSummary, waComposeUrl } from '@/lib/mitra-wa-summary';
 import { shortShipmentPath, shortRecapPath, shortInvoicePath } from '@/lib/mitra-pdf-link';
 import Pagination from '@/components/Pagination';
 import { useState, useEffect, useRef } from 'react';
@@ -2291,34 +2292,20 @@ _${storeHeader.name}_`.trim();
     openRecapWhatsApp(group, phone, location?.contactName);
   };
 
+  // Satu pesan gabungan banyak mitra (lunas & belum lunas, dengan keterangan status), tanpa nomor tujuan:
+  // WhatsApp terbuka dan pengirim memilih kontaknya sendiri.
   const sendRecapsWhatsAppBulk = (rows: Recap[]) => {
-    const unpaid = rows.filter(r => (r.paymentStatus ?? 'lunas') === 'belum_lunas');
-    if (unpaid.length === 0) { toast.error('Tidak ada rekap belum lunas yang dipilih.'); return; }
-
-    const groups = groupAndMergeRecaps(unpaid, locationId => locations.find(l => l.id === locationId)?.code);
-    const skipped: string[] = [];
-    let sent = 0;
-    groups.forEach(g => {
-      const location = locations.find(l => l.id === g.locationId);
-      const phone = location?.contactPhone?.trim();
-      if (!phone) { skipped.push(g.data.locationName); return; }
-      openRecapWhatsApp(g, phone, location?.contactName);
-      sent++;
-    });
-
-    if (sent > 0) {
-      toast.success(`Membuka WhatsApp untuk ${sent} mitra${skipped.length > 0 ? ` (${skipped.length} dilewati, nomor WA belum diisi)` : ''}.`);
-    } else {
-      toast.error(`Nomor WhatsApp belum diisi untuk: ${skipped.join(', ')}`);
-    }
+    if (rows.length === 0) { toast.error('Tidak ada rekap yang dipilih.'); return; }
+    const text = buildRecapsWaSummary({ storeName: storeHeader.name, recaps: rows, generatedAt: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) });
+    window.open(waComposeUrl(text), '_blank', 'noopener');
   };
 
   const bulkDeleteRecaps = async () => {
-    if (selectedRecaps.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selectedRecaps.size} riwayat rekap yang dipilih? Stok titip di lokasi akan dikembalikan.`, danger: true })) return;
+    if (selectedRecapRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRecapRows.length} riwayat rekap yang dipilih? Stok titip di lokasi akan dikembalikan.`, danger: true })) return;
     setBulkDeletingRecaps(true);
-    const count = selectedRecaps.size;
-    const ids = [...selectedRecaps];
+    const count = selectedRecapRows.length;
+    const ids = selectedRecapRows.map(r => r.id);
     const results = await Promise.all(ids.map(id => fetch(`${API}/api/consignment/recap/${id}`, { method: 'DELETE', headers }).then(r => r.ok).catch(() => false)));
     const okIds = ids.filter((_, i) => results[i]);
     if (okIds.length > 0) bumpMitra({ products: true, wallets: true });
@@ -2332,7 +2319,17 @@ _${storeHeader.name}_`.trim();
     setBulkDeletingRecaps(false);
   };
 
-  const belumLunasSelectedRecaps = recaps.filter(r => selectedRecaps.has(r.id) && r.paymentStatus === 'belum_lunas');
+  const filteredRecaps = recaps.filter(r => {
+    if (recapOnlyBelumLunas && r.paymentStatus !== 'belum_lunas') return false;
+    if (!recapSearch) return true;
+    const q = recapSearch.toLowerCase();
+    return r.locationName.toLowerCase().includes(q)
+      || r.items.some(it => it.productName.toLowerCase().includes(q))
+      || (r.note ?? '').toLowerCase().includes(q);
+  });
+  // Hanya rekap tercentang yang masih tampil di filter aktif (centang tersembunyi dari filter lama tidak ikut dicetak/dikirim/dihapus).
+  const selectedRecapRows = filteredRecaps.filter(r => selectedRecaps.has(r.id));
+  const belumLunasSelectedRecaps = selectedRecapRows.filter(r => r.paymentStatus === 'belum_lunas');
 
   const confirmBulkMarkRecapsLunas = async () => {
     if (!bulkMarkLunasWalletId || belumLunasSelectedRecaps.length === 0) return;
@@ -2371,14 +2368,6 @@ _${storeHeader.name}_`.trim();
     </Tooltip>
   ) : null;
 
-  const filteredRecaps = recaps.filter(r => {
-    if (recapOnlyBelumLunas && r.paymentStatus !== 'belum_lunas') return false;
-    if (!recapSearch) return true;
-    const q = recapSearch.toLowerCase();
-    return r.locationName.toLowerCase().includes(q)
-      || r.items.some(it => it.productName.toLowerCase().includes(q))
-      || (r.note ?? '').toLowerCase().includes(q);
-  });
   const totalRecapPages = Math.max(1, Math.ceil(filteredRecaps.length / recapPageSize));
   const safeRecapPage   = Math.min(recapPage, totalRecapPages);
   const paginatedRecaps = filteredRecaps.slice((safeRecapPage - 1) * recapPageSize, safeRecapPage * recapPageSize);
@@ -3384,7 +3373,7 @@ _${storeHeader.name}_`.trim();
                   <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
                   <input
                     value={recapSearch}
-                    onChange={e => { setRecapSearch(e.target.value); resetRecapPage(); }}
+                    onChange={e => { setRecapSearch(e.target.value); setSelectedRecaps(new Set()); resetRecapPage(); }}
                     className="input text-sm w-full"
                     style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                     placeholder="Cari lokasi, produk, atau catatan…"
@@ -3394,7 +3383,7 @@ _${storeHeader.name}_`.trim();
               <div className="flex items-center justify-between gap-2 flex-wrap w-full sm:w-auto">
               {recaps.length > 0 && (
                 <button
-                  onClick={() => { setRecapOnlyBelumLunas(v => !v); resetRecapPage(); }}
+                  onClick={() => { setRecapOnlyBelumLunas(v => !v); setSelectedRecaps(new Set()); resetRecapPage(); }}
                   className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
                   style={{
                     height: HEADER_BTN_H,
@@ -3456,7 +3445,7 @@ _${storeHeader.name}_`.trim();
                         onChange={togglePageAllRecaps}
                       />
                       <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                        {selectedRecaps.size > 0 ? `${selectedRecaps.size} dipilih` : `${paginatedRecaps.length} rekap di halaman ini`}
+                        {selectedRecapRows.length > 0 ? `${selectedRecapRows.length} dipilih` : `${paginatedRecaps.length} rekap di halaman ini`}
                       </span>
                     </div>
                   )}
@@ -4438,38 +4427,36 @@ _${storeHeader.name}_`.trim();
       )}
 
       {/* Bulk action bar — Riwayat Rekap */}
-      {subTab === 'rekap' && selectedRecaps.size > 0 && (
+      {subTab === 'rekap' && selectedRecapRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRecaps.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRecapRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
-            <button onClick={() => exportRecapsExcel(recaps.filter(r => selectedRecaps.has(r.id)), 'terpilih')} disabled={exportingRecaps}
+            <button onClick={() => exportRecapsExcel(selectedRecapRows, 'terpilih')} disabled={exportingRecaps}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exportingRecaps ? <Loader2 size={13} className="animate-spin" /> : <ExcelIcon size={13} />}
               Excel
             </button>
-            <button onClick={() => printRecapsBulk(recaps.filter(r => selectedRecaps.has(r.id)))} disabled={printingRecapsBulk}
+            <button onClick={() => printRecapsBulk(selectedRecapRows)} disabled={printingRecapsBulk}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {printingRecapsBulk ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}
               Cetak PDF
             </button>
-            {belumLunasSelectedRecaps.length > 0 && (
-              <button onClick={() => sendRecapsWhatsAppBulk(recaps.filter(r => selectedRecaps.has(r.id)))}
-                className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
-                style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
-                <MessageCircle size={13} />
-                Kirim WA {belumLunasSelectedRecaps.length < selectedRecaps.size ? `(${belumLunasSelectedRecaps.length})` : ''}
-              </button>
-            )}
+            <button onClick={() => sendRecapsWhatsAppBulk(selectedRecapRows)}
+              className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
+              style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
+              <MessageCircle size={13} />
+              Kirim WA
+            </button>
             {belumLunasSelectedRecaps.length > 0 && (
               <button onClick={() => { setBulkMarkLunasWalletId(''); setShowBulkMarkLunasRecaps(true); }}
                 className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
                 style={{ background: 'var(--success)', color: '#fff' }}>
                 <Check size={13} />
-                Tandai Lunas {belumLunasSelectedRecaps.length < selectedRecaps.size ? `(${belumLunasSelectedRecaps.length})` : ''}
+                Tandai Lunas {belumLunasSelectedRecaps.length < selectedRecapRows.length ? `(${belumLunasSelectedRecaps.length})` : ''}
               </button>
             )}
             <button onClick={bulkDeleteRecaps} disabled={bulkDeletingRecaps}

@@ -26,3 +26,19 @@ describe('mitra-wa-summary', () => {
     expect(msg).toContain('12 pcs');
   });
 });
+
+import { buildRecapsWaSummary } from './mitra-wa-summary';
+describe('buildRecapsWaSummary', () => {
+  const rc = (loc: string, sold: number, rev: number, st: 'lunas' | 'belum_lunas', day: number, paid = 0): any => ({
+    locationId: loc, locationName: loc, items: [{ productName: 'Mie', qtySold: sold, revenue: rev }], totalRevenue: rev, paymentStatus: st, paidAmount: paid,
+    createdAt: { seconds: Date.UTC(2026, 11, day, 5) / 1000 },
+  });
+  it('gabung per mitra, urut alami, periode & status', () => {
+    const m = buildRecapsWaSummary({ storeName: 'Toko', generatedAt: 'x', recaps: [rc('Masmus 10', 1, 9000, 'lunas', 5), rc('Masmus 2', 6, 54000, 'belum_lunas', 1, 4000), rc('Masmus 2', 4, 36000, 'lunas', 10)] });
+    expect(m.indexOf('Masmus 2')).toBeLessThan(m.indexOf('Masmus 10'));
+    expect(m).toContain('Periode : 1 Des – 10 Des 2026');
+    expect(m).toContain('10 pcs');
+    expect(m).toMatch(/Belum lunas Rp\s?50\.000/);
+    expect(m).toContain('Total semua mitra : 11 pcs');
+  });
+});

@@ -46,7 +46,9 @@ export function groupAndMergeRecaps(
     groups.set(key, [...(groups.get(key) ?? []), r]);
   });
 
-  return [...groups.entries()].map(([key, group]) => {
+  // Urut alami menurut nama mitra (Masmus 2 sebelum Masmus 10), bukan urutan rekap masuk.
+  const ordered = [...groups.entries()].sort(([, a], [, b]) => a[0].locationName.localeCompare(b[0].locationName, 'id', { numeric: true, sensitivity: 'base' }));
+  return ordered.map(([key, group]) => {
     const sorted = [...group].sort((a, b) => (a.createdAt?.seconds ?? 0) - (b.createdAt?.seconds ?? 0));
     const first = sorted[0];
     const merged = sorted.length > 1;
