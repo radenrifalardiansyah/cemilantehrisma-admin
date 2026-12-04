@@ -46,8 +46,10 @@ const SETTLE_BADGE: Record<SettlementStatus, string> = { belum: 'badge-red', seb
 
 const DETAIL_LIMIT = 100;
 
-export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onChanged }: {
+export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onChanged, refreshKey = 0 }: {
   creds: string; can: (action: Action) => boolean; canWallet: (action: Action) => boolean; isSuperAdmin: boolean; onChanged: () => void;
+  /** Naik tiap tombol Refresh induk ditekan: panel memuat ulang data closing & piutang. */
+  refreshKey?: number;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -182,6 +184,8 @@ export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onCh
     } finally { if (myId === loadIdRef.current) setLoading(false); }
   }, [creds]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]); // memuat data saat panel dibuka (pola sama dengan tab laporan lain)
+  const firstRefreshKey = useRef(refreshKey);
+  useEffect(() => { if (refreshKey !== firstRefreshKey.current) load(); }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pratinjau closing: abaikan respons lama bila tanggal sudah diganti lagi.
   const previewIdRef = useRef(0);

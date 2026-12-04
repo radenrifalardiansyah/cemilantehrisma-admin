@@ -153,11 +153,11 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
   // Generasi request — cegah respons periode LAMA yang datang belakangan menimpa data periode
   // BARU yang sudah lebih dulu tampil (pola sama seperti FinanceReportTab).
   const loadIdRef = useRef(0);
-  const load = async () => {
+  const load = async (fresh = false) => {
     const myLoadId = ++loadIdRef.current;
     setLoading(true);
     try {
-      const res = await fetch(`${API}/api/analytics/product-report?from=${from}&to=${to}`, { headers });
+      const res = await fetch(`${API}/api/analytics/product-report?from=${from}&to=${to}${fresh ? '&fresh=1' : ''}`, { headers });
       if (!res.ok) return;
       const data = await res.json() as {
         products: ProductRow[]; totalQty: number; totalRevenue: number; unpaid?: UnpaidSummary;
@@ -174,6 +174,9 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
     } finally { if (myLoadId === loadIdRef.current) setLoading(false); }
   };
   useEffect(() => { load(); }, [period, customFrom, customTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Refresh manual: data laporan melewati cache server DAN panel Closing HPP (yang memuat sendiri) ikut dimuat ulang.
+  const [closingRefresh, setClosingRefresh] = useState(0);
+  const refreshAll = () => { load(true); setClosingRefresh(n => n + 1); };
 
   const displayRows = search
     ? products.filter(p => p.name.toLowerCase().includes(search.toLowerCase()))
@@ -470,7 +473,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
     <div className="p-4 lg:p-6 space-y-5">
       <TopbarPortal>
         <Tooltip label="Refresh">
-          <button onClick={load} disabled={loading} className="btn-ghost h-9 w-9 p-0 flex items-center justify-center" title="Refresh">
+          <button onClick={refreshAll} disabled={loading} className="btn-ghost h-9 w-9 p-0 flex items-center justify-center" title="Refresh">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
         </Tooltip>
@@ -495,7 +498,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
       </div>
 
       {/* Closing HPP — di atas, bisa di-collapse; di luar blok loading supaya tidak ikut ter-unmount tiap ganti periode */}
-      <ClosingPanel creds={creds} can={can} canWallet={canWallet} isSuperAdmin={isSuperAdmin} onChanged={load} />
+      <ClosingPanel creds={creds} can={can} canWallet={canWallet} isSuperAdmin={isSuperAdmin} onChanged={() => load(true)} refreshKey={closingRefresh} />
 
       {loading ? (
         <PageLoader compact />

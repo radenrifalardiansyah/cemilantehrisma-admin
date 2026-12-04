@@ -46,8 +46,8 @@ function eachDay(from: string, to: string): string[] {
 // Raw Firestore reads untuk satu rentang tanggal — cached 3 menit, sama seperti getRawAnalytics
 // di analytics/overview/route.ts, supaya ganti-ganti periode/refresh di Laporan Produk tidak
 // query Firestore fresh tiap kali (endpoint ini dulu tidak di-cache sama sekali).
-const getRawProductReport = unstable_cache(
-  async (from: string, to: string) => {
+async function computeRawProductReport(from: string, to: string) {
+  {
     const sql = getSql();
     const [orderRows, recapRows, productRows] = await Promise.all([
       // `orders` pindah ke Postgres (Tahap 12 migrasi Fase 2 — lihat plan gleaming-wondering-quokka.md).
@@ -96,7 +96,12 @@ const getRawProductReport = unstable_cache(
         };
       }),
     };
-  },
+  }
+}
+
+// Pembacaan biasa memakai cache 3 menit; tombol Refresh manual (?fresh=1) melewatinya supaya data benar-benar terbaru.
+const getRawProductReport = unstable_cache(
+  computeRawProductReport,
   ['admin-analytics-product-report'],
   { revalidate: 180, tags: ['admin-analytics'] },
 );
@@ -112,7 +117,8 @@ export async function GET(req: NextRequest) {
     return Response.json({ error: 'Parameter from & to (yyyy-mm-dd) wajib diisi.' }, { status: 400 });
   }
 
-  const { orders, recaps, productCosts, productColors } = await getRawProductReport(from, to);
+  const fresh = searchParams.get('fresh') === '1';
+  const { orders, recaps, productCosts, productColors } = await (fresh ? computeRawProductReport(from, to) : getRawProductReport(from, to));
   const productCostMap = new Map(productCosts);
   const productColorMap = new Map(productColors);
   // HPP — pakai costPrice snapshot saat transaksi; fallback ke Harga Modal produk terkini kalau
