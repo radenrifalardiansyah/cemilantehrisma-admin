@@ -1,5 +1,6 @@
 'use client';
 
+import { shortShipmentPath, shortRecapPath, shortInvoicePath } from '@/lib/mitra-pdf-link';
 import Pagination from '@/components/Pagination';
 import { useState, useEffect, useRef } from 'react';
 import {
@@ -1525,7 +1526,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     if (!phone) { toast.error(`Nomor WhatsApp untuk "${s.locationName}" belum diisi di data lokasi.`); return; }
 
     const total = s.items.reduce((sum, it) => sum + it.subtotal, 0);
-    const pdfUrl = `${window.location.origin}/api/consignment/send/${s.id}/pdf`;
+    const pdfUrl = `${window.location.origin}${shortShipmentPath(s.id)}`;
     const SEP = '─────────────────────';
     const itemLines = s.items
       .map((it, i) => `${i + 1}. ${it.productName}\n   ${it.qty} pcs x ${formatRp(it.hargaTitip)} = *${formatRp(it.subtotal)}*`)
@@ -2249,7 +2250,7 @@ _${storeHeader.name}_`.trim();
   // seluruh rekap yang belum ia lunasi.
   const openRecapWhatsApp = (group: ReturnType<typeof groupAndMergeRecaps>[number], phone: string, contactName?: string) => {
     const { data } = group;
-    const pdfUrl = `${window.location.origin}/api/consignment/recap/pdf?ids=${group.recapIds.join(',')}`;
+    const pdfUrl = `${window.location.origin}${shortRecapPath(group.recapIds)}`;
     const SEP = '─────────────────────';
     const itemLines = data.items
       .map((it, i) => `${i + 1}. ${it.productName}\n   jual ${it.qtySold}${it.qtyRetur ? `, retur ${it.qtyRetur}` : ''}${it.qtyReject ? `, reject ${it.qtyReject}` : ''} · ${formatRp(it.revenue)}`)
@@ -2657,8 +2658,7 @@ _${storeHeader.name}_`.trim();
     const unpaid = historyRecaps.filter(r => r.paymentStatus === 'belum_lunas' && (r.createdAt?.seconds ?? 0) >= fromSec && (r.createdAt?.seconds ?? 0) <= toSec);
     const total = unpaid.reduce((q, r) => q + r.totalRevenue, 0);
     if (total <= 0) { toast.error(invoiceFrom || invoiceTo ? 'Tidak ada tagihan pada periode ini.' : 'Tidak ada tagihan — semua rekap mitra ini sudah lunas.'); return; }
-    const qs = new URLSearchParams({ ...(invoiceFrom ? { from: invoiceFrom } : {}), ...(invoiceTo ? { to: invoiceTo } : {}) }).toString();
-    const pdfUrl = `${window.location.origin}/api/consignment/invoice/${historyLocation.id}/pdf${qs ? `?${qs}` : ''}`;
+    const pdfUrl = `${window.location.origin}${shortInvoicePath(historyLocation.id, invoiceFrom || undefined, invoiceTo || undefined)}`;
     const SEP = '─────────────────────';
     const bankNo = storeInfo.storeBankAccountNumber?.trim();
     const message = `*${storeHeader.name.toUpperCase()}*

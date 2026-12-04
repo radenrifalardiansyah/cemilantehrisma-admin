@@ -128,6 +128,9 @@ function DayTables({ section }: { section: ReportSection }) {
 }
 
 // Manajemen → Laporan → Laporan Harian Mitra.
+// Urut alami menurut nama mitra (Masmus 2 sebelum Masmus 10), konsisten di daftar, PDF, dan Excel.
+const sortSections = (xs: ReportSection[]) => [...xs].sort((a, b) => a.locationName.localeCompare(b.locationName, 'id', { numeric: true, sensitivity: 'base' }));
+
 export default function MitraDailyReportTab({ creds }: { creds: string }) {
   const toast = useToast();
   const storeHeader = useStoreHeader(creds);
@@ -178,7 +181,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       const d = await r.json() as { sections: ReportSection[] };
       if (mySeq < appliedSeq.current) return;   // respons senyap yang lebih baru sudah diterapkan saat body dibaca
       appliedSeq.current = mySeq;
-      setSections(d.sections);
+      setSections(sortSections(d.sections));
     } catch (e) {
       const msg = e instanceof DOMException && e.name === 'AbortError'
         ? 'Server tidak merespons dalam 25 detik. Coba lagi.'
@@ -203,7 +206,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       .then(async r => {
         if (!r.ok) return;
         const d = await r.json() as { sections: ReportSection[] };
-        if (baseLoad === loadIdRef.current && mySeq > appliedSeq.current) { appliedSeq.current = mySeq; setSections(d.sections); }
+        if (baseLoad === loadIdRef.current && mySeq > appliedSeq.current) { appliedSeq.current = mySeq; setSections(sortSections(d.sections)); }
       })
       .catch(() => {})
       .finally(() => clearTimeout(timer));
