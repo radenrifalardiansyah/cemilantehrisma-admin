@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSql } from '@/lib/db';
 import { requirePermission } from '@/lib/rbac';
-import { wibDayStart } from '@/lib/date';
+import { wibDayStart, wibDayEnd } from '@/lib/date';
 import { SHIPMENT_APPROVED } from '@/lib/shipment-status';
 import { rowToShipment, type ShipmentRow } from '@/lib/shipments-pg';
 import { rowToRecap, type RecapRow } from '@/lib/recaps-pg';
@@ -30,14 +30,28 @@ export async function GET(req: NextRequest) {
 
   const sql = getSql();
   const since = wibDayStart(from).toDate();
-  const [locRows, stockRows, shipRows, recapRows, transferRows] = await Promise.all([
+  const until = wibDayEnd(to).toDate();
+  const [locRows, stockRows, shipRows, recapRows, transferRows, payRows] = await Promise.all([
     sql<LocationRow[]>`select id, name, code, contact_name, contact_phone, is_active from consignment_locations order by name asc`,
     sql<StockRow[]>`select location_id, product_id, product_name, stock_qty, harga_titip from consignment_stock`,
     sql<ShipmentRow[]>`select * from consignment_shipments where created_at >= ${since} and status = ${SHIPMENT_APPROVED}`,
     sql<RecapRow[]>`select * from consignment_recaps where created_at >= ${since}`,
     // Transfer antar mitra approved sejak awal rentang (tanggal dokumen) — mengikuti hitung mundur stok akhir hari.
     sql<ConsignmentTransferRow[]>`select * from consignment_transfers where doc_date >= ${since} and status = ${TRANSFER_APPROVED}`,
+    // Status pembayaran rekap yang dibuat pada periode (keterangan di pesan WA ringkasan mitra).
+    sql<{ location_id: string; payment_status: string; total_revenue: string; paid: string }[]>`
+      select r.location_id, r.payment_status, r.total_revenue,
+             coalesce((select sum(p.amount) from consignment_recap_payments p where p.recap_id = r.id and not p.voided), 0) as paid
+      from consignment_recaps r where r.created_at >= ${since} and r.created_at <= ${until}`,
   ]);
+  const payByLocation = new Map<string, { lunasCount: number; lunasTotal: number; belumCount: number; belumTotal: number; belumPaid: number }>();
+  for (const r of payRows) {
+    const e = payByLocation.get(r.location_id) ?? { lunasCount: 0, lunasTotal: 0, belumCount: 0, belumTotal: 0, belumPaid: 0 };
+    const total = Number(r.total_revenue) || 0;
+    if (r.payment_status === 'lunas') { e.lunasCount++; e.lunasTotal += total; }
+    else { e.belumCount++; e.belumTotal += total; e.belumPaid += Math.min(total, Number(r.paid) || 0); }
+    payByLocation.set(r.location_id, e);
+  }
 
   const stockByLocation: Record<string, { productId: string; productName: string; stockQty: number; hargaTitip: number }[]> = {};
   for (const r of stockRows) {
@@ -62,6 +76,7 @@ export async function GET(req: NextRequest) {
         ...s,
         code: m.code ?? '', contactName: m.contact_name ?? '', contactPhone: m.contact_phone ?? '',
         isActive: m.is_active !== false,
+        payment: payByLocation.get(s.locationId) ?? { lunasCount: 0, lunasTotal: 0, belumCount: 0, belumTotal: 0, belumPaid: 0 },
       };
     }),
   });

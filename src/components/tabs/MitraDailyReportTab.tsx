@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import {
-  Store, Search, Loader2, ChevronLeft, ChevronRight, RefreshCw, Check, X, Eye,
+  Store, MessageCircle, Search, Loader2, ChevronLeft, ChevronRight, RefreshCw, Check, X, Eye,
   Send, ShoppingBag, CalendarCheck, CalendarDays, Scale,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
@@ -22,10 +22,12 @@ import { DateInput } from '@/components/DateTimeInput';
 import { HEADER_BTN_H } from '@/lib/ui-constants';
 import { formatRp } from '@/lib/format';
 import Modal from '@/components/Modal';
+import { buildMitraWaSummary, waComposeUrl, type MitraPaymentSummary } from '@/lib/mitra-wa-summary';
 import { useOnDataRevision } from '@/lib/data-sync';
 
 interface ReportSection extends MitraDailyReportSection {
   code: string; contactName: string; contactPhone: string; isActive: boolean;
+  payment?: MitraPaymentSummary;
 }
 
 function Checkbox({ checked, indeterminate, onChange }: { checked: boolean; indeterminate?: boolean; onChange: () => void }) {
@@ -339,6 +341,13 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
     } catch {
       toast.error('Gagal membuat file PDF.');
     } finally { setExportingPdf(false); }
+  };
+
+  // Kirim WA ringkasan beberapa mitra tanpa nomor tujuan: WhatsApp terbuka dan pengirim memilih kontak sendiri.
+  const sendSummaryWa = (rows: ReportSection[]) => {
+    if (!rows.some(r => r.totals.jual > 0)) { toast.error('Mitra terpilih tidak punya penjualan di periode ini.'); return; }
+    const text = buildMitraWaSummary({ storeName: storeHeader.name, from, to, sections: rows, generatedAt: nowText() });
+    window.open(waComposeUrl(text), '_blank', 'noopener');
   };
 
   const statusOptions = [
@@ -708,6 +717,10 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
             <button onClick={() => exportPdf(selectedRows, 'terpilih', true)} disabled={exportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               <PdfIcon size={13} /> PDF Ringkasan
+            </button>
+            <button onClick={() => sendSummaryWa(selectedRows)}
+              className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
+              <MessageCircle size={13} /> Kirim WA
             </button>
             <button onClick={() => setSelected(new Set())} className="text-xs font-medium opacity-60 hover:opacity-100 transition-opacity flex-shrink-0 whitespace-nowrap px-1">Batal</button>
           </div>
