@@ -127,7 +127,7 @@ export default function ProductReportPDF({ data, store }: { data: ProductReportP
 
         <View style={s.summaryRow}>
           <View style={s.summaryBox}>
-            <Text style={s.summaryLabel}>Total Unit Terjual</Text>
+            <Text style={s.summaryLabel}>Total Pcs Terjual</Text>
             <Text style={[s.summaryValue, { color: C.green }]}>{data.totalQty}</Text>
           </View>
           <View style={s.summaryBox}>
@@ -144,7 +144,7 @@ export default function ProductReportPDF({ data, store }: { data: ProductReportP
           </View>
           <View style={s.summaryBox}>
             <Text style={s.summaryLabel}>Barang Gratis (HPP tidak dihitung)</Text>
-            <Text style={[s.summaryValue, { color: C.dark }]}>{data.totalQtyFree} unit · HPP {rp(data.totalCogsFree)}</Text>
+            <Text style={[s.summaryValue, { color: C.dark }]}>{data.totalQtyFree} pcs · HPP {rp(data.totalCogsFree)}</Text>
           </View>
           <View style={s.summaryBox}>
             <Text style={s.summaryLabel}>Jenis Produk Terjual</Text>

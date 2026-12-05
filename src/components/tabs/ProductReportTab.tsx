@@ -512,7 +512,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
               </div>
               <div className="min-w-0">
                 <p className="text-lg font-extrabold tabular leading-none truncate" style={{ color: 'var(--success)' }}>{totalQty.toLocaleString('id-ID')}</p>
-                <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Total Unit Terjual</p>
+                <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Total Pcs Terjual</p>
               </div>
             </div>
             <div className="card p-4 flex items-center gap-3" style={{ background: 'var(--warning-bg, #FEF3C7)' }}>
@@ -521,7 +521,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
               </div>
               <div className="min-w-0">
                 <p className="text-lg font-extrabold tabular leading-none truncate" style={{ color: 'var(--warning)' }}>{(unpaid?.qty ?? 0).toLocaleString('id-ID')}</p>
-                <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Unit Belum Dibayar{unpaid && unpaid.revenue > 0 ? ` · ${formatRp(unpaid.revenue)}` : ''}</p>
+                <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Pcs Belum Dibayar{unpaid && unpaid.revenue > 0 ? ` · ${formatRp(unpaid.revenue)}` : ''}</p>
               </div>
             </div>
             <div className="card p-4 flex items-center gap-3" style={{ background: 'var(--accent-bg)' }}>
@@ -539,7 +539,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
                 <Sigma size={16} />
               </div>
               <div className="min-w-0">
-                <p className="text-lg font-extrabold tabular leading-none truncate" style={{ color: '#7C3AED' }}>{(totalQty + (unpaid?.qty ?? 0)).toLocaleString('id-ID')} unit</p>
+                <p className="text-lg font-extrabold tabular leading-none truncate" style={{ color: '#7C3AED' }}>{(totalQty + (unpaid?.qty ?? 0)).toLocaleString('id-ID')} pcs</p>
                 <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Total Tercatat · {formatRp(totalRevenue + (unpaid?.revenue ?? 0))}</p>
                 <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>terjual + belum dibayar</p>
               </div>
@@ -556,12 +556,12 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
             {unpaid && unpaid.revenue > 0 && (
               <div className="card p-4 col-span-full" style={{ background: 'var(--warning-bg, #FEF3C7)' }}>
                 <p className="text-xs font-bold" style={{ color: 'var(--warning)' }}>
-                  Sudah dicatat tapi belum terbayar: {formatRp(unpaid.revenue)} · {unpaid.qty.toLocaleString('id-ID')} unit
+                  Sudah dicatat tapi belum terbayar: {formatRp(unpaid.revenue)} · {unpaid.qty.toLocaleString('id-ID')} pcs
                 </p>
                 <p className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>
                   {[
-                    unpaid.recapCount > 0 ? `Rekap konsinyasi ${formatRp(unpaid.recapRevenue)} (${unpaid.recapCount} rekap, ${unpaid.recapQty.toLocaleString('id-ID')} unit)` : null,
-                    unpaid.orderCount > 0 ? `Pesanan kredit ${formatRp(unpaid.orderRevenue)} (${unpaid.orderCount} pesanan, ${unpaid.orderQty.toLocaleString('id-ID')} unit)` : null,
+                    unpaid.recapCount > 0 ? `Rekap konsinyasi ${formatRp(unpaid.recapRevenue)} (${unpaid.recapCount} rekap, ${unpaid.recapQty.toLocaleString('id-ID')} pcs)` : null,
+                    unpaid.orderCount > 0 ? `Pesanan kredit ${formatRp(unpaid.orderRevenue)} (${unpaid.orderCount} pesanan, ${unpaid.orderQty.toLocaleString('id-ID')} pcs)` : null,
                   ].filter(Boolean).join(' · ')}.
                   {' '}Belum termasuk di angka penjualan di atas; baru dihitung setelah dibayar (yang dicicil dihitung sebesar yang sudah masuk).
                 </p>
@@ -580,7 +580,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
                               <th className="px-3 py-2 font-bold">Produk</th>
                               <th className="px-3 py-2 font-bold text-right">Konsinyasi</th>
                               <th className="px-3 py-2 font-bold text-right">Pesanan</th>
-                              <th className="px-3 py-2 font-bold text-right">Total unit</th>
+                              <th className="px-3 py-2 font-bold text-right">Total pcs</th>
                               <th className="px-3 py-2 font-bold text-right">Nilai</th>
                             </tr>
                           </thead>
@@ -614,7 +614,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
             {footerTotals.qtyFree > 0 && (
               <div className="card p-4 col-span-full" style={{ background: 'var(--surface-2)' }}>
                 <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  Barang digratiskan: {footerTotals.qtyFree.toLocaleString('id-ID')} unit · HPP {formatRp(footerTotals.cogsFree)} (tidak dihitung di Total HPP)
+                  Barang digratiskan: {footerTotals.qtyFree.toLocaleString('id-ID')} pcs · HPP {formatRp(footerTotals.cogsFree)} (tidak dihitung di Total HPP)
                 </p>
               </div>
             )}

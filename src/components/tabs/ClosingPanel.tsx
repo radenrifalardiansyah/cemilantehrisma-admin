@@ -430,14 +430,14 @@ export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onCh
             <p className="text-[11px] font-bold uppercase tracking-wide flex items-center gap-1.5" style={{ color: 'var(--accent)' }}><Wallet size={12} /> Sudah dibayar, belum closing</p>
             <p className="text-lg font-extrabold tabular mt-1" style={{ color: 'var(--accent)' }}>HPP {formatRp(pending.paid.totals.cogs)}</p>
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              {formatQty(pending.paid.totals.qty)} unit · {pending.paid.totals.count} transaksi · omzet {formatRp(pending.paid.totals.revenue)}
+              {formatQty(pending.paid.totals.qty)} pcs · {pending.paid.totals.count} transaksi · omzet {formatRp(pending.paid.totals.revenue)}
             </p>
           </div>
           <div className="rounded-2xl p-4" style={{ background: 'var(--surface-2)' }}>
             <p className="text-[11px] font-bold uppercase tracking-wide flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}><Clock size={12} /> Belum dibayar (piutang)</p>
             <p className="text-lg font-extrabold tabular mt-1" style={{ color: 'var(--text-primary)' }}>HPP {formatRp(pending.receivable.totals.cogs)}</p>
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              {formatQty(pending.receivable.totals.qty)} unit · {pending.receivable.totals.count} transaksi · tidak ikut closing sampai dibayar
+              {formatQty(pending.receivable.totals.qty)} pcs · {pending.receivable.totals.count} transaksi · tidak ikut closing sampai dibayar
             </p>
           </div>
         </div>
@@ -486,13 +486,13 @@ export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onCh
                         </div>
                         <p className="break-words" style={{ color: 'var(--text-muted)' }}>{l.party}{l.note ? ` · ${l.note}` : ''}</p>
                         <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                          Transaksi {fmtDay(l.txDate)} · Bayar {fmtDay(l.paidDate)} · {formatQty(l.qty)} unit
+                          Transaksi {fmtDay(l.txDate)} · Bayar {fmtDay(l.paidDate)} · {formatQty(l.qty)} pcs
                         </p>
                       </div>
                     </li>
                   ))}
                   <li className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-bold" style={{ borderTop: '1px solid var(--border-2)', background: 'var(--surface-2)' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Total ({filteredLines.length} data · {formatQty(lineTotals.qty)} unit)</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>Total ({filteredLines.length} data · {formatQty(lineTotals.qty)} pcs)</span>
                     <span className="tabular" style={{ color: 'var(--text-primary)' }}>{formatRp(lineTotals.cogs)}</span>
                   </li>
                 </ul>
@@ -682,7 +682,7 @@ export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onCh
                 <>
                   <p className="text-sm font-extrabold tabular" style={{ color: 'var(--text-primary)' }}>HPP {formatRp(closable.cogs)}</p>
                   <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    {formatQty(closable.qty)} unit · {closable.count} transaksi · omzet {formatRp(closable.revenue)}
+                    {formatQty(closable.qty)} pcs · {closable.count} transaksi · omzet {formatRp(closable.revenue)}
                   </p>
                   {closable.count === 0 && <p className="text-[11px] mt-1 font-semibold" style={{ color: 'var(--danger)' }}>Tidak ada yang bisa di-closing sampai tanggal ini.</p>}
                 </>
