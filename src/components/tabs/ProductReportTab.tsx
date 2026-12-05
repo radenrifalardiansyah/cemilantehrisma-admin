@@ -7,7 +7,7 @@ import {
 } from 'recharts';
 import {
   Loader2, RefreshCw, Search, Package, Boxes, TrendingUp, ShoppingCart, Globe, Store,
-  ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Clock, LineChart as LineChartIcon,
+  ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Clock, Sigma, LineChart as LineChartIcon,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -505,7 +505,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
       ) : (
         <div className="space-y-5">
           {/* Ringkasan */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="card p-4 flex items-center gap-3" style={{ background: 'var(--success-bg)' }}>
               <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(21,128,61,0.15)', color: 'var(--success)' }}>
                 <Boxes size={16} />
@@ -531,6 +531,17 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
               <div className="min-w-0">
                 <p className="text-lg font-extrabold tabular leading-none truncate" style={{ color: 'var(--accent)' }}>{formatRp(totalRevenue)}</p>
                 <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Omzet dari Produk Terjual</p>
+              </div>
+            </div>
+            {/* Total tercatat = terjual (sudah dibayar) + belum dibayar */}
+            <div className="card p-4 flex items-center gap-3" style={{ background: 'var(--surface-2)' }}>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(124,58,237,0.15)', color: '#7C3AED' }}>
+                <Sigma size={16} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-lg font-extrabold tabular leading-none truncate" style={{ color: '#7C3AED' }}>{(totalQty + (unpaid?.qty ?? 0)).toLocaleString('id-ID')} unit</p>
+                <p className="text-[11px] font-medium mt-1" style={{ color: 'var(--text-muted)' }}>Total Tercatat · {formatRp(totalRevenue + (unpaid?.revenue ?? 0))}</p>
+                <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>terjual + belum dibayar</p>
               </div>
             </div>
             <div className="card p-4 flex items-center gap-3" style={{ background: 'var(--surface-2)' }}>
