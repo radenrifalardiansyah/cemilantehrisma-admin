@@ -22,7 +22,10 @@ import DesktopIcons from './DesktopIcons';
 import Dock from './Dock';
 import MenuBar, { STORE_NAME } from './MenuBar';
 import Taskbar from './Taskbar';
-import WindowFrame from './WindowFrame';
+import WindowFrame, { type WindowChrome } from './WindowFrame';
+import { useNavHistory } from './use-nav-history';
+import { useStableGroups } from './use-stable';
+import { readSidebarCollapsed, writeSidebarCollapsed } from '@/lib/sidebar-prefs';
 import { MODULE_PALETTE, type DesktopGroup, type DesktopItem } from './types';
 import { focusedTabId, type DesktopSkin, type WmAction, type WmState } from './window-reducer';
 import './desktop.css';
@@ -85,7 +88,9 @@ interface Props {
 // Kerangka mode Desktop: meja + jendela + taskbar/menu Mulai (Windows) atau menu bar + dock + Launchpad (Mac).
 // Statusnya (jendela) dipegang AppShell lewat useWindowManager; di sini hanya tampilan dan penerjemah klik.
 export default function DesktopShell(p: Props) {
-  const { skin, wm, groups, actions } = p;
+  const { skin, wm, actions } = p;
+  // Pemanggil boleh membangun array grup baru tiap render; isi yang sama = identitas sama (sidebar tiap jendela tidak ikut render ulang saat jendela digeser).
+  const groups = useStableGroups(p.groups);
   const [menuOpen, setMenuOpen] = useState(false);
   // Menu klik kanan (satu per waktu) dan dialog daftar pintasan.
   const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuItem[]; trigger: HTMLElement | null; label: string } | null>(null);
@@ -121,9 +126,37 @@ export default function DesktopShell(p: Props) {
   }, [wm.windows, p.username]);
 
   const focused = focusedTabId(wm);
-  const openTabs = useMemo(() => new Set(wm.windows.map(w => w.tabId)), [wm.windows]);
+  // Kunci string supaya Set (dan sidebar tiap jendela) tidak berganti identitas saat jendela hanya digeser/diubah ukurannya.
+  const openTabsKey = wm.windows.map(w => w.tabId).join('\n');
+  const openTabs = useMemo(() => new Set(openTabsKey ? openTabsKey.split('\n') : []), [openTabsKey]);
   // zIndex dirender sebagai peringkat (1..n) supaya counter z tidak pernah menembus taskbar/dock (5000).
   const rank = useMemo(() => new Map([...wm.windows].sort((a, b) => a.z - b.z).map((w, i) => [w.tabId, i + 1])), [wm.windows]);
+
+  // Bingkai gaya Finder/Explorer (sidebar + mundur/maju + bilah status); gaya 'klasik' = tanpa chrome (bingkai lama).
+  // Status lipat sidebar disimpan per pengguna (localStorage); dibaca sinkron saat mount supaya tidak berkedip, dan dibaca ulang bila pengguna berganti.
+  const [sb, setSb] = useState(() => ({ user: p.username, collapsed: readSidebarCollapsed(p.username) }));
+  let sbCollapsed = sb.collapsed;
+  if (sb.user !== p.username) { sbCollapsed = readSidebarCollapsed(p.username); setSb({ user: p.username, collapsed: sbCollapsed }); }
+  const persistedSb = useRef(sbCollapsed);
+  useEffect(() => {
+    if (persistedSb.current === sbCollapsed) return;
+    persistedSb.current = sbCollapsed;
+    writeSidebarCollapsed(p.username, sbCollapsed);
+  }, [sbCollapsed, p.username]);
+  const toggleSb = useCallback(() => setSb(s => ({ ...s, collapsed: !s.collapsed })), []);
+  // Handler terbaru lewat ref: identitas `chrome`/riwayat tidak berubah hanya karena AppShell membuat objek aksi baru tiap render.
+  const pickMenuRef = useRef(p.onPickMenu);
+  const openRef = useRef(actions.open);
+  useEffect(() => { pickMenuRef.current = p.onPickMenu; openRef.current = actions.open; });
+  const sidebarPick = useCallback((i: DesktopItem) => pickMenuRef.current(i), []);
+  const goTab = useCallback((t: string) => openRef.current(t), []);
+  const isOpenTab = useCallback((t: string) => openTabs.has(t), [openTabs]);
+  const navHist = useNavHistory(focused, isOpenTab, goTab);
+  const windowCount = wm.windows.length;
+  const chrome = useMemo<WindowChrome | undefined>(() => (ap.toolbarStyle === 'klasik' ? undefined : {
+    groups, openTabs, pins: pinSet, openCount: windowCount, collapsed: sbCollapsed, onToggleCollapsed: toggleSb, onPick: sidebarPick,
+    nav: { canBack: navHist.canBack, canForward: navHist.canForward, onBack: navHist.back, onForward: navHist.forward },
+  }), [ap.toolbarStyle, groups, openTabs, pinSet, windowCount, sbCollapsed, toggleSb, sidebarPick, navHist]);
 
   const toggleFromBar = (tab: string) => {
     const w = wm.windows.find(x => x.tabId === tab);
@@ -227,7 +260,7 @@ export default function DesktopShell(p: Props) {
         <WindowFrame key={w.tabId} win={w} area={wm.area} item={itemFor(w.tabId)} focused={focused === w.tabId} zIndex={rank.get(w.tabId) ?? 1}
           onFocus={() => actions.focus(w.tabId)} onMinimize={() => actions.minimize(w.tabId)}
           onMaximize={() => actions.maximize(w.tabId)} onClose={() => actions.close(w.tabId)}
-          onMove={(x, y) => actions.move(w.tabId, x, y)} onResize={r => actions.resize(w.tabId, r)} dispatch={actions.dispatch} onSlot={w.tabId === 'pos' ? p.onPosSlot : undefined}>
+          onMove={(x, y) => actions.move(w.tabId, x, y)} onResize={r => actions.resize(w.tabId, r)} dispatch={actions.dispatch} onSlot={w.tabId === 'pos' ? p.onPosSlot : undefined} chrome={chrome}>
           {p.content[w.tabId]}
         </WindowFrame>
       ))}

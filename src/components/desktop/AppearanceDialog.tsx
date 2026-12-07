@@ -32,7 +32,7 @@ const ERR_FORMAT = 'Format tidak didukung. Gunakan JPG, PNG, atau WebP.';
 const ERR_SIZE = 'Foto terlalu besar (maksimal 15 MB).';
 
 const WINDOW_SIZE_ICONS = { small: Minimize2, medium: AppWindow, full: Maximize2 } as const;
-const TOOLBAR_STYLE_ICONS = { skin: Wand2, finder: Apple, explorer: LayoutPanelTop } as const;
+const TOOLBAR_STYLE_ICONS = { skin: Wand2, finder: Apple, explorer: LayoutPanelTop, klasik: AppWindow } as const;
 const LIST_VIEW_ICONS = { auto: Wand2, table: Rows3, card: LayoutGrid } as const;
 const DENSITY_ICONS = { compact: Rows4, standard: Rows3, relaxed: Rows2 } as const;
 const TEXT_SIZE_PX = { small: 12, standard: 15, large: 19 } as const;
@@ -286,8 +286,8 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
         </section>
 
         <section>
-          <div style={sectionLabel}>GAYA TOOLBAR JENDELA</div>
-          <RadioGroup label="Gaya toolbar jendela" ids={TOOLBAR_STYLES} value={value.toolbarStyle} onPick={toolbarStyle => onChange({ toolbarStyle })} className="grid grid-cols-3 gap-2">
+          <div style={sectionLabel}>GAYA JENDELA</div>
+          <RadioGroup label="Gaya jendela" ids={TOOLBAR_STYLES} value={value.toolbarStyle} onPick={toolbarStyle => onChange({ toolbarStyle })} className="grid grid-cols-2 gap-2">
             {(id, on, p) => {
               const Icon = TOOLBAR_STYLE_ICONS[id];
               return (
@@ -297,7 +297,7 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
               );
             }}
           </RadioGroup>
-          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>Finder = segmen ikon; Explorer = tombol berlabel. Ikuti skin = Finder di Mac, Explorer di Windows.</p>
+          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>Finder/Explorer: jendela berisi sidebar menu, tombol mundur/maju, dan bilah status. Ikuti skin = Finder di Mac, Explorer di Windows. Klasik = bingkai lama tanpa sidebar.</p>
         </section>
 
         <section>

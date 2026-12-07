@@ -36,9 +36,10 @@ export const LIST_VIEWS = ['auto', 'table', 'card'] as const;
 export type ListViewId = (typeof LIST_VIEWS)[number];
 export const LIST_VIEW_LABELS: Record<ListViewId, string> = { auto: 'Otomatis', table: 'Tabel', card: 'Kartu' };
 
-export const TOOLBAR_STYLES = ['skin', 'finder', 'explorer'] as const;
+// Gaya bingkai jendela: skin = Finder di Mac / Explorer di Windows (dengan sidebar menu); klasik = bingkai lama tanpa sidebar.
+export const TOOLBAR_STYLES = ['skin', 'finder', 'explorer', 'klasik'] as const;
 export type ToolbarStyleId = (typeof TOOLBAR_STYLES)[number];
-export const TOOLBAR_STYLE_LABELS: Record<ToolbarStyleId, string> = { skin: 'Ikuti skin', finder: 'Finder', explorer: 'Explorer' };
+export const TOOLBAR_STYLE_LABELS: Record<ToolbarStyleId, string> = { skin: 'Ikuti skin', finder: 'Finder', explorer: 'Explorer', klasik: 'Klasik' };
 
 export interface Appearance {
   accent: AccentId;
@@ -51,7 +52,7 @@ export interface Appearance {
   windowSize: WindowSizeId;
   /** Tampilan daftar global (mode desktop): 'auto' = ikuti bawaan tiap menu; pilihan per menu yang sudah dibuat tetap menang. Selalu ada setelah parse. */
   listView: ListViewId;
-  /** Gaya toolbar title bar jendela (kontrol Tabel/Kartu): 'skin' = Finder di Mac, Explorer di Windows. Selalu ada setelah parse. */
+  /** Gaya bingkai jendela (sidebar menu, toolbar, kontrol Tabel/Kartu): 'skin' = Finder di Mac, Explorer di Windows; 'klasik' = bingkai lama tanpa sidebar. Selalu ada setelah parse. */
   toolbarStyle: ToolbarStyleId;
   /** URL foto sendiri; hanya ada (dan wajib ada) bila wallpaper === 'custom'. */
   wallpaperUrl?: string;

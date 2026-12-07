@@ -211,7 +211,7 @@ describe('toolbarStyle (gaya toolbar jendela)', () => {
     expect(DEFAULT_APPEARANCE.toolbarStyle).toBe('skin');
     expect(parseAppearance(old).toolbarStyle).toBe('skin');
     expect(parseStrictAppearance(old)?.toolbarStyle).toBe('skin');
-    for (const v of ['skin', 'finder', 'explorer'] as const) {
+    for (const v of ['skin', 'finder', 'explorer', 'klasik'] as const) {
       expect(parseAppearance({ ...old, toolbarStyle: v }).toolbarStyle).toBe(v);
       expect(parseStrictAppearance({ ...old, toolbarStyle: v })?.toolbarStyle).toBe(v);
     }

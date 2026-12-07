@@ -103,10 +103,10 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-tl button { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; }
 .dsk-tl .r { background: #FF5F57; } .dsk-tl .y { background: #FEBC2E; } .dsk-tl .g { background: #28C840; }
 .dsk-tl:hover button { box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
-/* seperti macOS asli: arahkan kursor ke salah satu lampu, ketiganya menampilkan simbol (x, -, panah) */
+/* simbol hanya muncul pada lampu yang di-hover (atau difokus keyboard) */
 .dsk-tl button { display: grid; place-items: center; color: rgba(0,0,0,.6); }
 .dsk-tl button svg { opacity: 0; transition: opacity .1s; pointer-events: none; }
-.dsk-tl:hover button svg, .dsk-tl button:focus-visible svg { opacity: 1; }
+.dsk-tl button:hover svg, .dsk-tl button:focus-visible svg { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .dsk-tl button svg { transition: none; } }
 .dsk-wbs { display: flex; }
 .dsk-wb { width: 30px; height: 26px; border: 0; background: transparent; border-radius: 7px; display: grid; place-items: center; color: var(--text-muted); }
@@ -119,6 +119,71 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-root[data-skin="mac"] .dsk-wbs { display: none; }
 .dsk-root[data-skin="mac"] .dsk-win[data-focus="false"] .dsk-title { opacity: .55; }
 .dsk-root[data-skin="mac"] .dsk-win[data-focus="false"] .dsk-tl button { background: #B9ABA0; }
+/* ── Bingkai gaya Finder / Explorer (Pengaturan Tampilan > Gaya jendela). Gaya 'klasik' = data-chrome="classic" tanpa .dsk-main; semua aturan di bawah dikaitkan ke data-chrome="sidebar"/.dsk-main/.dsk-sb sehingga bingkai klasik tidak terpengaruh. ──
+   Lebar sidebar: penuh 188px (jendela >= 900px), ikon saja 76px di semua skin (760-899px atau dilipat), tersembunyi (< 760px / sisa isi < minimum tab); lihat sidebarModeFor. Nilai px harus sama dengan WindowSidebar.tsx (dijaga tes). */
+.dsk-win[data-chrome="sidebar"] { --dsk-sbw: 188px; --dsk-sb-bg: var(--surface-2); }
+.dsk-win[data-chrome="sidebar"][data-sb="compact"] { --dsk-sbw: 76px; }   /* cukup untuk tiga lampu jendela Mac di atas sidebar */
+.dsk-main { flex: 1; min-height: 0; display: flex; }
+.dsk-main > .dsk-body { min-width: 0; }
+.dsk-win[data-chrome="sidebar"] .dsk-body:focus { outline: none; }   /* target "Lewati ke isi jendela" */
+.dsk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dsk-sb { position: relative; width: var(--dsk-sbw); flex: 0 0 var(--dsk-sbw); box-sizing: border-box; overflow-x: hidden; overflow-y: auto; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 10px; background: var(--dsk-sb-bg); border-right: 1px solid var(--border); }
+.dsk-sb-skip { position: absolute; left: 8px; top: 8px; z-index: 3; width: calc(100% - 16px); box-sizing: border-box; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: 11.5px; font-weight: 600; line-height: 1.25; text-decoration: none; clip: rect(0 0 0 0); clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.dsk-sb-skip:focus { clip: auto; clip-path: none; overflow: visible; white-space: normal; outline: 2px solid var(--accent); outline-offset: 0; }
+.dsk-sb-s { position: sticky; top: -8px; z-index: 2; margin: -8px -8px 0; padding: 8px 8px 4px; background: var(--dsk-sb-bg); }
+.dsk-sb-s input { width: 100%; box-sizing: border-box; height: 28px; padding: 0 26px 0 27px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text-primary); font-size: 12.5px; transition: border-color .15s; -webkit-appearance: none; appearance: none; }
+.dsk-sb-s input::-webkit-search-cancel-button { display: none; }
+.dsk-sb-s input::placeholder { color: var(--text-muted); }
+.dsk-sb-s input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.dsk-sb-si { position: absolute; left: 16px; top: 22px; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+.dsk-sb-sx { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); }
+.dsk-sb-sx:hover { color: var(--text-primary); }
+.dsk-sb-sx:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.dsk-sb-empty { margin: 8px 0; padding: 0 8px; font-size: 12px; color: var(--text-muted); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-sb-s input { border-radius: 8px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.dsk-sb-g { display: flex; flex-direction: column; gap: 1px; }
+.dsk-sb-h { margin: 0 0 3px; padding: 0 8px; font-size: 11px; font-weight: 700; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsk-sb-i { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 30px; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-primary); font-size: 12.5px; font-weight: 500; text-align: left; transition: background .15s; }
+.dsk-sb-i:hover { background: var(--border-2); }
+.dsk-sb-i:focus-visible, .dsk-nav button:focus-visible { outline-offset: -2px; }
+.dsk-sb-i .dsk-tile { width: 20px; height: 20px; flex-shrink: 0; }
+.dsk-sb-i .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsk-sb-i .tag { flex-shrink: 0; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: var(--border-2); color: var(--text-muted); }
+.dsk-sb-badge { flex-shrink: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: #E23B30; color: #fff; font-size: 9px; font-weight: 800; display: grid; place-items: center; }
+.dsk-sb-dot { position: absolute; right: 7px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); }
+.dsk-sb-i[data-open="true"] { padding-right: 18px; }
+.dsk-sb-i[data-active="true"] { background: var(--accent-bg); font-weight: 600; }
+.dsk-sb-i[data-active="true"]::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--accent); }
+.dsk-sb[data-mode="compact"] { align-items: stretch; padding: 8px 6px 12px; gap: 4px; }
+.dsk-sb[data-mode="compact"] .dsk-sb-h { margin: 0; padding: 0; display: grid; place-items: center; }
+.dsk-sb[data-mode="compact"] .dsk-sb-g:first-of-type .dsk-sb-rule { display: none; }
+.dsk-sb-rule { display: block; width: 24px; height: 0; border-top: 1px solid var(--border); margin: 2px 0 4px; }
+.dsk-sb[data-mode="compact"] .dsk-sb-i { justify-content: center; min-height: 34px; padding: 3px 0; }
+.dsk-sb[data-mode="compact"] .dsk-sb-i[data-open="true"] { padding-right: 0; }
+.dsk-sb[data-mode="compact"] .dsk-sb-dot { right: auto; left: 4px; }
+.dsk-sb[data-mode="compact"] .dsk-sb-badge { position: absolute; top: 0; right: 0; min-width: 14px; height: 14px; font-size: 8px; padding: 0 3px; }
+/* mundur / maju / lipat sidebar */
+.dsk-nav { display: flex; align-items: center; gap: 2px; flex-shrink: 0; cursor: default; }
+.dsk-nav button { width: 28px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); transition: background .15s, color .15s; }
+.dsk-nav button:hover:not(:disabled) { background: var(--border); color: var(--text-primary); }
+.dsk-nav button:disabled { opacity: .4; cursor: default; }
+.dsk-status { flex-shrink: 0; height: 24px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Finder: sidebar lembut, item aktif = kapsul netral, tombol mundur/maju berpasangan seperti kapsul, judul rata kiri, bilah status di tengah; lampu jendela Mac di atas sidebar */
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-win[data-chrome="sidebar"] { --dsk-sb-bg: color-mix(in srgb, var(--border) 40%, var(--surface-2)); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-sb-i { border-radius: 8px; }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-sb-i[data-active="true"] { background: var(--border); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-sb-i[data-active="true"]::before { display: none; }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-sb-h { font-weight: 600; }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-nav button[aria-label="Mundur"] { width: 30px; border-radius: 13px 0 0 13px; background: var(--border-2); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-nav button[aria-label="Maju"] { width: 30px; border-radius: 0 13px 13px 0; background: var(--border-2); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-nav { gap: 1px; }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-nav button:hover:not(:disabled) { background: var(--border); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-status { justify-content: center; }
+.dsk-root[data-skin="mac"] .dsk-win[data-chrome="sidebar"] .dsk-title { text-align: left; }
+.dsk-root[data-skin="mac"]:not([data-toolbar="explorer"]) .dsk-win[data-chrome="sidebar"]:not([data-sb="hidden"]) .dsk-tb {
+  background: linear-gradient(to right, var(--dsk-sb-bg) calc(var(--dsk-sbw) - 1px), var(--border) calc(var(--dsk-sbw) - 1px) var(--dsk-sbw), var(--surface-2) var(--dsk-sbw)); }
+.dsk-root[data-skin="mac"]:not([data-toolbar="explorer"]) .dsk-win[data-chrome="sidebar"]:not([data-sb="hidden"]) .dsk-tl { margin-right: calc(var(--dsk-sbw) - 66px); }
+@media (prefers-reduced-motion: reduce) { .dsk-sb-i, .dsk-nav button, .dsk-sb-s input { transition: none; } }
 /* pegangan ubah ukuran */
 .dsk-rs { position: absolute; z-index: 3; touch-action: none; }
 /* 8 pegangan ubah ukuran: sisi 8px (5px di dalam jendela), sudut 12px. Sisi atas/kiri/kanan berhenti 12px dari sudut dan hanya masuk 5px ke titlebar, jadi tombol titlebar tidak tertimpa. */

@@ -38,9 +38,10 @@ describe('lampu jendela Mac: simbol saat hover', () => {
     expect(light('g').getAttribute('aria-label')).toBe('Pulihkan');
   });
 
-  it('CSS: simbol tersembunyi sampai grup lampu di-hover (atau tombol fokus)', () => {
+  it('CSS: simbol tersembunyi sampai lampu itu sendiri di-hover (atau fokus), bukan seluruh grup', () => {
     const css = readFileSync(join(process.cwd(), 'src/components/desktop/desktop.css'), 'utf8');
     expect(css).toMatch(/\.dsk-tl button svg \{[^}]*opacity: 0/);
-    expect(css).toMatch(/\.dsk-tl:hover button svg[^{]*\{[^}]*opacity: 1/);
+    expect(css).toMatch(/\.dsk-tl button:hover svg[^{]*\{[^}]*opacity: 1/);
+    expect(css).not.toMatch(/\.dsk-tl:hover button svg/);
   });
 });

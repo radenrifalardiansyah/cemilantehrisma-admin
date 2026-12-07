@@ -1,13 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { Maximize2, Minimize2, Minus, Square, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
 import AppTile from './AppTile';
-import type { DesktopItem } from './types';
+import type { DesktopGroup, DesktopItem } from './types';
+import WindowSidebar, { sidebarModeFor } from './WindowSidebar';
 import SnapPreview from './SnapPreview';
 import { minSizeFor, renderRect, resizeRect, snapRect, snapSideAt, type ResizeEdge, type SnapSide, type WinArea, type WinState, type WmAction } from './window-reducer';
 import { WindowVisibleContext } from './window-visible';
+
+/** Bingkai gaya Finder/Explorer: sidebar menu, tombol mundur/maju, bilah status. Tanpa ini (gaya Klasik) bingkai lama tanpa sidebar. Dibuat stabil (useMemo) oleh DesktopShell. */
+export interface WindowChrome {
+  groups: DesktopGroup[];
+  openTabs: ReadonlySet<string>;
+  pins?: ReadonlySet<string>;
+  /** Jumlah jendela terbuka (untuk bilah status). */
+  openCount: number;
+  /** Sidebar dilipat pengguna (jadi ikon saja); dipakai bersama semua jendela. */
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  /** Buka/fokus jendela menu (jalur sama dengan menu Mulai/Launchpad). Harus stabil. */
+  onPick: (item: DesktopItem) => void;
+  nav: { canBack: boolean; canForward: boolean; onBack: () => void; onForward: () => void };
+}
 
 interface Props {
   win: WinState;
@@ -25,6 +41,7 @@ interface Props {
   dispatch?: (a: WmAction) => void;
   /** Dilapor saat slot topbar terpasang/dilepas (dipakai Kasir, yang isinya dirender di luar pohon jendela). */
   onSlot?: (el: HTMLElement | null) => void;
+  chrome?: WindowChrome;
   children: ReactNode;
 }
 
@@ -42,13 +59,14 @@ const RESTORE_THRESHOLD = 4;
 
 // Bingkai jendela: titlebar (geser lewat pointer events, dobel-klik = maksimalkan), tombol per skin
 // (Windows: – ▢ ✕ di kanan; Mac: tiga bulatan di kiri), pegangan ubah ukuran, dan slot topbar untuk TopbarPortal tab.
-export default function WindowFrame({ win, area, item, focused, zIndex, onFocus, onMinimize, onMaximize, onClose, onMove, onResize, dispatch, onSlot, children }: Props) {
+export default function WindowFrame({ win, area, item, focused, zIndex, onFocus, onMinimize, onMaximize, onClose, onMove, onResize, dispatch, onSlot, chrome, children }: Props) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [snapSide, setSnapSide] = useState<SnapSide | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const raf = useRef(0);
+  const bodyId = `dsk-body-${useId().replace(/:/g, '')}`;
 
   // Jendela yang baru dibuka dan memang jendela terdepan langsung menerima fokus keyboard. (Bila semua jendela
   // dipasang ulang sekaligus, mis. kembali dari kerangka Klasik, hanya yang terdepan yang memfokus diri.)
@@ -122,12 +140,21 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
 
   const dragProps = { onPointerDown: onDown, onPointerMove: track, onPointerUp: end, onPointerCancel: cancel, onLostPointerCapture: cancel };
 
+  const minW = minSizeFor(win.tabId).w;
+  const sbMode = chrome ? sidebarModeFor(r.w, minW, chrome.collapsed) : 'hidden';
+  // Tombol lipat hanya bila jendela cukup lebar untuk sidebar penuh (jendela sempit otomatis ringkas/tersembunyi, tak ada yang bisa dilipat).
+  const canToggle = !!chrome && sidebarModeFor(r.w, minW, false) === 'full';
+  const content = (
+    <WindowVisibleContext.Provider value={!win.minimized}>
+      <TopbarSlotContext.Provider value={slot}>{children}</TopbarSlotContext.Provider>
+    </WindowVisibleContext.Provider>
+  );
   const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, zIndex };
 
   return (
     <>
     <div ref={rootRef} className="dsk-win" role="group" aria-label={item.label} tabIndex={0} hidden={win.minimized}
-      data-focus={focused} data-max={win.maximized} data-narrow={r.w < NARROW_PX} style={style}
+      data-focus={focused} data-max={win.maximized} data-narrow={r.w < NARROW_PX} data-chrome={chrome ? 'sidebar' : 'classic'} data-sb={sbMode} style={style}
       onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
       <div className="dsk-tb" data-drag="move" data-dragging={dragging} {...dragProps}
         onDoubleClick={e => { if (!(e.target as HTMLElement).closest('[data-nodrag]')) onMaximize(); }}>
@@ -137,6 +164,16 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
           <button type="button" className="g" aria-label={win.maximized ? 'Pulihkan' : 'Besarkan'} onClick={onMaximize}>{win.maximized ? <Minimize2 size={7} strokeWidth={3} aria-hidden="true" /> : <Maximize2 size={7} strokeWidth={3} aria-hidden="true" />}</button>
         </span>
         <AppTile Icon={item.Icon} color={item.color} />
+        {chrome && (
+          <span className="dsk-nav" data-nodrag>
+            {canToggle && (
+              <button type="button" aria-label={chrome.collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} title={chrome.collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+                aria-expanded={!chrome.collapsed} onClick={chrome.onToggleCollapsed}><PanelLeft size={15} aria-hidden="true" /></button>
+            )}
+            <button type="button" aria-label="Mundur" title="Menu sebelumnya" disabled={!chrome.nav.canBack} onClick={chrome.nav.onBack}><ChevronLeft size={16} aria-hidden="true" /></button>
+            <button type="button" aria-label="Maju" title="Menu berikutnya" disabled={!chrome.nav.canForward} onClick={chrome.nav.onForward}><ChevronRight size={16} aria-hidden="true" /></button>
+          </span>
+        )}
         <b className="dsk-title">{item.label}</b>
         <span className="dsk-tbslot" data-nodrag ref={slotRef} />
         <span className="dsk-wbs" data-nodrag>
@@ -145,11 +182,19 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
           <button type="button" className="dsk-wb x" aria-label="Tutup" onClick={onClose}><X size={14} /></button>
         </span>
       </div>
-      <div className="dsk-body">
-        <WindowVisibleContext.Provider value={!win.minimized}>
-          <TopbarSlotContext.Provider value={slot}>{children}</TopbarSlotContext.Provider>
-        </WindowVisibleContext.Provider>
-      </div>
+      {chrome ? (
+        <div className="dsk-main">
+          {sbMode !== 'hidden' && (
+            <WindowSidebar mode={sbMode} groups={chrome.groups} openTabs={chrome.openTabs} activeTab={win.tabId} pins={chrome.pins} onPick={chrome.onPick} bodyId={bodyId} />
+          )}
+          <div className="dsk-body" id={bodyId} tabIndex={-1}>{content}</div>
+        </div>
+      ) : (
+        <div className="dsk-body">{content}</div>
+      )}
+      {chrome && (
+        <div className="dsk-status">{item.label} · {chrome.openCount} jendela terbuka</div>
+      )}
       {!win.maximized && EDGES.map(edge => <span key={edge} className={`dsk-rs ${edge}`} data-drag={edge} aria-hidden="true" {...dragProps} />)}
     </div>
     {snapSide && <SnapPreview rect={snapRect(snapSide, area, minSizeFor(win.tabId))} />}
