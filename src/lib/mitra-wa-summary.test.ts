@@ -41,11 +41,24 @@ describe('buildRecapsWaSummary', () => {
     expect(m).toMatch(/Belum lunas Rp\s?50\.000/);
     expect(m).toContain('Total semua mitra : 11 pcs');
   });
-  it('mitra tanpa penjualan (hanya retur/kosong) dilewati dengan catatan', () => {
+  it('mitra benar-benar kosong dilewati dengan catatan; mitra hanya-retur tetap tampil', () => {
     const kosong = { ...rc('Masmus 4', 0, 0, 'lunas', 5), items: [{ productName: 'Mie', qtySold: 0, revenue: 0 }] };
     const m = buildRecapsWaSummary({ storeName: 'Toko', generatedAt: 'x', recaps: [rc('Masmus 2', 6, 54000, 'lunas', 1), kosong] });
     expect(m).not.toContain('Masmus 4');
     expect(m).toContain('1 mitra tanpa penjualan');
     expect(m).toContain('Total semua mitra : 6 pcs');
+    expect(m).not.toContain('Retur semua mitra');
+  });
+  it('retur ditampilkan per produk, per mitra, dan total', () => {
+    const withRetur = (loc: string, sold: number, retur: number, rev: number): SummaryRecap => ({ ...rc(loc, sold, rev, 'lunas', 5), items: [{ productName: 'Mie Kremes', qtySold: sold, qtyRetur: retur, revenue: rev }] });
+    const m = buildRecapsWaSummary({ storeName: 'Toko', generatedAt: 'x', recaps: [withRetur('BGM 1', 3, 3, 27000), withRetur('Masmus 4', 0, 3, 0), withRetur('Spot', 2, 0, 18000)] });
+    expect(m).toMatch(/Mie Kremes {3}3 pcs · Rp\s?27\.000 · retur 3 pcs/);   // terjual + retur
+    expect(m).toMatch(/Mie Kremes {3}retur 3 pcs/);                          // hanya retur (Masmus 4)
+    expect(m).toMatch(/Total {3}: 3 pcs · \*Rp\s?27\.000\* · retur 3 pcs/);
+    expect(m).toContain('Masmus 4');
+    expect(m).toMatch(/Total {3}: 0 pcs · \*Rp\s?0\* · retur 3 pcs/);
+    expect(m).toMatch(/Spot[\s\S]*Total {3}: 2 pcs · \*Rp\s?18\.000\*\n/);   // tanpa retur: tidak ada akhiran retur
+    expect(m).toContain('Retur semua mitra : 6 pcs');
+    expect(m).toContain('Total semua mitra : 5 pcs');
   });
 });
