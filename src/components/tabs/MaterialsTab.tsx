@@ -8,6 +8,7 @@ import {
   ChevronLeft, ChevronRight, Wrench, Ban, Upload, PackageCheck, MessageCircle, HandCoins, History,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import ExcelJS from 'exceljs';
 import { cellText, cellNumber } from '@/lib/excel-cell';
 import { pdf } from '@react-pdf/renderer';
@@ -1292,6 +1293,14 @@ ${pdfUrl}`.trim();
   useEffect(() => {
     if (!materialsLoading && !purchasesLoading) setBooted(true);
   }, [materialsLoading, purchasesLoading]);
+  // Sidebar jendela: 4 sub-tab, tanpa badge hutang (tak ada sumber andal tanpa fetch tambahan: panel Hutang memuat datanya sendiri).
+  // onSelect = setSubTab seperti pill. Dipanggil sebelum early return. openSubTab dari luar tetap lewat state subTab.
+  const sections = useWindowSections({
+    label: 'Sub-menu Bahan Baku',
+    groups: [{ id: 'bahan', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon as SectionIcon })) }],
+    activeId: subTab, onSelect: id => setSubTab(id as SubTab), title: SUB_TABS.find(t => t.id === subTab)?.label,
+  });
+
   if (!booted) return <PageLoader />;
 
   return (
@@ -1304,7 +1313,8 @@ ${pdfUrl}`.trim();
         </Tooltip>
       </TopbarPortal>
 
-      {/* Sub-tab switcher */}
+      {/* Sub-tab switcher (di sidebar jendela bila tampil) */}
+      {!sections.inSidebar && (
       <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
         <div className="inline-flex max-w-full rounded-xl overflow-x-auto no-scrollbar border" style={{ borderColor: 'var(--border)' }}>
           {SUB_TABS.map(t => (
@@ -1316,6 +1326,7 @@ ${pdfUrl}`.trim();
           ))}
         </div>
       </div>
+      )}
 
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         {/* ════ STOK ═══════════════════════════════════════════ */}

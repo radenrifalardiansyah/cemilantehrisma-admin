@@ -8,6 +8,7 @@ import {
   Award,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import ExcelJS from 'exceljs';
 import { pdf } from '@react-pdf/renderer';
@@ -292,6 +293,11 @@ function TrendChart({ data }: { data: { date: string; income: number; expense: n
     </div>
   );
 }
+
+const FIN_SUB_VIEWS = [
+  { id: 'laba-rugi' as const, label: 'Laba Rugi', Icon: PieChart },
+  { id: 'jurnal'    as const, label: 'Jurnal Kas', Icon: ScrollText },
+];
 
 export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string; onOpenOrder?: (invoiceNo: string) => void }) {
   const headers = { 'x-admin-auth': creds };
@@ -847,6 +853,13 @@ export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string
   // `booted` mencegah loader penuh menutup filter saat periode diganti (itu cukup loader di area konten).
   const [booted, setBooted] = useState(false);
   useEffect(() => { if (!loading) setBooted(true); }, [loading]);
+  // Sidebar jendela: Laba Rugi / Jurnal Kas (tanpa angka). onSelect = setSubView seperti tombol. Dipanggil sebelum early return.
+  const sections = useWindowSections({
+    label: 'Sub-menu Laporan Keuangan',
+    groups: [{ id: 'laporan', items: FIN_SUB_VIEWS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon })) }],
+    activeId: subView, onSelect: id => setSubView(id as 'laba-rugi' | 'jurnal'), title: FIN_SUB_VIEWS.find(t => t.id === subView)?.label,
+  });
+
   if (!booted) return <PageLoader />;
 
   return (
@@ -953,12 +966,10 @@ export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string
         )}
       </div>
 
-      {/* Sub-view switcher */}
+      {/* Sub-view switcher (di sidebar jendela bila tampil) */}
+      {!sections.inSidebar && (
       <div className="inline-flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
-        {([
-          { id: 'laba-rugi' as const, label: 'Laba Rugi', Icon: PieChart },
-          { id: 'jurnal'    as const, label: 'Jurnal Kas', Icon: ScrollText },
-        ]).map(t => (
+        {FIN_SUB_VIEWS.map(t => (
           <button key={t.id} onClick={() => setSubView(t.id)}
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold transition-all"
             style={subView === t.id ? { background: 'var(--accent)', color: 'white' } : { color: 'var(--text-muted)' }}>
@@ -966,6 +977,7 @@ export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string
           </button>
         ))}
       </div>
+      )}
 
       {loading ? (
         <PageLoader compact />

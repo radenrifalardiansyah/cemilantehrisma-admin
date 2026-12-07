@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import { Reorder } from 'framer-motion';
 import Image from 'next/image';
 import {
   Plus, Pencil, Copy, Trash2, X, Check, Loader2, ImagePlus,
   Package, Search, QrCode,
   ChevronLeft, ChevronRight, ImageIcon, Upload,
-  Eye, EyeOff,
+  Eye, EyeOff, LayoutGrid, Tag,
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import { cellText, cellNumber } from '@/lib/excel-cell';
@@ -31,8 +31,12 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import PageLoader from '@/components/PageLoader';
 import EmptyAddCard from '@/components/EmptyAddCard';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 const API = '';
+const NO_CATEGORY = '__none';
 
 import type { Action } from '@/types/rbac';
 // ─── Interfaces ───────────────────────────────────────────────────────────────
@@ -169,6 +173,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   const [expandedId,  setExpandedId]  = useState<string | null>(null);
   const [uploading,   setUploading]   = useState(false);
   const [search,      setSearch]      = useState('');
+  const inChrome = useContext(ListChromeContext) !== null;
   const [catFilter,   setCatFilter]   = useState('semua');
   const [pubFilter,   setPubFilter]   = useState('semua');
   const [page,        setPage]        = useState(1);
@@ -501,17 +506,19 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} produk yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} produk yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
-    const count = selected.size;
+    const ids = selectedRows.map(x => x.id);
+    const idSet = new Set(ids);
+    const count = ids.length;
     const r = await fetch(`${API}/api/products/bulk-delete`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids }),
     });
     if (r.ok) {
-      setProducts(p => p.filter(x => !selected.has(x.id))); setSelected(new Set());
+      setProducts(p => p.filter(x => !idSet.has(x.id))); setSelected(new Set());
       toast.success(`${count} produk berhasil dihapus.`);
     } else {
       // Server menghapus yang bisa dihapus dan mengembalikan daftar `failed` (mis. sudah punya
@@ -520,7 +527,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
       const d = await r.json().catch(() => null) as { deleted?: number; failed?: { id: string; error: string }[] } | null;
       if (d?.failed && d.failed.length > 0) {
         const failedIds = new Set(d.failed.map(f => f.id));
-        setProducts(p => p.filter(x => !selected.has(x.id) || failedIds.has(x.id)));
+        setProducts(p => p.filter(x => !idSet.has(x.id) || failedIds.has(x.id)));
         setSelected(new Set(failedIds));
         toast.error(`${d.deleted ?? 0} produk dihapus, ${d.failed.length} gagal: ${d.failed[0].error}${d.failed.length > 1 ? ' (dan lainnya)' : ''}.`);
       } else {
@@ -531,9 +538,9 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   };
 
   const bulkSetPublished = async (published: boolean) => {
-    if (selected.size === 0) return;
+    if (selectedRows.length === 0) return;
     setBulkPublishing(true);
-    const ids = [...selected];
+    const ids = selectedRows.map(x => x.id);
     const r = await fetch(`${API}/api/products/bulk-publish`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -793,7 +800,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   // ── Filter + pagination ───────────────────────────────────────────
   const filtered = products
     .filter(p => {
-      const matchCat = catFilter === 'semua' || p.category === catFilter;
+      const matchCat = catFilter === 'semua' || (catFilter === NO_CATEGORY ? !p.category : p.category === catFilter);
       const matchQ   = !search || p.name.toLowerCase().includes(search.toLowerCase());
       const matchPub = pubFilter === 'semua'
         || (pubFilter === 'published' && p.published !== false)
@@ -806,6 +813,8 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
       if (aHabis !== bHabis) return aHabis - bHabis;
       return (a.order ?? 9999) - (b.order ?? 9999);
     });
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(p => selected.has(p.id));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -843,6 +852,44 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
     </div>
   );
 
+  // Isi menu di sidebar jendela: Kategori (8 teratas menurut jumlah + 'Tanpa kategori') dan Publikasi. Jumlah dari seluruh produk
+  // termuat (/api/products tanpa limit). Sidebar dan filter header memakai state sama (catFilter/pubFilter); satu pilihan di sidebar
+  // menggantikan yang lain. Kategori hanya bila daftar kategori termuat (butuh nama).
+  const n = (v: number) => (loading ? undefined : v);
+  const catCount = (id: string) => products.filter(p => p.category === id).length;
+  const noCatCount = products.filter(p => !p.category).length;
+  const topCats = [...categories].map(c => ({ c, n: catCount(c.id) }))
+    .sort((a, b) => b.n - a.n || a.c.name.localeCompare(b.c.name, 'id')).slice(0, 8).map(x => x.c);
+  const activeCat = categories.find(c => c.id === catFilter);
+  const sidebarCats = activeCat && !topCats.includes(activeCat) ? [...topCats, activeCat] : topCats;
+  const pubCount = products.filter(p => p.published !== false).length;
+  const catSectionLabel = (id: string) => id === NO_CATEGORY ? 'Tanpa kategori' : (categories.find(c => c.id === id)?.name ?? id);
+  const sectionGroups: SectionGroup[] = [
+    { id: 'all', items: [{ id: 'all', label: 'Semua produk', Icon: LayoutGrid, count: n(products.length) }] },
+    ...(categories.length === 0 ? [] : [{ id: 'cat', label: 'Kategori', items: [
+      ...sidebarCats.map(c => ({ id: `cat:${c.id}`, label: c.name, Icon: Tag, count: n(catCount(c.id)) })),
+      ...(noCatCount > 0 || catFilter === NO_CATEGORY ? [{ id: `cat:${NO_CATEGORY}`, label: 'Tanpa kategori', Icon: Tag, count: n(noCatCount) }] : []),
+    ] }]),
+    { id: 'pub', label: 'Publikasi', items: [
+      { id: 'pub:published', label: 'Published', Icon: Eye, count: n(pubCount) },
+      { id: 'pub:draft', label: 'Belum Publish', Icon: EyeOff, count: n(products.length - pubCount) },
+    ] },
+  ];
+  const activeId = pubFilter !== 'semua' ? `pub:${pubFilter}` : catFilter !== 'semua' ? `cat:${catFilter}` : 'all';
+  // Dari header (sidebar tersembunyi) kategori dan publikasi bisa aktif bersamaan; chip menyebut keduanya.
+  const chipLabel = [catFilter !== 'semua' && catSectionLabel(catFilter), pubFilter !== 'semua' && (pubFilter === 'published' ? 'Published' : 'Belum Publish')].filter(Boolean).join(' · ');
+  const pickSection = (id: string) => {
+    setSelected(new Set()); resetPage();
+    setCatFilter(id.startsWith('cat:') ? id.slice(4) : 'semua');
+    setPubFilter(id.startsWith('pub:') ? id.slice(4) : 'semua');
+  };
+  const sections = useWindowSections({
+    label: 'Filter Produk', groups: sectionGroups, activeId: inChrome ? activeId : null, onSelect: pickSection,
+    title: chipLabel || undefined,
+    statusText: loading ? undefined : `${filtered.length} dari ${products.length} produk${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+  const headerFilters = !(inChrome && sections.inSidebar);
+
   if (loading) return <PageLoader />;
 
   // ═══════════════════════════════════════════════════════════════════
@@ -853,25 +900,26 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
 
       {/* ── Header: search + actions in one row ── */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        {products.length > 0 && categories.length > 0 && (
+        {headerFilters && products.length > 0 && categories.length > 0 && (
           <div className="w-full sm:w-[200px] flex-shrink-0">
             <FilterSelect
               value={catFilter}
-              onChange={v => { setCatFilter(v); resetPage(); }}
+              onChange={v => { setCatFilter(v); setSelected(new Set()); resetPage(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari kategori…"
               options={[
                 { value: 'semua', label: 'Semua Kategori' },
                 ...categories.map(c => ({ value: c.id, label: `${c.emoji} ${c.name}` })),
+                ...(inChrome && (noCatCount > 0 || catFilter === NO_CATEGORY) ? [{ value: NO_CATEGORY, label: 'Tanpa kategori' }] : []),
               ]}
             />
           </div>
         )}
-        {products.length > 0 && (
+        {headerFilters && products.length > 0 && (
           <div className="w-full sm:w-[170px] flex-shrink-0">
             <FilterSelect
               value={pubFilter}
-              onChange={v => { setPubFilter(v); resetPage(); }}
+              onChange={v => { setPubFilter(v); setSelected(new Set()); resetPage(); }}
               height={HEADER_BTN_H}
               options={[
                 { value: 'semua', label: 'Semua Status' },
@@ -890,7 +938,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
               }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                 placeholder="Cari produk…"
@@ -944,6 +992,9 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
             <EmptyAddCard label="Tambah Produk" onClick={openNew} />
           ) : (
             <>
+              {/* Chip filter aktif; select pengganti hanya bila sidebar tersembunyi, tetapi filter header sudah tampil lagi, jadi cukup chip. */}
+              <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={activeId} onSelect={pickSection}
+                selectLabel="Filter produk" activeLabel={chipLabel} />
               {/* Select-all bar */}
               {paginated.length > 0 && (
                 <div className="flex items-center gap-3 px-4 py-2.5 card"
@@ -954,7 +1005,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
                     onChange={togglePageAll}
                   />
                   <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                    {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} produk di halaman ini`}
+                    {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} produk di halaman ini`}
                   </span>
                 </div>
               )}
@@ -1228,19 +1279,19 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
           )}
 
       {/* ── Bulk action bar ── */}
-      {selected.size > 0 && (
+      {selectedRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
-            <button onClick={() => exportExcel(products.filter(p => selected.has(p.id)), 'terpilih')} disabled={exporting}
+            <button onClick={() => exportExcel(selectedRows, 'terpilih')} disabled={exporting}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exporting ? <Loader2 size={13} className="animate-spin" /> : <ExcelIcon size={13} />}
               Export
             </button>
-            <button onClick={() => exportPdf(products.filter(p => selected.has(p.id)), 'terpilih')} disabled={exportingPdf}
+            <button onClick={() => exportPdf(selectedRows, 'terpilih')} disabled={exportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exportingPdf ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}

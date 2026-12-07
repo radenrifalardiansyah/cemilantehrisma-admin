@@ -1,11 +1,11 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   ShieldCheck, Plus, Pencil, Trash2, X, Check, Loader2, Eye, EyeOff, Search,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, Users as UsersIcon,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -27,6 +27,9 @@ import { HEADER_BTN_H } from '@/lib/ui-constants';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useOnDataRevision } from '@/lib/data-sync';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 interface AppUser {
   username: string; email: string | null; role: string; createdAt?: { seconds: number }; twoFactor?: boolean;
@@ -85,6 +88,8 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
   const headers = { 'x-admin-auth': creds };
   const storeHeader = useStoreHeader(creds);
 
+  const inChrome = useContext(ListChromeContext) !== null;
+  const [roleFilter, setRoleFilter] = useState('semua');
   const [users,   setUsers]   = useState<AppUser[]>([]);
   const [roles,   setRoles]   = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
@@ -202,12 +207,12 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} pengguna yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} pengguna yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
     const r = await fetch('/api/users/bulk-delete', {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: selectedRows.map(u => u.username) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skippedSelf: number; failed?: number };
@@ -371,11 +376,13 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
     }
   };
 
-  const filtered = users.filter(u => !search
+  const filtered = users.filter(u => (roleFilter === 'semua' || u.role === roleFilter) && (!search
     || u.username.toLowerCase().includes(search.toLowerCase())
     || (u.fullName ?? '').toLowerCase().includes(search.toLowerCase())
     || (u.email ?? '').toLowerCase().includes(search.toLowerCase())
-    || roleName(u.role).toLowerCase().includes(search.toLowerCase()));
+    || roleName(u.role).toLowerCase().includes(search.toLowerCase())));
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(u => selected.has(u.username));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -394,6 +401,22 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
     });
   };
 
+  // Isi menu di sidebar jendela: Peran (role nyata pengguna; nama dari daftar role, id bila role tak ditemukan). Hanya di jendela chrome.
+  const roleCount = (id: string) => users.filter(u => u.role === id).length;
+  const roleIds = [...new Set([...roles.map(r => r.id), ...users.map(u => u.role)])];
+  const activeId = roleFilter === 'semua' ? 'all' : `role:${roleFilter}`;
+  const sectionGroups: SectionGroup[] = [
+    { id: 'all', items: [{ id: 'all', label: 'Semua pengguna', Icon: UsersIcon, count: loading ? undefined : users.length }] },
+    ...(roleIds.length === 0 ? [] : [{ id: 'role', label: 'Peran', items: roleIds.map(id => ({ id: `role:${id}`, label: roleName(id), Icon: ShieldCheck, count: loading ? undefined : roleCount(id) })) }]),
+  ];
+  const activeLabel = roleFilter === 'semua' ? 'Semua pengguna' : roleName(roleFilter);
+  const pickSection = (id: string) => { setSelected(new Set()); resetPage(); setRoleFilter(id.startsWith('role:') ? id.slice(5) : 'semua'); };
+  const sections = useWindowSections({
+    label: 'Filter Pengguna', groups: sectionGroups, activeId: inChrome ? activeId : null, onSelect: pickSection,
+    title: roleFilter === 'semua' ? undefined : activeLabel,
+    statusText: loading ? undefined : `${filtered.length} dari ${users.length} pengguna${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+
   if (loading) return <PageLoader />;
 
   return (
@@ -406,7 +429,7 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama, username, email, atau role…"
@@ -443,6 +466,8 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
         <EmptyAddCard label="Tambah Pengguna" onClick={can('create') ? openNew : undefined} />
       ) : (
         <>
+          <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={activeId} onSelect={pickSection}
+            selectLabel="Filter peran" activeLabel={activeLabel} />
           {/* Select-all bar */}
           {can('delete') && paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
@@ -453,7 +478,7 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} pengguna di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} pengguna di halaman ini`}
               </span>
             </div>
           )}
@@ -625,9 +650,9 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
       )}
 
       {/* Bulk action bar */}
-      {can('delete') && selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(users.filter(u => selected.has(u.username)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(users.filter(u => selected.has(u.username)), 'terpilih')} exportingPdf={exportingPdf}
+      {can('delete') && selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 

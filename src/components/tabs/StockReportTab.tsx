@@ -1,18 +1,21 @@
 'use client';
 
 import Pagination from '@/components/Pagination';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import Image from 'next/image';
 import ExcelJS from 'exceljs';
 import { pdf } from '@react-pdf/renderer';
 import {
   Loader2, RefreshCw, TrendingUp, TrendingDown, Warehouse,
   ChevronRight, Package, ArrowLeftRight, Clock, Ban, Search,
-  AlertTriangle, Wallet, Boxes,
+  AlertTriangle, Wallet, Boxes, LayoutGrid, Tag,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { useViewMode, type ViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import ScrollChips from '@/components/ScrollChips';
 import { useToast } from '@/components/Toast';
 import Tooltip from '@/components/Tooltip';
@@ -544,6 +547,7 @@ export default function StockReportTab({
   categories?: Category[];
 }) {
   const toast = useToast();
+  const inChrome = useContext(ListChromeContext) !== null;
 
   const [warehouses, setWarehouses] = useState<WarehouseData[]>([]);
   const [historyView, setHistoryView] = useViewMode('stock-history');
@@ -719,6 +723,31 @@ export default function StockReportTab({
 
   const reportPeriodLabel = REPORT_PERIOD_OPTIONS.find(p => p.id === reportPeriod)?.label ?? '';
   const reportWhLabel = reportWhFilter === 'semua' ? 'Semua Gudang' : (warehouses.find(w => w.id === reportWhFilter)?.name ?? '');
+
+  // Isi menu di sidebar jendela: Gudang dan Kategori (data yang sama dengan chip). Sidebar mengendalikan SATU filter: memilih dari grup
+  // lain mereset yang lama; bila chip (sidebar tersembunyi) mengaktifkan keduanya, id aktif 'both' dan chip menyebut keduanya.
+  // Jumlah kategori = jumlah produk (daftar produk dari induk, tidak bergantung gudang/periode); gudang tanpa angka (tak ada sumber hitung utuh).
+  const sectionActive = reportWhFilter !== 'semua' && reportCatFilter !== 'semua' ? 'both'
+    : reportWhFilter !== 'semua' ? `wh:${reportWhFilter}` : reportCatFilter !== 'semua' ? `cat:${reportCatFilter}` : 'all';
+  const sectionLabel = [
+    reportWhFilter !== 'semua' && (reportWhLabel || reportWhFilter),
+    reportCatFilter !== 'semua' && (categories.find(c => c.id === reportCatFilter)?.label ?? reportCatFilter),
+  ].filter(Boolean).join(' · ') || 'Semua stok';
+  const sectionGroups: SectionGroup[] = [{ id: 'all', items: [{ id: 'all', label: 'Semua stok', Icon: LayoutGrid }] }];
+  if (warehouses.length > 0) sectionGroups.push({ id: 'wh', label: 'Gudang', items: warehouses.map(w => ({ id: `wh:${w.id}`, label: w.name, Icon: Warehouse })) });
+  const sectionCats = categories.map(c => ({ ...c, n: products.filter(p => p.category === c.id).length })).filter(c => c.n > 0 || c.id === reportCatFilter);
+  if (sectionCats.length > 0) sectionGroups.push({ id: 'cat', label: 'Kategori', items: sectionCats.map(c => ({ id: `cat:${c.id}`, label: c.label, Icon: Tag, count: c.n })) });
+  const pickSection = (id: string) => {
+    if (id === 'all') { setReportWhFilter('semua'); setReportCatFilter('semua'); }
+    else if (id.startsWith('wh:')) { setReportWhFilter(id.slice(3)); setReportCatFilter('semua'); }
+    else if (id.startsWith('cat:')) { setReportCatFilter(id.slice(4)); setReportWhFilter('semua'); }
+    else return;
+    setReportPage(1); setReportTxPage(1);
+  };
+  const sections = useWindowSections({
+    label: 'Filter Laporan Stok', groups: sectionGroups, activeId: sectionActive === 'both' ? null : sectionActive, onSelect: pickSection,
+    title: sectionActive === 'all' ? undefined : sectionLabel,
+  });
 
   const exportReportExcel = async () => {
     setExportingReport(true);
@@ -962,8 +991,8 @@ export default function StockReportTab({
         )}
       </div>
 
-      {/* Filter gudang */}
-      <ScrollChips>
+      {/* Filter gudang (disembunyikan saat sidebar jendela menampilkannya) */}
+      {!sections.inSidebar && <ScrollChips>
         <button onClick={() => setReportWhFilter('semua')} className={`tab-chip text-xs py-1.5 ${reportWhFilter === 'semua' ? 'active' : ''}`}>
           <Warehouse size={11} /> Semua Gudang
         </button>
@@ -972,7 +1001,10 @@ export default function StockReportTab({
             {w.name}
           </button>
         ))}
-      </ScrollChips>
+      </ScrollChips>}
+
+      <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={sectionActive} onSelect={pickSection}
+        selectLabel="Filter" activeLabel={sectionLabel} />
 
       {/* Ringkasan stok saat ini */}
       <div>
@@ -1035,7 +1067,7 @@ export default function StockReportTab({
           </div>
         </div>
 
-        {reportCatCounts.length > 0 && (
+        {reportCatCounts.length > 0 && !sections.inSidebar && (
           <ScrollChips>
             <button onClick={() => { setReportCatFilter('semua'); setReportPage(1); }}
               className={`tab-chip text-xs py-1.5 ${reportCatFilter === 'semua' ? 'active' : ''}`}>

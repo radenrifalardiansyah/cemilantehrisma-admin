@@ -14,6 +14,7 @@ import { useViewMode } from '@/lib/useViewMode';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import PageLoader from '@/components/PageLoader';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import VouchersPanel from '@/components/VouchersPanel';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
@@ -167,6 +168,12 @@ const FIELD_GROUPS = [
     fields: [],
   },
 ];
+
+// Ikon grup sebagai komponen untuk sidebar jendela (FIELD_GROUPS.icon sudah berupa elemen untuk chip).
+const GROUP_ICONS: Record<string, SectionIcon> = {
+  store: Store, contact: Phone, payment: Wallet, operational: Clock, legal: Shield,
+  branding: Palette, seo: Globe, vouchers: TicketPercent, sync: Database,
+};
 
 export default function SettingsTab({ creds }: { creds: string }) {
   const toast = useToast();
@@ -399,6 +406,13 @@ export default function SettingsTab({ creds }: { creds: string }) {
   const uploadStamp     = (file?: File) => uploadImage(file, 'ownerStamp', f => compressImage(f, 800, true), setStampUploading, 'cap/stempel');
   const uploadQris      = (file?: File) => uploadImage(file, 'storeQrisImageUrl', compressLogo, setQrisUploading, 'QRIS');
 
+  // Sidebar jendela: grup pengaturan (tanpa angka). onSelect = setActiveGrp seperti chip. Dipanggil sebelum early return.
+  const sections = useWindowSections({
+    label: 'Sub-menu Pengaturan',
+    groups: [{ id: 'pengaturan', items: FIELD_GROUPS.map(g => ({ id: g.id, label: g.label, Icon: GROUP_ICONS[g.id] ?? Store })) }],
+    activeId: activeGrp, onSelect: setActiveGrp, title: FIELD_GROUPS.find(g => g.id === activeGrp)?.label,
+  });
+
   if (loading) return <PageLoader />;
 
   const activeGroup = FIELD_GROUPS.find(g => g.id === activeGrp)!;
@@ -406,7 +420,8 @@ export default function SettingsTab({ creds }: { creds: string }) {
   return (
     <div className="flex flex-col" style={{ height: '100%' }}>
 
-      {/* Sub-navigation */}
+      {/* Sub-navigation (di sidebar jendela bila tampil) */}
+      {!sections.inSidebar && (
       <ScrollChips
         className="flex-shrink-0 px-4 pt-3.5 pb-3"
         style={{ borderBottom: '1px solid var(--border-2)' }}
@@ -421,6 +436,7 @@ export default function SettingsTab({ creds }: { creds: string }) {
           </button>
         ))}
       </ScrollChips>
+      )}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto thin-scrollbar">

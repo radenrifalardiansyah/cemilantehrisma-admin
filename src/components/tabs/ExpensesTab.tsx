@@ -1,7 +1,7 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   Banknote, Plus, Pencil, Trash2, X, Check, Loader2, Search,
@@ -13,6 +13,10 @@ import { pdf } from '@react-pdf/renderer';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
+import { buildLedgerGroups, ledgerActiveId, ledgerActiveLabel, ledgerCategoryOf, ledgerPick, LEDGER_NONE_CATEGORY } from '@/components/tabs/ledgerSections';
 import ViewToggle from '@/components/ViewToggle';
 import FilterSelect from '@/components/FilterSelect';
 import PageSizeSelect from '@/components/PageSizeSelect';
@@ -124,6 +128,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
   const confirm = useConfirm();
   const headers = { 'x-admin-auth': creds };
   const bumpData = useBumpData();
+  const inChrome = useContext(ListChromeContext) !== null;
   const storeHeader = useStoreHeader(creds);
   const wallets = useWallets(creds);
   const [walletBalances, refetchBalances] = useWalletBalances(creds, wallets);
@@ -254,16 +259,16 @@ export default function ExpensesTab({ creds }: { creds: string }) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    const lockedCount = expenses.filter(e => selected.has(e.id) && e.sourceType).length;
+    if (selectedRows.length === 0) return;
+    const lockedCount = selectedRows.filter(e => e.sourceType).length;
     if (!await confirm({
-      message: `Hapus ${selected.size} pengeluaran yang dipilih?${lockedCount > 0 ? ` ${lockedCount} di antaranya otomatis dari sumber lain dan akan dilewati.` : ''} Tindakan ini tidak bisa dibatalkan.`,
+      message: `Hapus ${selectedRows.length} pengeluaran yang dipilih?${lockedCount > 0 ? ` ${lockedCount} di antaranya otomatis dari sumber lain dan akan dilewati.` : ''} Tindakan ini tidak bisa dibatalkan.`,
       danger: true,
     })) return;
     setBulkDeleting(true);
     const r = await fetch(`${API}/api/expenses/bulk-delete`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: selectedRows.map(r => r.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skipped: number };
@@ -292,6 +297,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
   const categoryOptions = [
     { value: 'semua', label: 'Semua Kategori' },
     ...[...new Set([...EXPENSE_CATEGORIES, ...expenses.map(e => e.category)])].map(c => ({ value: c, label: c })),
+    ...(inChrome && expenses.some(r => !r.category) ? [{ value: LEDGER_NONE_CATEGORY, label: 'Tanpa kategori' }] : []),
   ];
 
   const walletFilterOptions = [
@@ -302,7 +308,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
 
   const filtered = expenses
     .filter(e => {
-      const matchCat = categoryFilter === 'semua' || e.category === categoryFilter;
+      const matchCat = ledgerCategoryOf(e, categoryFilter);
       const matchWallet = walletFilter === 'semua' || (walletFilter === 'tanpa' ? !e.walletId : e.walletId === walletFilter);
       const matchQ = !search
         || e.description.toLowerCase().includes(search.toLowerCase())
@@ -316,6 +322,23 @@ export default function ExpensesTab({ creds }: { creds: string }) {
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const goPage     = (p: number) => setPage(Math.max(1, Math.min(p, totalPages)));
   const resetPage  = () => setPage(1);
+
+  // Isi menu di sidebar jendela: Kategori/Dompet dari data periode termuat (pengeluaran dimuat per periode tanpa batas jumlah, jadi hitungannya utuh).
+  // Berbagi state dengan filter header; sidebar mengendalikan satu filter. Memilih/bersih filter mengosongkan seleksi.
+  const sectionActive = ledgerActiveId(categoryFilter, walletFilter);
+  const sectionGroups = buildLedgerGroups({ rows: expenses, loaded: !loading, categories: categoryOptions.filter(o => o.value !== 'semua' && o.value !== LEDGER_NONE_CATEGORY).map(o => o.value), wallets, catFilter: categoryFilter, walletFilter, allLabel: 'Semua pengeluaran' });
+  const sectionLabel = ledgerActiveLabel(categoryFilter, walletFilter, wallets, 'pengeluaran');
+  const pickSection = (id: string) => {
+    const next = ledgerPick(id);
+    if (!next) return;
+    setCategoryFilter(next[0]); setWalletFilter(next[1]); setSelected(new Set()); resetPage();
+  };
+  const selectedRows = filtered.filter(r => selected.has(r.id));
+  const sections = useWindowSections({
+    label: 'Filter Pengeluaran', groups: sectionGroups, activeId: sectionActive === 'both' ? null : sectionActive, onSelect: pickSection,
+    title: sectionActive === 'all' ? undefined : sectionLabel,
+    statusText: loading ? undefined : `${filtered.length} dari ${expenses.length} pengeluaran${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
 
   const togglePageAll = () => {
     const pageIds     = paginated.map(e => e.id);
@@ -478,22 +501,22 @@ export default function ExpensesTab({ creds }: { creds: string }) {
 
       {/* Header: search + actions in one row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        {expenses.length > 0 && (
+        {expenses.length > 0 && !sections.inSidebar && (
           <div className="w-full sm:w-[200px] flex-shrink-0">
             <FilterSelect
               value={categoryFilter}
-              onChange={v => { setCategoryFilter(v); resetPage(); }}
+              onChange={v => { setCategoryFilter(v); setSelected(new Set()); resetPage(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari kategori…"
               options={categoryOptions}
             />
           </div>
         )}
-        {expenses.length > 0 && wallets.length > 0 && (
+        {expenses.length > 0 && wallets.length > 0 && !sections.inSidebar && (
           <div className="w-full sm:w-[200px] flex-shrink-0">
             <FilterSelect
               value={walletFilter}
-              onChange={v => { setWalletFilter(v); resetPage(); }}
+              onChange={v => { setWalletFilter(v); setSelected(new Set()); resetPage(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari dompet…"
               options={walletFilterOptions}
@@ -506,7 +529,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
               <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                 placeholder="Cari keterangan, kategori, atau catatan…"
@@ -538,6 +561,10 @@ export default function ExpensesTab({ creds }: { creds: string }) {
         </div>
       </div>
 
+      {/* Chip filter (jendela chrome saja); inSidebar=true agar hanya chip: kontrol header asli muncul sendiri saat sidebar tersembunyi */}
+      <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={sectionActive} onSelect={pickSection}
+        selectLabel="Filter" activeLabel={sectionLabel} />
+
       {expenses.length === 0 ? (
         <EmptyAddCard label="Tambah Pengeluaran" onClick={openNew} />
       ) : (
@@ -550,7 +577,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} pengeluaran di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} pengeluaran di halaman ini`}
               </span>
             </div>
           )}
@@ -722,9 +749,9 @@ export default function ExpensesTab({ creds }: { creds: string }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(expenses.filter(e => selected.has(e.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(expenses.filter(e => selected.has(e.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
       )}
 

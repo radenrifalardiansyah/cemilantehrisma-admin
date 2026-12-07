@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import {
   Store, MessageCircle, Search, Loader2, ChevronLeft, ChevronRight, RefreshCw, Check, X, Eye,
-  Send, ShoppingBag, CalendarCheck, CalendarDays, Scale,
+  Send, ShoppingBag, CalendarCheck, CalendarDays, Scale, LayoutGrid, CircleCheck, CircleSlash,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
@@ -11,6 +11,9 @@ import { describePeriod, formatReportDay, type DailyProductRow, type MitraDailyR
 import { type PeriodKey, periodRange, PERIOD_OPTIONS } from '@/lib/period';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import FilterSelect from '@/components/FilterSelect';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import Tooltip from '@/components/Tooltip';
@@ -390,6 +393,27 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
     </Tooltip>
   );
 
+  // Isi menu di sidebar jendela: status mitra (state statusFilter yang sama dengan filter header). Jumlah dari daftar mitra termuat
+  // (laporan memuat semua mitra, tanpa batas); tanpa angka selagi memuat/gagal. Memilih mengosongkan seleksi (sama seperti filter header),
+  // jadi aksi massal (Excel/PDF/WA) tetap seleksi ∩ terfilter.
+  const inChrome = useContext(ListChromeContext) !== null;
+  const loaded = !loading && !error;
+  const nStatus = (f: (s: ReportSection) => boolean) => (loaded ? sections.filter(f).length : undefined);
+  const sectionGroups = [
+    { id: 'all', items: [{ id: 'semua', label: 'Semua mitra', Icon: LayoutGrid, count: nStatus(() => true) }] },
+    { id: 'status', label: 'Status', items: [
+      { id: 'aktif', label: 'Mitra aktif', Icon: CircleCheck, count: nStatus(s => s.isActive) },
+      { id: 'nonaktif', label: 'Mitra nonaktif', Icon: CircleSlash, count: nStatus(s => !s.isActive) },
+    ] },
+  ];
+  const statusLabel = statusOptions.find(o => o.value === statusFilter)?.label ?? statusFilter;
+  const pickStatus = (id: string) => { setStatusFilter(id); setSelected(new Set()); resetPage(); };
+  const sidebar = useWindowSections({
+    label: 'Filter Rekap Harian Mitra', groups: sectionGroups, activeId: statusFilter, onSelect: pickStatus,
+    title: statusFilter === 'semua' ? undefined : statusLabel,
+    statusText: loaded ? `${filtered.length} dari ${sections.length} mitra${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}` : undefined,
+  });
+
   if (loading && sections.length === 0 && !error) return <PageLoader />;
 
   return (
@@ -444,11 +468,16 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
         <span className="badge badge-gray text-[11px]">{describePeriod(from, to).days} hari</span>
       </div>
 
+      <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={statusFilter} onSelect={pickStatus}
+        selectLabel="Filter status" activeLabel={statusLabel} allId="semua" />
+
       {/* Header: filter + search + aksi */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="w-full sm:w-[170px] flex-shrink-0">
-          <FilterSelect searchable={false} value={statusFilter} onChange={v => { setStatusFilter(v); setSelected(new Set()); resetPage(); }} height={HEADER_BTN_H} options={statusOptions} />
-        </div>
+        {!sidebar.inSidebar && (
+          <div className="w-full sm:w-[170px] flex-shrink-0">
+            <FilterSelect searchable={false} value={statusFilter} onChange={pickStatus} height={HEADER_BTN_H} options={statusOptions} />
+          </div>
+        )}
         <div className="flex flex-row items-center gap-2 sm:gap-3 sm:flex-1">
           <div className="relative flex-1 min-w-0">
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />

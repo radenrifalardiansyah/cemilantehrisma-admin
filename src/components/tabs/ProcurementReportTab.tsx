@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, Search, Loader2, ChevronLeft, ChevronRight, ClipboardList, Boxes, FileBarChart, TrendingUp, TrendingDown, AlertTriangle, Wallet } from 'lucide-react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { RefreshCw, Search, Loader2, ChevronLeft, ChevronRight, ClipboardList, Boxes, FileBarChart, TrendingUp, TrendingDown, AlertTriangle, Wallet, LayoutGrid, FilePen, CircleCheck, Send, PackageMinus, PackageCheck, CircleX } from 'lucide-react';
 import { pdf } from '@react-pdf/renderer';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
@@ -19,6 +19,9 @@ import { exportSheet } from '@/components/tabs/purchase-flow-io';
 import type { PoReportRow, GrReportRow, OpnameReportRow, SupplierBreakdown, summarizePo, summarizeGr, summarizeOpname } from '@/lib/procurement-report';
 import { DateInput } from '@/components/DateTimeInput';
 import FilterSelect from '@/components/FilterSelect';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { WindowSectionsContext, useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 // Tiga laporan Operasional > Laporan dengan kerangka yang sama: Laporan PO, Laporan GR, Laporan Stok
 // Opname. Data diambil per periode dari /api/reports/* (hanya baris periode itu, bukan seluruh
@@ -41,6 +44,33 @@ const GR_STATUS: Record<string, { label: string; cls: string }> = {
   draft: { label: 'Draft', cls: 'badge-amber' }, approved: { label: 'Approved', cls: 'badge-green' }, dibatalkan: { label: 'Dibatalkan', cls: 'badge-gray' },
 };
 
+// Batas baris dari server (limit 5000 di /api/reports/*): bila tercapai, hitungan sidebar tidak utuh dan angka dihilangkan.
+const REPORT_ROW_LIMIT = 5000;
+const STATUS_ICON: Record<string, SectionIcon> = {
+  draft: FilePen, disetujui: CircleCheck, terkirim: Send, diterima_sebagian: PackageMinus, diterima: PackageCheck, batal: CircleX,
+  approved: CircleCheck, dibatalkan: CircleX,
+};
+
+// Mendaftarkan filter status ke sidebar jendela (hanya untuk laporan PO/GR; opname tak punya filter status sehingga komponen ini tidak dipasang
+// dan sidebar jatuh ke daftar menu). Jumlah dari baris periode termuat; tanpa angka selagi memuat atau bila baris mencapai batas server.
+function ReportStatusSections({ kind, statuses, rows, loaded, statusFilter, onPick }: {
+  kind: ReportKind; statuses: Record<string, { label: string }>; rows: { status: string }[]; loaded: boolean; statusFilter: string; onPick: (id: string) => void;
+}) {
+  const exact = loaded && rows.length < REPORT_ROW_LIMIT;
+  const n = (f: (r: { status: string }) => boolean) => (exact ? rows.filter(f).length : undefined);
+  const noun = kind === 'po' ? 'PO' : 'GR';
+  useWindowSections({
+    label: `Filter Laporan ${noun}`,
+    groups: [
+      { id: 'all', items: [{ id: 'semua', label: `Semua ${noun}`, Icon: LayoutGrid, count: n(() => true) }] },
+      { id: 'status', label: 'Status', items: Object.entries(statuses).map(([id, v]) => ({ id, label: v.label, Icon: STATUS_ICON[id] ?? FilePen, count: n(r => r.status === id) })) },
+    ],
+    activeId: statusFilter, onSelect: onPick,
+    title: statusFilter === 'semua' ? undefined : statuses[statusFilter]?.label,
+  });
+  return null;
+}
+
 type PoData = { rows: PoReportRow[]; summary: ReturnType<typeof summarizePo> };
 type GrData = { rows: GrReportRow[]; summary: ReturnType<typeof summarizeGr> };
 type OpnameData = { rows: OpnameReportRow[]; summary: ReturnType<typeof summarizeOpname> };
@@ -61,6 +91,10 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
   const toast = useToast();
   const storeHeader = useStoreHeader(creds);
   const meta = META[kind];
+  const inChrome = useContext(ListChromeContext) !== null;
+  // Sidebar jendela menampung filter status (PO/GR): kontrol header disembunyikan selagi sidebar tampil.
+  const sectionsHost = useContext(WindowSectionsContext);
+  const statusInSidebar = kind !== 'opname' && !!sectionsHost && sectionsHost.sidebarVisible;
 
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState('');
@@ -210,11 +244,19 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
   const [booted, setBooted] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- tandai muatan awal selesai
   useEffect(() => { if (!loading) setBooted(true); }, [loading]);
-  if (!booted) return <PageLoader />;
+  const statusMap = kind === 'po' ? PO_STATUS : GR_STATUS;
+  const pickStatus = (id: string) => { setStatusFilter(id); setPage(1); };
+  // Dipasang di indeks pertama Fragment pada kedua return supaya pendaftaran sidebar tidak terputus saat muatan awal selesai.
+  const sectionsEl = kind !== 'opname'
+    ? <ReportStatusSections kind={kind} statuses={statusMap} rows={(data?.rows ?? []) as { status: string }[]} loaded={!loading && data !== null} statusFilter={statusFilter} onPick={pickStatus} />
+    : null;
+  if (!booted) return <>{sectionsEl}<PageLoader /></>;
 
   const isEmptyPeriod = !loading && data !== null && data.rows.length === 0;
 
   return (
+    <>
+    {sectionsEl}
     <div className="p-4 lg:p-6 space-y-5">
       <TopbarPortal>
         <Tooltip label="Refresh">
@@ -239,6 +281,9 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
           </div>
         )}
       </div>
+
+      <SectionFilterControls inChrome={inChrome && kind !== 'opname'} inSidebar groups={[]} activeId={statusFilter} onSelect={pickStatus}
+        selectLabel="Filter status" activeLabel={statusMap[statusFilter]?.label ?? statusFilter} allId="semua" />
 
       {loading ? (
         <PageLoader compact />
@@ -283,7 +328,7 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
                   <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
                   <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="input text-sm w-full" style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder={meta.searchPlaceholder} />
                 </div>
-                {statusOptions.length > 0 && (
+                {statusOptions.length > 0 && !statusInSidebar && (
                   <div className="flex-shrink-0" style={{ width: 170 }}>
                     <FilterSelect searchable={false} height={HEADER_BTN_H} value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}
                       options={statusOptions.map(o => ({ value: o.id, label: o.label }))} />
@@ -405,5 +450,6 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
         </div>
       )}
     </div>
+    </>
   );
 }

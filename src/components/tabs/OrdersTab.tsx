@@ -1,9 +1,9 @@
 'use client';
 
 import { fetchSignedPdfUrl, openWhatsAppAfter } from '@/lib/pdf-link-client';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useContext } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
-import { Loader2, RefreshCw, Trash2, ChevronLeft, ChevronRight, Receipt, TrendingUp, ShoppingBag, Upload, ShoppingCart, Globe, Truck, Package, MapPin, FileText, CheckCircle2, Ban, Pencil, X, Plus, Minus, Search, Check, Printer, AlertTriangle, MessageCircle, Undo2, HandCoins, FileClock } from 'lucide-react';
+import { Loader2, RefreshCw, Trash2, ChevronLeft, ChevronRight, Receipt, TrendingUp, ShoppingBag, Upload, ShoppingCart, Globe, Truck, Package, MapPin, FileText, CheckCircle2, Ban, Pencil, X, Plus, Minus, Search, Check, Printer, AlertTriangle, MessageCircle, Undo2, HandCoins, FileClock, LayoutGrid } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import { cellText, cellNumber } from '@/lib/excel-cell';
 import { pdf } from '@react-pdf/renderer';
@@ -28,6 +28,9 @@ import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWal
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import PageLoader from '@/components/PageLoader';
 import { SITE_URL } from '@/lib/branding';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { dueInfo, formatDueDate } from '@/lib/receivable';
 import { paymentBadgeInfo, planOrderActions, ORDER_ACTION_LABEL, type OrderActionId, type OrderActionPlan } from '@/lib/order-ui';
 import ActionMenu, { type MenuItem } from '@/components/ActionMenu';
@@ -234,6 +237,9 @@ export default function OrdersTab({ creds, highlightInvoice, highlightOrderId, o
   const [onlyBelumLunas, setOnlyBelumLunas] = useState(false);
   const [onlyProof, setOnlyProof] = useState(false);
   const [onlyPo, setOnlyPo] = useState(false);
+  // Filter tambahan dari sidebar jendela (status pesanan / sumber): 'semua' | 'status:baru' | 'status:selesai' | 'status:dibatalkan' | 'src:kasir' | 'src:portal'.
+  const [sideFilter, setSideFilter] = useState('semua');
+  const inChrome = useContext(ListChromeContext) !== null;
   // id periode -> nama, hanya dibaca bila ada pesanan PO; gagal (mis. tanpa izin PO Berperiode) = label "PO" saja.
   const [poNames, setPoNames] = useState<Record<string, string>>({});
   const [page,     setPage]     = useState(1);
@@ -808,10 +814,29 @@ _${storeName}_`.trim();
     setMarkLunasWalletId('');
   };
 
+  // ─── Pencarian & seleksi massal ─────────────────────────────────────────────
+  const filtered = orders.filter(o => {
+    if (onlyBelumLunas && o.paymentStatus !== 'belum_lunas') return false;
+    if (onlyProof && !isProofPending(o)) return false;
+    if (onlyPo && !o.poPeriodId) return false;
+    if (sideFilter.startsWith('status:') && o.status !== sideFilter.slice(7)) return false;
+    if (sideFilter === 'src:portal' && o.source !== 'portal') return false;
+    if (sideFilter === 'src:kasir' && o.source === 'portal') return false;
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
+    return o.customerName?.toLowerCase().includes(q)
+      || o.invoiceNo?.toLowerCase().includes(q)
+      || o.customerPhone?.toLowerCase().includes(q)
+      || o.trackingNo?.toLowerCase().includes(q);
+  });
+
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(o => selected.has(o.id));
+
   const [showBulkMarkLunas, setShowBulkMarkLunas] = useState(false);
   const [bulkMarkLunasWalletId, setBulkMarkLunasWalletId] = useState('');
   const [bulkMarkingLunas, setBulkMarkingLunas] = useState(false);
-  const belumLunasSelected = orders.filter(o => selected.has(o.id) && o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan');
+  const belumLunasSelected = selectedRows.filter(o => o.paymentStatus === 'belum_lunas' && o.status !== 'dibatalkan');
   const belumLunasBaruCount = belumLunasSelected.filter(o => o.status === 'baru' && (o.paidAmount ?? 0) === 0).length;
   const confirmBulkMarkLunas = async () => {
     if (!bulkMarkLunasWalletId || belumLunasSelected.length === 0) return;
@@ -833,19 +858,6 @@ _${storeName}_`.trim();
     else toast.error(`Hanya ${okCount} dari ${ids.length} pesanan berhasil ditandai lunas.`);
     setBulkMarkingLunas(false);
   };
-
-  // ─── Pencarian & seleksi massal ─────────────────────────────────────────────
-  const filtered = orders.filter(o => {
-    if (onlyBelumLunas && o.paymentStatus !== 'belum_lunas') return false;
-    if (onlyProof && !isProofPending(o)) return false;
-    if (onlyPo && !o.poPeriodId) return false;
-    if (!search.trim()) return true;
-    const q = search.trim().toLowerCase();
-    return o.customerName?.toLowerCase().includes(q)
-      || o.invoiceNo?.toLowerCase().includes(q)
-      || o.customerPhone?.toLowerCase().includes(q)
-      || o.trackingNo?.toLowerCase().includes(q);
-  });
 
   const proofPendingCount = orders.filter(isProofPending).length;
   const poCount = orders.filter(o => !!o.poPeriodId).length;
@@ -926,10 +938,10 @@ _${storeName}_`.trim();
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} pesanan yang dipilih? Stok yang sudah terpotong akan dikembalikan ke gudang. Tindakan ini tidak bisa diurungkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} pesanan yang dipilih? Stok yang sudah terpotong akan dikembalikan ke gudang. Tindakan ini tidak bisa diurungkan.`, danger: true })) return;
     setBulkDeleting(true);
-    const ids = [...selected];
+    const ids = selectedRows.map(o => o.id);
     const results = await Promise.all(ids.map(id => fetch(`${API}/api/orders/${id}`, { method: 'DELETE', headers }).then(r => r.ok).catch(() => false)));
     const deleted = results.filter(Boolean).length;
     await load(); if (deleted > 0) { bumpData('products', 'orders-tab'); bumpData('wallets', 'orders-tab'); }
@@ -1407,6 +1419,43 @@ _${storeName}_`.trim();
   const totalRevenue = activeOrders.reduce((s, o) => s + (o.total ?? 0), 0);
   const avgOrder     = activeOrders.length ? totalRevenue / activeOrders.length : 0;
 
+  // Isi menu di sidebar jendela: Status, Perlu perhatian, Jenis. Daftar dimuat penuh (`from=2000-01-01` = tanpa limit), jadi jumlah
+  // dari data termuat. Sidebar mengendalikan SATU filter (memilih item mereset yang lain); dari header (sidebar tersembunyi)
+  // beberapa bisa aktif bersamaan: activeId memakai prioritas Belum lunas > Bukti > PO > status/sumber, chip menyebut semuanya.
+  const n = (v: number) => (loading ? undefined : v);
+  const cnt = (f: (o: Order) => boolean) => n(orders.filter(f).length);
+  const STATUS_ITEMS = [['baru', 'Baru', ShoppingBag], ['selesai', 'Selesai', CheckCircle2], ['dibatalkan', 'Dibatalkan', Ban]] as const;
+  const sectionGroups: SectionGroup[] = [
+    { id: 'all', items: [{ id: 'all', label: 'Semua pesanan', Icon: LayoutGrid, count: n(orders.length) }] },
+    { id: 'status', label: 'Status', items: STATUS_ITEMS.map(([k, label, Icon]) => ({ id: `status:${k}`, label, Icon, count: cnt(o => o.status === k) })) },
+    { id: 'attn', label: 'Perlu perhatian', items: [
+      { id: 'attn:belumlunas', label: 'Belum lunas', Icon: AlertTriangle, count: cnt(o => o.paymentStatus === 'belum_lunas') },
+      { id: 'attn:proof', label: 'Bukti transfer menunggu', Icon: Receipt, count: n(proofPendingCount) },
+    ] },
+    { id: 'type', label: 'Jenis', items: [
+      { id: 'type:po', label: 'PO', Icon: FileClock, count: n(poCount) },
+      { id: 'src:kasir', label: 'Kasir', Icon: ShoppingCart, count: cnt(o => o.source !== 'portal') },
+      { id: 'src:portal', label: 'Website', Icon: Globe, count: cnt(o => o.source === 'portal') },
+    ] },
+  ];
+  const sideLabel = (id: string) => sectionGroups.flatMap(g => g.items).find(it => it.id === id)?.label ?? '';
+  const sideId = sideFilter === 'semua' ? null : sideFilter;
+  const activeId = onlyBelumLunas ? 'attn:belumlunas' : onlyProof ? 'attn:proof' : onlyPo ? 'type:po' : sideId ?? 'all';
+  const chipLabel = [onlyBelumLunas && 'Belum lunas', onlyProof && 'Bukti transfer menunggu', onlyPo && 'PO', sideId && sideLabel(sideId)].filter(Boolean).join(' · ');
+  const pickSection = (id: string) => {
+    setSelected(new Set()); resetPage();
+    setOnlyBelumLunas(id === 'attn:belumlunas');
+    setOnlyProof(id === 'attn:proof');
+    setOnlyPo(id === 'type:po');
+    setSideFilter(id.startsWith('status:') || id.startsWith('src:') ? id : 'semua');
+  };
+  const sections = useWindowSections({
+    label: 'Filter Pesanan', groups: sectionGroups, activeId: inChrome ? activeId : null, onSelect: pickSection,
+    title: chipLabel || undefined,
+    statusText: loading ? undefined : `${filtered.length} dari ${orders.length} pesanan${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+  const headerFilters = !(inChrome && sections.inSidebar);
+
   if (loading) return <PageLoader />;
 
   return (
@@ -1438,16 +1487,16 @@ _${storeName}_`.trim();
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama pelanggan, no. invoice, atau no. HP…"
             />
           </div>
         )}
-        {orders.length > 0 && (
+        {headerFilters && orders.length > 0 && (
           <button aria-pressed={onlyBelumLunas} aria-label="Belum lunas"
-            onClick={() => { setOnlyBelumLunas(v => !v); resetPage(); }}
+            onClick={() => { setOnlyBelumLunas(v => !v); setSelected(new Set()); resetPage(); }}
             className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
             style={{
               height: HEADER_BTN_H,
@@ -1458,9 +1507,9 @@ _${storeName}_`.trim();
             <AlertTriangle size={14} /> <span className="hidden sm:inline">Belum Lunas</span>
           </button>
         )}
-        {(proofPendingCount > 0 || onlyProof) && (
+        {headerFilters && (proofPendingCount > 0 || onlyProof) && (
           <button
-            onClick={() => { setOnlyProof(v => !v); resetPage(); }}
+            onClick={() => { setOnlyProof(v => !v); setSelected(new Set()); resetPage(); }}
             aria-pressed={onlyProof}
             className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
             style={{
@@ -1472,9 +1521,9 @@ _${storeName}_`.trim();
             <Receipt size={14} /> <span className="hidden sm:inline">Bukti menunggu cek</span> ({proofPendingCount})
           </button>
         )}
-        {(hasPoOrders || onlyPo) && (
+        {headerFilters && (hasPoOrders || onlyPo) && (
           <button
-            onClick={() => { setOnlyPo(v => !v); resetPage(); }}
+            onClick={() => { setOnlyPo(v => !v); setSelected(new Set()); resetPage(); }}
             aria-pressed={onlyPo}
             className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
             style={{
@@ -1530,6 +1579,8 @@ _${storeName}_`.trim();
         <EmptyAddCard label="Belum ada pesanan" hint="Pesanan dari Kasir maupun checkout Website akan muncul di sini otomatis." />
       ) : (
         <>
+          <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={activeId} onSelect={pickSection}
+            selectLabel="Filter pesanan" activeLabel={chipLabel} />
           {/* Select-all bar */}
           {paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
@@ -1539,7 +1590,7 @@ _${storeName}_`.trim();
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} pesanan di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} pesanan di halaman ini`}
               </span>
             </div>
           )}
@@ -1704,19 +1755,19 @@ _${storeName}_`.trim();
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
+      {selectedRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
-            <button onClick={() => exportExcel(orders.filter(o => selected.has(o.id)))} disabled={exporting}
+            <button onClick={() => exportExcel(selectedRows)} disabled={exporting}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exporting ? <Loader2 size={13} className="animate-spin" /> : <ExcelIcon size={13} />}
               Export
             </button>
-            <button onClick={() => exportPdf(orders.filter(o => selected.has(o.id)))} disabled={exportingPdf}
+            <button onClick={() => exportPdf(selectedRows)} disabled={exportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exportingPdf ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}
@@ -1727,7 +1778,7 @@ _${storeName}_`.trim();
                 className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
                 style={{ background: 'var(--success)', color: '#fff' }}>
                 <Check size={13} />
-                Tandai Lunas {belumLunasSelected.length < selected.size ? `(${belumLunasSelected.length})` : ''}
+                Tandai Lunas {belumLunasSelected.length < selectedRows.length ? `(${belumLunasSelected.length})` : ''}
               </button>
             )}
             <button onClick={bulkDelete} disabled={bulkDeleting}

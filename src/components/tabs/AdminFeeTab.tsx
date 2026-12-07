@@ -18,6 +18,7 @@ import PageLoader from '@/components/PageLoader';
 import { DateInput } from '@/components/DateTimeInput';
 import { formatRp, formatDate } from '@/lib/format';
 import Modal from '@/components/Modal';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 
 type Channel = 'online' | 'kasir' | 'consignment' | 'lapak';
 type FeeType = 'percent' | 'fixed' | 'monthly';
@@ -86,6 +87,11 @@ function toISO(d: Date) {
 }
 
 type SubTab = 'pengaturan' | 'laporan' | 'rekening';
+const SUB_TABS: { id: SubTab; label: string; Icon: SectionIcon }[] = [
+  { id: 'laporan', label: 'Laporan & Invoice', Icon: FileDown },
+  { id: 'pengaturan', label: 'Pengaturan Rate', Icon: Percent },
+  { id: 'rekening', label: 'Rekening Pembayaran', Icon: Landmark },
+];
 
 export default function AdminFeeTab({ creds }: { creds: string }) {
   const toast = useToast();
@@ -369,6 +375,13 @@ export default function AdminFeeTab({ creds }: { creds: string }) {
   // invoice selesai dimuat pertama kali. `booted` mencegah loader penuh muncul lagi saat refresh.
   const [booted, setBooted] = useState(false);
   useEffect(() => { if (!loadingRates && !loadingInvoices) setBooted(true); }, [loadingRates, loadingInvoices]);
+  // Sidebar jendela: 3 sub-tab (tanpa angka). onSelect = setSubTab seperti pill. Dipanggil sebelum early return.
+  const sections = useWindowSections({
+    label: 'Sub-menu Admin Fee',
+    groups: [{ id: 'adminfee', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon })) }],
+    activeId: subTab, onSelect: id => setSubTab(id as SubTab), title: SUB_TABS.find(t => t.id === subTab)?.label,
+  });
+
   if (!booted) return <PageLoader />;
 
   return (
@@ -389,9 +402,10 @@ export default function AdminFeeTab({ creds }: { creds: string }) {
         </div>
       </div>
 
-      {/* Sub-tabs */}
+      {/* Sub-tabs (di sidebar jendela bila tampil) */}
+      {!sections.inSidebar && (
       <div className="flex items-center gap-1 p-1 rounded-xl w-fit" style={{ background: 'var(--surface-2)' }}>
-        {([['laporan', 'Laporan & Invoice'], ['pengaturan', 'Pengaturan Rate'], ['rekening', 'Rekening Pembayaran']] as const).map(([id, label]) => (
+        {SUB_TABS.map(({ id, label }) => (
           <button key={id} onClick={() => setSubTab(id)}
             className="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors"
             style={{
@@ -403,6 +417,7 @@ export default function AdminFeeTab({ creds }: { creds: string }) {
           </button>
         ))}
       </div>
+      )}
 
       {subTab === 'pengaturan' && (
         <div className="space-y-4">
