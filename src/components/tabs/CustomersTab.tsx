@@ -673,7 +673,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
 
   const customerColumns: FinderColumn<Customer>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: c => <Checkbox checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} /> },
-    { key: 'name', header: 'Nama', width: 'minmax(140px, 1.2fr)', cell: c => (
+    { key: 'name', header: 'Nama', width: 'minmax(110px, 1.2fr)', cell: c => (
       <span className="inline-flex items-center gap-2 max-w-full align-middle">
         <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
           {initials(c.name)}
@@ -684,11 +684,11 @@ export default function CustomersTab({ creds }: { creds: string }) {
     { key: 'code', header: 'Kode', width: 'minmax(70px, 0.5fr)', hideBelow: 'lg', cell: c => (
       <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{c.code || '–'}</span>
     ) },
-    { key: 'type', header: 'Jenis', width: '96px', hideBelow: 'md', cell: c => (
+    { key: 'type', header: 'Jenis', width: '84px', hideBelow: 'md', cell: c => (
       <span className={`badge ${CUSTOMER_TYPE_MAP[c.type ?? 'personal'].cls} text-[10px]`}>{CUSTOMER_TYPE_MAP[c.type ?? 'personal'].label}</span>
     ) },
-    { key: 'phone', header: 'No. HP', width: 'minmax(100px, 0.8fr)', cell: c => <span style={{ color: 'var(--text-secondary)' }}>{c.phone || '–'}</span> },
-    { key: 'city', header: 'Kota', width: 'minmax(80px, 0.7fr)', hideBelow: 'md', cell: c => <span style={{ color: 'var(--text-secondary)' }}>{c.city || '–'}</span> },
+    { key: 'phone', header: 'No. HP', width: 'minmax(96px, 0.8fr)', cell: c => <span style={{ color: 'var(--text-secondary)' }}>{c.phone || '–'}</span> },
+    { key: 'city', header: 'Kota', width: 'minmax(70px, 0.7fr)', hideBelow: 'md', cell: c => <span style={{ color: 'var(--text-secondary)' }}>{c.city || '–'}</span> },
     { key: 'joined', header: 'Bergabung', width: '104px', hideBelow: 'lg', cell: c => <span style={{ color: 'var(--text-muted)' }}>{formatDate(c)}</span> },
     { key: 'actions', srLabel: 'Aksi', width: '104px', cell: renderCustomerActions },
   ];

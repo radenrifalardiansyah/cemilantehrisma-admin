@@ -758,7 +758,7 @@ export default function ResellersTab({ creds }: { creds: string }) {
       </div>
     ) },
     { key: 'joined', header: 'Bergabung', width: '100px', hideBelow: 'md', cell: r => <span style={{ color: 'var(--text-muted)' }}>{formatDate(r)}</span> },
-    { key: 'act', srLabel: 'Aksi', width: '140px', cell: r => (
+    { key: 'act', srLabel: 'Aksi', width: '156px', cell: r => (
       <div className="flex items-center gap-0.5">
         {r.status === 'pending' && (
           <>

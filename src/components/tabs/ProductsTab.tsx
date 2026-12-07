@@ -923,7 +923,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
         {!p.qrUrl && <span className="badge badge-gray text-[10px] flex-shrink-0 flex items-center gap-1"><QrCode size={9} /> No QR</span>}
       </span>
     ) },
-    { key: 'category', header: 'Kategori', width: 'minmax(90px, 0.7fr)', hideBelow: 'md', cell: p => (
+    { key: 'category', header: 'Kategori', width: 'minmax(90px, 0.7fr)', hideBelow: 'lg', cell: p => (
       <span style={{ color: 'var(--text-secondary)' }}>{p.category ? `${catEmoji(p.category)} ${catName(p.category)}` : '–'}</span>
     ) },
     { key: 'price', header: 'Harga', width: '96px', align: 'right', cell: p => <span className="tabular font-semibold" style={{ color: 'var(--accent)' }}>{formatRp(p.price)}</span> },

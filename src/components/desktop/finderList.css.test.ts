@@ -73,7 +73,7 @@ function need(cols: Col[], mode: 'md' | 'lg' | 'full', width: number) {
 }
 
 // Sudah meluap SEBELUM perubahan padding (nilai rapat 8px/10px): masalah lama, dicatat agar tidak hilang. `it.fails` = harus gagal; bila diperbaiki, hapus dari daftar.
-const KNOWN_OVERFLOW = new Set(['CustomersTab#1 lg', 'CustomersTab#1 full', 'ProductsTab#1 lg', 'SuppliersTab#1 md', 'SuppliersTab#1 lg', 'SuppliersTab#1 full', 'WalletsTab#1 lg']);
+const KNOWN_OVERFLOW = new Set<string>([]);
 
 const files = readdirSync(tabsDir).filter(f => /Tab\.tsx$/.test(f)).filter(f => readFileSync(join(tabsDir, f), 'utf8').includes('<FinderList') || /FinderColumn<.*\[\] = \[/.test(readFileSync(join(tabsDir, f), 'utf8')));
 

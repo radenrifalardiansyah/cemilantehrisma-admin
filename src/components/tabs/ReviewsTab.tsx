@@ -221,7 +221,7 @@ export default function ReviewsTab({ creds }: { creds: string }) {
         {r.approved ? 'Disetujui' : 'Menunggu'}
       </span>
     ) },
-    { key: 'actions', srLabel: 'Aksi', width: '124px', cell: r => (
+    { key: 'actions', srLabel: 'Aksi', width: '140px', cell: r => (
       <div className="flex items-center gap-0.5 justify-end">
         {r.approved ? (
           <button onClick={() => setApproved(r, false)} className="btn-ghost h-7 px-2 text-xs font-semibold flex items-center gap-1 whitespace-nowrap">

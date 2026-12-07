@@ -794,12 +794,12 @@ export default function WalletsTab({ creds }: { creds: string }) {
 
   const transferColumns: FinderColumn<Transfer>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: t => <Checkbox checked={transferSelected.has(t.id)} onChange={() => toggleTransferSelect(t.id)} /> },
-    { key: 'date', header: 'Tanggal', width: '100px', cell: t => <span style={{ color: 'var(--text-secondary)' }}>{formatDateDisplay(t.date)}</span> },
-    { key: 'route', header: 'Dari → Ke', width: 'minmax(160px, 1.3fr)', cell: t => {
+    { key: 'date', header: 'Tanggal', width: '92px', cell: t => <span style={{ color: 'var(--text-secondary)' }}>{formatDateDisplay(t.date)}</span> },
+    { key: 'route', header: 'Dari → Ke', width: 'minmax(130px, 1.3fr)', cell: t => {
       const route = `${walletName(t.fromWalletId)} → ${walletName(t.toWalletId)}`;
       return <span className="font-semibold truncate" title={route}>{route}</span>;
     } },
-    { key: 'note', header: 'Catatan', width: 'minmax(100px, 1fr)', hideBelow: 'md', cell: t => (
+    { key: 'note', header: 'Catatan', width: 'minmax(80px, 1fr)', hideBelow: 'md', cell: t => (
       <span title={t.note} style={{ color: 'var(--text-muted)' }}>{t.note || '–'}</span>
     ) },
     { key: 'closing', header: 'Closing', width: 'minmax(110px, 0.9fr)', hideBelow: 'lg', cell: t => (
@@ -807,7 +807,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
         ? <span className="inline-flex gap-1 align-middle max-w-full" style={{ overflow: 'hidden' }}><ClosingBadges links={t.closingLinks} /></span>
         : <span style={{ color: 'var(--text-muted)' }}>–</span>
     ) },
-    { key: 'amount', header: 'Jumlah', width: '110px', align: 'right', cell: t => <span className="font-bold tabular">{formatRp(t.amount)}</span> },
+    { key: 'amount', header: 'Jumlah', width: '100px', align: 'right', cell: t => <span className="font-bold tabular">{formatRp(t.amount)}</span> },
     { key: 'actions', srLabel: 'Aksi', width: '72px', cell: renderTransferActions },
   ];
 

@@ -573,7 +573,7 @@ export default function SuppliersTab({ creds }: { creds: string }) {
 
   const supplierColumns: FinderColumn<Supplier>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selected.has(s.id)} onChange={() => toggleSelect(s.id)} /> },
-    { key: 'name', header: 'Nama', width: 'minmax(140px, 1.2fr)', cell: s => (
+    { key: 'name', header: 'Nama', width: 'minmax(110px, 1.2fr)', cell: s => (
       <span className="inline-flex items-center gap-2 max-w-full align-middle">
         <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
           {initials(s.name)}
@@ -581,13 +581,13 @@ export default function SuppliersTab({ creds }: { creds: string }) {
         <span className="font-semibold truncate" title={s.name}>{s.name}</span>
       </span>
     ) },
-    { key: 'code', header: 'Kode', width: 'minmax(70px, 0.5fr)', cell: s => (
+    { key: 'code', header: 'Kode', width: 'minmax(60px, 0.5fr)', hideBelow: 'md', cell: s => (
       <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.code || '–'}</span>
     ) },
-    { key: 'pic', header: 'PIC', width: 'minmax(90px, 0.7fr)', cell: s => <span style={{ color: 'var(--text-secondary)' }} title={s.pic || undefined}>{s.pic || '–'}</span> },
-    { key: 'phone', header: 'No. HP', width: 'minmax(100px, 0.8fr)', cell: s => <span style={{ color: 'var(--text-secondary)' }}>{s.phone || '–'}</span> },
-    { key: 'address', header: 'Alamat', width: 'minmax(120px, 1.2fr)', hideBelow: 'md', cell: s => <span style={{ color: 'var(--text-muted)' }} title={s.address || undefined}>{s.address || '–'}</span> },
-    { key: 'joined', header: 'Bergabung', width: '104px', hideBelow: 'lg', cell: s => <span style={{ color: 'var(--text-muted)' }}>{formatDate(s)}</span> },
+    { key: 'pic', header: 'PIC', width: 'minmax(80px, 0.7fr)', cell: s => <span style={{ color: 'var(--text-secondary)' }} title={s.pic || undefined}>{s.pic || '–'}</span> },
+    { key: 'phone', header: 'No. HP', width: 'minmax(96px, 0.8fr)', cell: s => <span style={{ color: 'var(--text-secondary)' }}>{s.phone || '–'}</span> },
+    { key: 'address', header: 'Alamat', width: 'minmax(100px, 1.2fr)', hideBelow: 'lg', cell: s => <span style={{ color: 'var(--text-muted)' }} title={s.address || undefined}>{s.address || '–'}</span> },
+    { key: 'joined', header: 'Bergabung', width: '96px', hideBelow: 'lg', cell: s => <span style={{ color: 'var(--text-muted)' }}>{formatDate(s)}</span> },
     { key: 'actions', srLabel: 'Aksi', width: '104px', cell: renderSupplierActions },
   ];
 
