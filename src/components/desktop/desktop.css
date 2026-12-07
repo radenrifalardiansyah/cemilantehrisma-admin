@@ -462,7 +462,7 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 
 /* ── Daftar bergaya Finder (tampilan Daftar) / Explorer (Detail): FinderList, dirender tab hanya di bingkai sidebar + mode Tabel.
    Kolom = grid; kolom sekunder disembunyikan bertahap lewat container query pada lebar daftar (bukan lebar jendela, karena sidebar memakan ruang). ── */
-.dsk-win[data-chrome="sidebar"] .fl-list { container: fl / inline-size; font-size: 14px; color: var(--text-primary); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: clip; }
+.dsk-win[data-chrome="sidebar"] .fl-list { container: fl / inline-size; font-size: 13px; color: var(--text-primary); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: clip; }
 .dsk-win[data-chrome="sidebar"] .fl-head, .dsk-win[data-chrome="sidebar"] .fl-row { display: grid; grid-template-columns: var(--fl-cols); align-items: center; column-gap: 8px; padding: 0 10px; }
 .dsk-win[data-chrome="sidebar"] .fl-head { position: sticky; top: 0; z-index: 1; min-height: 40px; background: var(--surface-2); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .dsk-win[data-chrome="sidebar"] .fl-row { min-height: 48px; border-bottom: 1px solid var(--border-2); transition: background .12s; }
