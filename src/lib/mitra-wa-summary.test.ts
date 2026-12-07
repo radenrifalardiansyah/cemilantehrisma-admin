@@ -41,4 +41,11 @@ describe('buildRecapsWaSummary', () => {
     expect(m).toMatch(/Belum lunas Rp\s?50\.000/);
     expect(m).toContain('Total semua mitra : 11 pcs');
   });
+  it('mitra tanpa penjualan (hanya retur/kosong) dilewati dengan catatan', () => {
+    const kosong = { ...rc('Masmus 4', 0, 0, 'lunas', 5), items: [{ productName: 'Mie', qtySold: 0, revenue: 0 }] };
+    const m = buildRecapsWaSummary({ storeName: 'Toko', generatedAt: 'x', recaps: [rc('Masmus 2', 6, 54000, 'lunas', 1), kosong] });
+    expect(m).not.toContain('Masmus 4');
+    expect(m).toContain('1 mitra tanpa penjualan');
+    expect(m).toContain('Total semua mitra : 6 pcs');
+  });
 });

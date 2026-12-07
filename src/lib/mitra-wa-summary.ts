@@ -72,7 +72,10 @@ export function buildRecapsWaSummary(opts: { storeName: string; recaps: SummaryR
     const k = r.locationId ?? r.locationName;
     byMitra.set(k, [...(byMitra.get(k) ?? []), r]);
   }
-  const groups = [...byMitra.values()].sort((a, b) => a[0].locationName.localeCompare(b[0].locationName, 'id', { numeric: true, sensitivity: 'base' }));
+  const sortedGroups = [...byMitra.values()].sort((a, b) => a[0].locationName.localeCompare(b[0].locationName, 'id', { numeric: true, sensitivity: 'base' }));
+  // Mitra tanpa penjualan (rekap hanya retur/kosong) tidak dicantumkan, seperti ringkasan Laporan Harian Mitra.
+  const groups = sortedGroups.filter(rs => rs.some(r => r.items.some(it => it.qtySold > 0) || r.totalRevenue > 0));
+  const skipped = sortedGroups.length - groups.length;
   let totalPcs = 0, totalRp = 0;
   const blocks = groups.map((rs, i) => {
     const prod = new Map<string, { pcs: number; rp: number }>();
@@ -96,5 +99,5 @@ export function buildRecapsWaSummary(opts: { storeName: string; recaps: SummaryR
     const note = paymentNote(pay);
     return [`*${i + 1}. ${rs[0].locationName}*`, ...(days.length ? [`Periode : ${periodShort(days[0], days[days.length - 1])}`] : []), ...lines, `Total   : ${pcs} pcs · *${formatRp(rp)}*`, ...(note ? [note] : [])].join('\n');
   });
-  return [`*${opts.storeName.toUpperCase()}*`, SEP, '*Rekap Penjualan Mitra*', `Dibuat: ${opts.generatedAt}`, '', blocks.join('\n\n'), '', SEP, `*Total semua mitra : ${totalPcs} pcs · ${formatRp(totalRp)}*`].join('\n');
+  return [`*${opts.storeName.toUpperCase()}*`, SEP, '*Rekap Penjualan Mitra*', `Dibuat: ${opts.generatedAt}`, '', blocks.join('\n\n'), ...(skipped > 0 ? ['', `_${skipped} mitra tanpa penjualan di periode ini tidak dicantumkan._`] : []), '', SEP, `*Total semua mitra : ${totalPcs} pcs · ${formatRp(totalRp)}*`].join('\n');
 }
