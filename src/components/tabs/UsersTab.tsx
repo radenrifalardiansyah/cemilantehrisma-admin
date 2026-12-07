@@ -27,7 +27,8 @@ import { HEADER_BTN_H } from '@/lib/ui-constants';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useOnDataRevision } from '@/lib/data-sync';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
@@ -58,11 +59,12 @@ function formatDate(u: AppUser) {
   return '–';
 }
 
-function Checkbox({ checked, indeterminate, disabled, onChange }: {
-  checked: boolean; indeterminate?: boolean; disabled?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, disabled, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; disabled?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); if (!disabled) onChange(); }}
       disabled={disabled}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors disabled:opacity-30"
@@ -97,6 +99,7 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('users');
+  const finder = useFinderList(view);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting,   setExporting]   = useState(false);
@@ -417,6 +420,63 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
     statusText: loading ? undefined : `${filtered.length} dari ${users.length} pengguna${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
   });
 
+  // Kolom daftar Finder/Explorer. Identitas (nama, @username, email, badge 2FA/TTD/Anda) ada di sel utama sehingga tetap terlihat di lebar sempit;
+  // peran tidak disembunyikan. Hanya 'Terdaftar' yang hilang di bawah 760px (tanggal tidak kritis).
+  const userColumns: FinderColumn<AppUser>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: u => can('delete') ? (
+      <Checkbox label={`Pilih ${u.username}`} checked={selected.has(u.username)} disabled={isSelf(u.username)} onChange={() => toggleSelect(u.username)} />
+    ) : null },
+    { key: 'user', header: 'Pengguna', width: 'minmax(150px, 1.6fr)', cell: u => (
+      <span className="flex items-center gap-2 min-w-0">
+        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+          {u.username.slice(0, 2).toUpperCase()}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="font-semibold truncate" title={u.fullName || u.username}>{u.fullName || u.username}</span>
+            {isSelf(u.username) && <span className="badge badge-gray flex-shrink-0">Anda</span>}
+            {u.twoFactor && <span className="badge badge-green flex-shrink-0">2FA</span>}
+            {u.signature && <span className="badge badge-blue flex-shrink-0">TTD</span>}
+          </span>
+          <span className="block text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+            {[u.fullName ? `@${u.username}` : null, u.email].filter(Boolean).join(' · ') || '–'}
+          </span>
+        </span>
+      </span>
+    ) },
+    { key: 'role', header: 'Peran', width: '112px', cell: u => <span className="badge badge-amber text-[10px] max-w-full truncate" title={roleName(u.role)}>{roleName(u.role)}</span> },
+    { key: 'joined', header: 'Terdaftar', width: '104px', hideBelow: 'lg', cell: u => <span style={{ color: 'var(--text-muted)' }}>{formatDate(u)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '104px', cell: u => {
+      const self = isSelf(u.username);
+      const isDeleting = deletingId === u.username;
+      return (
+        <div className="flex items-center gap-0.5 justify-end">
+          {can('edit') && u.twoFactor && !self && (
+            <Tooltip label="Reset 2FA">
+              <button aria-label="Reset 2FA" onClick={() => resetTwoFactor(u)} className="btn-ghost p-1.5" style={{ color: 'var(--text-muted)' }}>
+                <ShieldCheck size={13} />
+              </button>
+            </Tooltip>
+          )}
+          {can('edit') && (
+            <Tooltip label="Edit">
+              <button aria-label="Edit" onClick={() => openEdit(u)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}>
+                <Pencil size={13} />
+              </button>
+            </Tooltip>
+          )}
+          {can('delete') && (
+            <Tooltip label={self ? 'Tidak dapat menghapus akun sendiri' : 'Hapus'}>
+              <button aria-label={`Hapus ${u.username}`} onClick={() => del(u)} disabled={isDeleting || self} className="btn-ghost p-1.5 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+                {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      );
+    } },
+  ];
+
   if (loading) return <PageLoader />;
 
   return (
@@ -472,6 +532,7 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
           {can('delete') && paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
               <Checkbox
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
                 checked={selectablePage.length > 0 && selectablePage.every(u => selected.has(u.username))}
                 indeterminate={selectablePage.some(u => selected.has(u.username)) && !selectablePage.every(u => selected.has(u.username))}
                 disabled={selectablePage.length === 0}
@@ -487,6 +548,9 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada pengguna yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar pengguna" style={finder} rows={paginated} rowKey={u => u.username} columns={userColumns}
+              rowState={u => ({ selected: selected.has(u.username) })} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((u, idx) => {

@@ -14,7 +14,8 @@ import { pdf } from '@react-pdf/renderer';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { buildLedgerGroups, ledgerActiveId, ledgerActiveLabel, ledgerCategoryOf, ledgerPick, LEDGER_NONE_CATEGORY } from '@/components/tabs/ledgerSections';
@@ -83,11 +84,12 @@ function formatDateDisplay(iso: string, createdAt?: { seconds: number } | null) 
   return `${dateStr}, ${timeStr}`;
 }
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -177,6 +179,7 @@ export default function IncomeTab({ creds }: { creds: string }) {
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('income');
+  const finder = useFinderList(view);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -521,6 +524,52 @@ export default function IncomeTab({ creds }: { creds: string }) {
 
   if (loading) return <PageLoader />;
 
+  // Kolom daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Handler/aksi sama dengan baris lama.
+  // Info penting (tanggal, kategori, dompet, jumlah) tidak ada yang bergantung pada kolom hideBelow: tidak ada kolom yang disembunyikan,
+  // total lebar minimum ~544px (<560px); kategori + dompet ada di baris kedua sel Keterangan.
+  const rowColumns: FinderColumn<Income>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => r.auto
+      ? <Lock size={13} role="img" aria-label="Otomatis dari pesanan/rekap; tidak dapat dipilih" style={{ color: 'var(--text-muted)' }} />
+      : <Checkbox checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} label={`Pilih pemasukan ${r.description} (${r.date})`} /> },
+    { key: 'desc', header: 'Keterangan', width: 'minmax(160px, 1fr)', cell: r => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="font-semibold truncate min-w-0" title={r.description}>{r.description}</span>
+          {r.auto && <span className="badge badge-blue text-[10px] flex-shrink-0">Otomatis</span>}
+        </div>
+        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          {r.category || '–'}{walletNameOf(r.walletId) ? ` · ${walletNameOf(r.walletId)}` : ''}
+        </div>
+      </div>
+    ) },
+    { key: 'date', header: 'Tanggal', width: '96px', cell: r => <span title={formatDateDisplay(r.date, r.createdAt)} style={{ color: 'var(--text-muted)' }}>{formatDateDisplay(r.date)}</span> },
+    { key: 'amount', header: 'Jumlah', width: '100px', align: 'right', cell: r => <span className="font-bold tabular" style={{ color: 'var(--success)' }}>+{formatRp(r.amount)}</span> },
+    { key: 'act', srLabel: 'Aksi', width: '112px', cell: r => (
+      <div className="flex items-center gap-0.5">
+        {!r.auto && (
+          <>
+            <Tooltip label="Edit">
+              <button aria-label="Edit" onClick={() => openEdit(r)} className="btn-ghost" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button>
+            </Tooltip>
+            <Tooltip label="Hapus">
+              <button aria-label="Hapus" onClick={() => del(r)} disabled={deletingId === r.id} className="btn-ghost disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+                {deletingId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+              </button>
+            </Tooltip>
+          </>
+        )}
+        {r.note && (
+          <Tooltip label="Catatan">
+            <button aria-label="Catatan" aria-expanded={expandedId === r.id} onClick={() => setExpandedId(expandedId === r.id ? null : r.id)} className="btn-ghost">
+              <ChevronRight size={13} style={{ transform: expandedId === r.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+            </button>
+          </Tooltip>
+        )}
+        <RecordHistoryButton open={historyId === r.id} onToggle={() => toggleHistory(r.id)} />
+      </div>
+    ) },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-5">
 
@@ -639,6 +688,7 @@ export default function IncomeTab({ creds }: { creds: string }) {
                   checked={selectableIds.length > 0 && selectableIds.every(id => selected.has(id))}
                   indeterminate={selectableIds.some(id => selected.has(id)) && !selectableIds.every(id => selected.has(id))}
                   onChange={togglePageAll}
+                  label={finder ? 'Pilih semua di halaman ini' : undefined}
                 />
                 <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                   {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} pemasukan di halaman ini`}
@@ -651,6 +701,20 @@ export default function IncomeTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada pemasukan yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar pemasukan" style={finder} rows={paginated} rowKey={r => r.id} columns={rowColumns}
+              rowState={r => ({ selected: selected.has(r.id) })}
+              detail={r => (expandedId === r.id && r.note) || historyId === r.id ? (
+                <>
+                  {expandedId === r.id && r.note && (
+                    <div className="px-4 pb-4 pt-2" style={{ background: 'var(--surface-2)' }}>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5" style={{ color: 'var(--text-muted)' }}>Catatan</p>
+                      <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{r.note}</p>
+                    </div>
+                  )}
+                  {historyId === r.id && <RecordHistoryPanel creds={creds} entity="income" entityId={r.id} />}
+                </>
+              ) : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((i, idx) => {
