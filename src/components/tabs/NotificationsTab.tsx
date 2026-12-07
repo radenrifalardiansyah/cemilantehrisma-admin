@@ -13,7 +13,8 @@ import { TYPE_LABEL, fullTime } from '@/components/NotificationDetailModal';
 import { useToast } from '@/components/Toast';
 import { TYPE_ICON, READ_FILTERS, markAllNotificationsRead, timeAgo, type NotificationDoc, type ReadFilter } from '@/components/NotificationBell';
 import PageLoader from '@/components/PageLoader';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
@@ -62,6 +63,7 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
   // Isi menu di sidebar jendela: Semua / Belum dibaca / Sudah dibaca. Filter murni di klien atas data yang sudah dimuat
   // provider (tanpa baca Firestore tambahan); jumlah = jumlah yang sudah dimuat (bisa ada notifikasi lama yang belum dimuat).
   const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const initialLoading = loading && notifications.length === 0;
   const READ_LABEL: Record<ReadFilter, string> = { all: 'Semua notifikasi', unread: 'Belum dibaca', read: 'Sudah dibaca' };
   const sectionGroups: SectionGroup[] = [{ id: 'read', items: READ_FILTERS.map(f => ({
@@ -79,6 +81,45 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
     if (!n.readBy?.includes(username)) markRead(n.id);
     setExpandedId(cur => (cur === n.id ? null : n.id));
   };
+
+  // Kolom daftar Finder/Explorer. Status baca (titik + teks sr-only), jenis (badge), judul dan pesan ada di sel utama, waktu punya
+  // kolom sendiri yang tidak disembunyikan; tujuan (tautan) dan pembuat ada di detail yang dibuka lewat tombol aksi. Muat di 560px.
+  const notifColumns: FinderColumn<NotificationDoc>[] = [
+    { key: 'state', srLabel: 'Status baca', width: '16px', cell: n => !n.readBy?.includes(username)
+      ? <><span className="block w-2 h-2 rounded-full" aria-hidden="true" style={{ background: 'var(--accent)' }} /><span className="dsk-sr">Belum dibaca</span></>
+      : <span className="dsk-sr">Sudah dibaca</span> },
+    { key: 'notif', header: 'Notifikasi', width: 'minmax(170px, 1fr)', cell: n => {
+      const Icon = TYPE_ICON[n.type] ?? Bell;
+      const isRead = n.readBy?.includes(username);
+      return (
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="w-6 h-6 rounded-md flex-shrink-0 flex items-center justify-center" aria-hidden="true" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}>
+            <Icon size={13} />
+          </span>
+          <span className="block min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className={`${isRead ? 'font-medium' : 'font-bold'} truncate`} title={n.title}>{n.title}</span>
+              <span className="badge badge-gray flex-shrink-0 whitespace-nowrap">{TYPE_LABEL[n.type] ?? n.type}</span>
+            </span>
+            <span className="block text-[11px] truncate" title={n.message} style={{ color: 'var(--text-secondary)' }}>{n.message}</span>
+          </span>
+        </span>
+      );
+    } },
+    { key: 'time', header: 'Waktu', width: '84px', cell: n => <span className="text-[11px] whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{timeAgo(n.createdAt)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '32px', cell: n => {
+      const expanded = expandedId === n.id;
+      return (
+        <div className="flex justify-end">
+          <Tooltip label={expanded ? 'Tutup detail' : 'Lihat detail'}>
+            <button aria-label={expanded ? `Tutup detail ${n.title}` : `Lihat detail ${n.title}`} aria-expanded={expanded} onClick={() => handleClick(n)} className="btn-ghost p-1.5">
+              <ChevronRight size={13} style={{ transform: expanded ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+            </button>
+          </Tooltip>
+        </div>
+      );
+    } },
+  ];
 
   // Muatan awal: loader saja — pencarian/filter/tombol baru tampil setelah datanya ada.
   if (loading && notifications.length === 0) return <PageLoader />;
@@ -149,6 +190,9 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada notifikasi yang cocok.</p>
               </div>
             )
+          ) : finder ? (
+            <FinderList label="Daftar notifikasi" style={finder} rows={paginated} rowKey={n => n.id} columns={notifColumns}
+              detail={n => expandedId === n.id ? <NotificationRowDetail n={n} onOpen={onOpenNotification} /> : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((n, idx) => {

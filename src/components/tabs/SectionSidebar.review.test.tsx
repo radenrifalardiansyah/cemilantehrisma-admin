@@ -94,7 +94,7 @@ describe('Reseller: seleksi tidak hidup lagi setelah filter dilonggarkan (celah)
     const rs = (id: string, name: string, status: string) => ({ id, name, phone: '0812', status });
     kit = setupKit({ '/api/resellers': { resellers: [rs('r1', 'Reseller Alfa', 'pending'), rs('r2', 'Reseller Delta', 'rejected')] }, '/api/customers': { customers: [] }, '/api/master-banks': { banks: [] } });
     await kit.show(<ResellersTab creds="x" />, { label: 'Reseller' });
-    const checkbox = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.className.includes('w-[18px]') && b.closest('.card') && !b.closest('.card')!.textContent?.includes('di halaman ini'))!;
+    const checkbox = () => (document.querySelector<HTMLElement>('.fl-row [aria-label^="Pilih reseller "]') ?? [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.className.includes('w-[18px]') && b.closest('.card') && !b.closest('.card')!.textContent?.includes('di halaman ini')))!;
     await click(checkbox());
     expect(document.body.textContent).toContain('1 dipilih');
     await click(sec('status:rejected'));

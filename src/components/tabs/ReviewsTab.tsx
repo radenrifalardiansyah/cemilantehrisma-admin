@@ -11,7 +11,8 @@ import PageSizeSelect from '@/components/PageSizeSelect';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import PageLoader from '@/components/PageLoader';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
@@ -44,11 +45,12 @@ function Stars({ rating }: { rating: number }) {
   );
 }
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -79,6 +81,7 @@ export default function ReviewsTab({ creds }: { creds: string }) {
   const [pageSize, setPageSize] = useState(20);
   const [view, setView] = useViewMode('reviews');
   const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -178,6 +181,66 @@ export default function ReviewsTab({ creds }: { creds: string }) {
     statusText: initialLoading ? undefined : `${filtered.length} dari ${reviews.length} ulasan${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
   });
 
+  const selectAllBar = (
+    <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
+      <Checkbox
+        label={finder ? 'Pilih semua di halaman ini' : undefined}
+        checked={paginated.every(r => selected.has(r.id))}
+        indeterminate={paginated.some(r => selected.has(r.id)) && !paginated.every(r => selected.has(r.id))}
+        onChange={togglePageAll}
+      />
+      <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+        {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} ulasan di halaman ini`}
+      </span>
+    </div>
+  );
+
+  // Kolom daftar Finder/Explorer. Nama + tanggal + isi ulasan (satu baris, penuh di tooltip) ada di sel utama, rating dan status tidak
+  // pernah disembunyikan; total lebar minimum muat di 560px. Tampilan Kartu tetap menampilkan isi ulasan utuh.
+  const reviewColumns: FinderColumn<StorefrontReview>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => (
+      <Checkbox label={`Pilih ulasan ${r.customerName || '(tanpa nama)'}`} checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} />
+    ) },
+    { key: 'review', header: 'Ulasan', width: 'minmax(150px, 1fr)', cell: r => (
+      <span className="block min-w-0">
+        <span className="flex items-baseline gap-2 min-w-0">
+          <span className="font-semibold truncate" title={r.customerName || undefined}>{r.customerName || '(tanpa nama)'}</span>
+          <span className="text-[11px] flex-shrink-0 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{formatDate(r)}</span>
+        </span>
+        {r.comment && <span className="block text-[11px] truncate" title={r.comment} style={{ color: 'var(--text-secondary)' }}>{r.comment}</span>}
+      </span>
+    ) },
+    { key: 'rating', header: 'Rating', width: '80px', cell: r => <span role="img" aria-label={`Rating ${r.rating ?? 0} dari 5`}><Stars rating={r.rating ?? 0} /></span> },
+    { key: 'status', header: 'Status', width: '84px', cell: r => (
+      <span
+        className="px-2 py-0.5 rounded-full text-[11px] font-semibold flex-shrink-0 whitespace-nowrap"
+        style={r.approved
+          ? { background: 'var(--success-bg, #DCFCE7)', color: 'var(--success, #16A34A)' }
+          : { background: 'var(--warning-bg, #FEF3C7)', color: 'var(--warning, #D97706)' }}
+      >
+        {r.approved ? 'Disetujui' : 'Menunggu'}
+      </span>
+    ) },
+    { key: 'actions', srLabel: 'Aksi', width: '124px', cell: r => (
+      <div className="flex items-center gap-0.5 justify-end">
+        {r.approved ? (
+          <button onClick={() => setApproved(r, false)} className="btn-ghost h-7 px-2 text-xs font-semibold flex items-center gap-1 whitespace-nowrap">
+            <X size={13} /> Sembunyikan
+          </button>
+        ) : (
+          <button onClick={() => setApproved(r, true)} className="btn-primary h-7 px-2.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap">
+            <Check size={13} /> Setujui
+          </button>
+        )}
+        <Tooltip label="Hapus ulasan">
+          <button aria-label={`Hapus ulasan ${r.customerName || '(tanpa nama)'}`} onClick={() => handleDelete(r)} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}>
+            <Trash2 size={13} />
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
+
   // Muatan awal: loader saja — pencarian/filter/tombol baru tampil setelah datanya ada.
   if (loading && reviews.length === 0) return <PageLoader />;
 
@@ -237,18 +300,15 @@ export default function ReviewsTab({ creds }: { creds: string }) {
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada ulasan yang cocok.</p>
               </div>
             )
+          ) : finder ? (
+            <div className="space-y-2">
+              {selectAllBar}
+              <FinderList label="Daftar ulasan" style={finder} rows={paginated} rowKey={r => r.id} columns={reviewColumns}
+                rowState={r => ({ selected: selected.has(r.id) })} />
+            </div>
           ) : view === 'table' ? (
             <div className="space-y-2">
-              <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
-                <Checkbox
-                  checked={paginated.every(r => selected.has(r.id))}
-                  indeterminate={paginated.some(r => selected.has(r.id)) && !paginated.every(r => selected.has(r.id))}
-                  onChange={togglePageAll}
-                />
-                <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} ulasan di halaman ini`}
-                </span>
-              </div>
+              {selectAllBar}
               <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((r, idx) => {
                 const isSelected = selected.has(r.id);

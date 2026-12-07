@@ -16,7 +16,8 @@ import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import FilterSelect from '@/components/FilterSelect';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { useToast } from '@/components/Toast';
@@ -32,11 +33,12 @@ import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useOnDataRevision } from '@/lib/data-sync';
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -161,6 +163,7 @@ export default function ResellersTab({ creds }: { creds: string }) {
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('resellers');
   const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkStatusUpdating, setBulkStatusUpdating] = useState(false);
@@ -739,6 +742,51 @@ export default function ResellersTab({ creds }: { creds: string }) {
 
   if (loading) return <PageLoader />;
 
+  // Kolom daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Handler/aksi sama dengan baris lama.
+  // Info penting (nama, status, jenis, HP, kota) semuanya di sel Reseller; hanya 'Bergabung' (juga ada di detail) disembunyikan di <560px.
+  // Lebar minimum (kolom md): 24+220+140 + 2*8 gap + 20 padding = 420px (<560px).
+  const rowColumns: FinderColumn<Reseller>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => <Checkbox checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} label={`Pilih reseller ${r.name}`} /> },
+    { key: 'name', header: 'Reseller', width: 'minmax(220px, 1fr)', cell: r => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="font-semibold truncate min-w-0" title={r.name}>{r.name}</span>
+          <span className={`badge ${STATUS_MAP[r.status].cls} text-[10px] flex-shrink-0`}>{STATUS_MAP[r.status].label}</span>
+          <span className={`badge ${CUSTOMER_TYPE_MAP[r.type ?? 'personal'].cls} text-[10px] flex-shrink-0`}>{CUSTOMER_TYPE_MAP[r.type ?? 'personal'].label}</span>
+        </div>
+        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{[r.phone, r.city].filter(Boolean).join(' · ') || '–'}</div>
+      </div>
+    ) },
+    { key: 'joined', header: 'Bergabung', width: '100px', hideBelow: 'md', cell: r => <span style={{ color: 'var(--text-muted)' }}>{formatDate(r)}</span> },
+    { key: 'act', srLabel: 'Aksi', width: '140px', cell: r => (
+      <div className="flex items-center gap-0.5">
+        {r.status === 'pending' && (
+          <>
+            <Tooltip label="Setujui">
+              <button aria-label="Setujui" onClick={() => updateStatus(r.id, 'approved')} className="btn-ghost" style={{ color: 'var(--success)' }}><Check size={13} /></button>
+            </Tooltip>
+            <Tooltip label="Tolak">
+              <button aria-label="Tolak" onClick={() => updateStatus(r.id, 'rejected')} className="btn-ghost" style={{ color: 'var(--danger)' }}><X size={13} /></button>
+            </Tooltip>
+          </>
+        )}
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEdit(r)} className="btn-ghost" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button aria-label="Hapus" onClick={() => del(r.id, r.name)} disabled={deletingId === r.id} className="btn-ghost disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            {deletingId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+        <Tooltip label={expandedId === r.id ? 'Sembunyikan detail' : 'Lihat detail'}>
+          <button aria-label={expandedId === r.id ? 'Sembunyikan detail' : 'Lihat detail'} aria-expanded={expandedId === r.id} onClick={() => setExpandedId(expandedId === r.id ? null : r.id)} className="btn-ghost">
+            <ChevronRight size={13} style={{ transform: expandedId === r.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-5">
 
@@ -844,6 +892,7 @@ export default function ResellersTab({ creds }: { creds: string }) {
                 checked={paginated.every(r => selected.has(r.id))}
                 indeterminate={paginated.some(r => selected.has(r.id)) && !paginated.every(r => selected.has(r.id))}
                 onChange={togglePageAll}
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} reseller di halaman ini`}
@@ -855,6 +904,10 @@ export default function ResellersTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada reseller yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar reseller" style={finder} rows={paginated} rowKey={r => r.id} columns={rowColumns}
+              rowState={r => ({ selected: selected.has(r.id) })}
+              detail={r => expandedId === r.id ? <ResellerDetail r={r} /> : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((r, idx) => {

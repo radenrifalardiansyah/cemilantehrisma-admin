@@ -59,7 +59,7 @@ describe('Reseller: sidebar jendela', () => {
   });
   it('seleksi dibersihkan saat filter berubah', async () => {
     await kit.show(tab, L);
-    const checkbox = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.className.includes('w-[18px]') && b.closest('.card') && !b.closest('.card')!.textContent?.includes('di halaman ini'));
+    const checkbox = () => document.querySelector<HTMLElement>('.fl-row [aria-label^="Pilih reseller "]') ?? [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.className.includes('w-[18px]') && b.closest('.card') && !b.closest('.card')!.textContent?.includes('di halaman ini'));
     expect(checkbox()).toBeTruthy();
     await click(checkbox()!);
     expect(text()).toContain('1 dipilih');
