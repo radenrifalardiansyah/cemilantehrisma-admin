@@ -21,6 +21,7 @@ npm run lint
 `FIREBASE_SERVICE_ACCOUNT` (JSON) · `NEXT_PUBLIC_FIREBASE_*` · `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` /
 `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` · `CLOUDINARY_*` · `REVALIDATE_SECRET` · `NEXT_PUBLIC_API_URL`
 (alamat website pelanggan) · `CRON_SECRET` (hanya untuk endpoint pengingat piutang).
+`PDF_LEGACY_LINKS` (opsional, lihat "Tautan PDF publik" di bawah).
 
 ## Arsitektur singkat
 - **Postgres (Supabase)**: semua data bisnis — pesanan, stok, dompet, voucher, dsb. Skema diubah lewat skrip di `scripts/`.
@@ -70,3 +71,12 @@ menulis ke produksi (termasuk notifikasi push ke HP admin). Cara aman yang dipak
   Pendapatan di Laporan Keuangan tetap diakui saat pesanan lunas penuh.
 - **Stok opname**: selisih dicatat di buku stok (`kind = 'opname'`, dinilai pada Harga Modal) dan ikut Laba Bersih.
 - **Link invoice publik** memuat token (`?t=`); invoice lama tanpa token tetap terbuka agar link yang sudah terkirim tidak putus.
+- **Tautan PDF publik (`/m/<jenis>/<kode>/<tanda tangan>`)**: untuk nota kirim, rekap, invoice mitra, invoice pesanan, dan nota
+  pembelian bahan baku. Tanda tangan HMAC memakai `JWT_SECRET` (`src/lib/signed-pdf-link.ts`); tautan dibuat lewat
+  `POST /api/pdf-link` (butuh login + izin lihat fitur terkait) dan diverifikasi sebelum menyentuh database. Tanpa `JWT_SECRET`,
+  pembuatan dan verifikasi gagal tertutup. Rute lama (`/api/.../pdf` dengan id mentah) masih terbuka agar tautan yang sudah
+  terkirim tidak mati; setelah tautan lama tidak dipakai lagi, set `PDF_LEGACY_LINKS=off` di hosting supaya rute lama menolak akses
+  langsung (hanya `/m` yang boleh memanggilnya). PO supplier memakai token sendiri (`?t=`), Daftar Belanja dan Closing memakai `/b` dan `/c`.
+- **Hemat kuota**: notifikasi dibaca 100 terbaru per sesi (riwayat penuh dimuat atas permintaan) dan notifikasi >90 hari dihapus
+  oleh cron harian `payables-due`; polling berhenti saat tab tersembunyi atau jendela dikecilkan; PDF publik di-cache CDN 60 detik
+  dan gambar logo/tanda tangan di memori instance 1 jam.
