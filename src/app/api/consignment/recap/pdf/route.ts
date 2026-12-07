@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="rekap-konsinyasi-${ids.length > 1 ? 'gabungan' : ids[0]}.pdf"`,
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'public, max-age=0, s-maxage=60', // CDN Vercel menahan 60 dtk: tautan WA dibuka/dipratinjau berulang tidak merender ulang; data tetap segar dalam semenit
       },
     });
   } catch (err) {

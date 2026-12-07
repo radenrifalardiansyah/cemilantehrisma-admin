@@ -50,7 +50,7 @@ import { useBumpData } from '@/lib/data-sync';
 // /api/orders is Postgres-backed and cached 15s server-side, so polling for new orders here
 // is safe. 30s (vs Kasir's 20s) — this list is the full order history, not just a product
 // catalog, so each tick moves more data over the wire.
-const ORDERS_POLL_MS = 30_000;
+const ORDERS_POLL_MS = 60_000;
 
 interface OrderItem { productId?: string; name: string; weight: string; qty: number; price: number; subtotal: number; }
 interface Order {

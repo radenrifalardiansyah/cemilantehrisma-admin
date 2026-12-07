@@ -42,7 +42,7 @@ import { buildPoCatalog, poIssueMessage, poMaxQty, type PoActivePeriod, type PoI
 
 // /api/products is Postgres-backed and cached 15s server-side, so polling here just keeps
 // the register's stock/harga fresh while Kasir stays open — no Firestore quota to worry about.
-const STOCK_POLL_MS = 20_000;
+const STOCK_POLL_MS = 30_000;
 
 
 // Ingat dompet terakhir dipakai per metode pembayaran (localStorage saja) supaya kasir

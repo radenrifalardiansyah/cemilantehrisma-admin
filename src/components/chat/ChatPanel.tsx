@@ -26,7 +26,7 @@ interface Props {
 
 // Was 10s — this scans the entire `users` collection on every call, so it's the poll
 // most sensitive to team size. Panel is also only mounted while the widget is open.
-const PRESENCE_POLL_MS = 20_000;
+const PRESENCE_POLL_MS = 30_000;
 
 export default function ChatPanel({ username, avatar, creds, canKick, accounts, initialActiveRoom, unreadRoomIds, onRefreshUnread, closing, onClose }: Props) {
   // Seeded once from a resolved deep link (push notification click, see ChatWidget.tsx) —

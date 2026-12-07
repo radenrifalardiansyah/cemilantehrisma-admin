@@ -12,11 +12,25 @@ import { alertMessage, summarizePayables } from '@/lib/payables-core';
 // Dedup ATOMIK: satu dokumen per hari kalender WIB (cronState_payablesDue/{yyyy-mm-dd}) dibuat dengan create() SEBELUM
 // mengirim — pemicu serentak hanya satu yang menang. Bila notify gagal, penanda dihapus (agar percobaan ulang bisa jalan)
 // dan rute mengembalikan 500. `?force=1` melewati penanda (uji manual).
+const NOTIFICATION_RETENTION_DAYS = 90;
+async function purgeOldNotifications(db: ReturnType<typeof getDb>) {
+  const cutoff = new Date(Date.now() - NOTIFICATION_RETENTION_DAYS * 86_400_000);
+  const snap = await db.collection('notifications').where('createdAt', '<', cutoff).orderBy('createdAt', 'asc').limit(400).get();
+  if (snap.empty) return;
+  const batch = db.batch();
+  snap.docs.forEach(d => batch.delete(d.ref));
+  await batch.commit();
+}
+
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET ?? '';
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  // Kebersihan harian: hapus notifikasi lama (>90 hari) agar koleksi tidak terus membesar (tiap dokumen yang dibaca klien = 1 baca Firestore).
+  // Dibatasi 400 per jalan; gagal tidak boleh mengganggu pengingat.
+  await purgeOldNotifications(getDb()).catch(err => console.error('Failed to purge old notifications', err));
 
   const rows = await loadPayableRows();
   const summary = summarizePayables(rows);

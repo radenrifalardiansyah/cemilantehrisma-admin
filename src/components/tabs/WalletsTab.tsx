@@ -40,7 +40,7 @@ import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 // wallets/balances/transfers are all Postgres-backed and cheap to re-fetch — safe to poll.
-const WALLETS_POLL_MS = 30_000;
+const WALLETS_POLL_MS = 60_000;
 
 
 function todayISO() {

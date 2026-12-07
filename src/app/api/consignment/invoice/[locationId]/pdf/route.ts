@@ -15,8 +15,8 @@ import type { RecapNoteItem } from '@/lib/pdf/RecapNotePDF';
 import { buildMitraInvoiceData } from '@/lib/mitra-invoice';
 
 // Rute publik (tanpa x-admin-auth) — link invoice ini dikirim ke mitra lewat WhatsApp. Selalu
-// dihitung ulang dari data terbaru (no-store) supaya jumlah tagihan tidak basi setelah ada
-// rekap baru atau pembayaran.
+// dihitung ulang dari data terbaru; hanya di-cache CDN 60 detik (s-maxage) agar tautan yang dibuka berulang tidak
+// merender PDF ulang, dan jumlah tagihan tidak basi lebih dari semenit setelah ada rekap baru atau pembayaran.
 export const runtime = 'nodejs';
 
 async function resolveLogoDataUri(db: ReturnType<typeof getDb>, logoUrl?: string) {
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ loca
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="invoice-${data.docNo}.pdf"`,
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'public, max-age=0, s-maxage=60', // CDN Vercel menahan 60 dtk: tautan WA dibuka/dipratinjau berulang tidak merender ulang; data tetap segar dalam semenit
       },
     });
   } catch (err) {

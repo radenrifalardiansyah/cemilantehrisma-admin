@@ -28,7 +28,7 @@ interface Props {
 
 // Was 4s — Firestore bills a minimum of 1 read per query call regardless of whether there
 // are new messages, so an open thread cost ~900 reads/hour just from this poll alone.
-const POLL_MS = 6_000;
+const POLL_MS = 10_000;
 
 export default function ChatThread({
   roomId, title, avatarUsername, avatarUrl, username, creds, onBack, onClose, onMarkedRead,

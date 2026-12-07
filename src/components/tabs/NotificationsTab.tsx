@@ -27,7 +27,7 @@ interface NotificationsTabProps {
 }
 
 export default function NotificationsTab({ creds, username, onOpenNotification }: NotificationsTabProps) {
-  const { notifications, loading } = useNotifications();
+  const { notifications, loading, hasMore, loadMore } = useNotifications();
   const toast = useToast();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -234,6 +234,14 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
                   </Tooltip>
                 </div>
               )}
+            </div>
+          )}
+
+          {hasMore && (
+            <div className="flex justify-center">
+              <button onClick={loadMore} className="btn-ghost h-9 px-4 text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                Muat notifikasi lebih lama
+              </button>
             </div>
           )}
         </div>

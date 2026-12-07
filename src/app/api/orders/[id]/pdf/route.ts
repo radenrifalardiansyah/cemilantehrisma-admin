@@ -100,7 +100,7 @@ export async function GET(
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="invoice-${data.invoiceNo}.pdf"`,
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'public, max-age=0, s-maxage=60', // CDN Vercel menahan 60 dtk: tautan WA dibuka/dipratinjau berulang tidak merender ulang; data tetap segar dalam semenit
       },
     });
   } catch (err) {
