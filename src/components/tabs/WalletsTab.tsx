@@ -21,7 +21,7 @@ import Tooltip from '@/components/Tooltip';
 import TopbarPortal from '@/components/TopbarPortal';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import { useViewMode } from '@/lib/useViewMode';
-import ViewToggle from '@/components/ViewToggle';
+import ViewToggle, { useHasTitlebarToggle } from '@/components/ViewToggle';
 import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
@@ -169,7 +169,15 @@ export default function WalletsTab({ creds }: { creds: string }) {
   const [transferSearch, setTransferSearch] = useState('');
   const [transferPage, setTransferPage] = useState(1);
   const [transferPageSize, setTransferPageSize] = useState(10);
-  const [transferView, setTransferView] = useViewMode('wallet-transfers');
+  const [transferViewOwn, setTransferViewOwn] = useViewMode('wallet-transfers');
+  // Di jendela Finder/Explorer, satu toggle titlebar (milik daftar dompet) berlaku untuk kedua daftar: riwayat transfer memakai
+  // state view dompet dan toggle inline-nya disembunyikan. Pilihan 'wallet-transfers' di localStorage TIDAK ditimpa (hanya
+  // dipakai di luar mode gabungan). Bila toggle dompet tidak ada (belum ada dompet) atau tak ada slot titlebar, tiap daftar punya toggle sendiri.
+  const titlebarToggle = useHasTitlebarToggle();
+  const mergedView = inChrome && titlebarToggle && wallets.length > 0;
+  const transferView = mergedView ? view : transferViewOwn;
+  const setTransferView = mergedView ? setView : setTransferViewOwn;
+  const transferFinder = useFinderList(transferView);
   const [transferSelected, setTransferSelected] = useState<Set<string>>(new Set());
   const [transferBulkDeleting, setTransferBulkDeleting] = useState(false);
   const [transferExporting, setTransferExporting] = useState(false);
@@ -544,12 +552,13 @@ export default function WalletsTab({ creds }: { creds: string }) {
   };
 
   const transferBulkDelete = async () => {
-    if (transferSelected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${transferSelected.size} transfer yang dipilih? Tindakan ini tidak bisa dibatalkan.${closingImpact(transfers.filter(t => transferSelected.has(t.id)))}`, danger: true })) return;
+    const chosen = transferFiltered.filter(t => transferSelected.has(t.id));   // seleksi ∩ terfilter
+    if (chosen.length === 0) return;
+    if (!await confirm({ message: `Hapus ${chosen.length} transfer yang dipilih? Tindakan ini tidak bisa dibatalkan.${closingImpact(chosen)}`, danger: true })) return;
     setTransferBulkDeleting(true);
     const r = await fetch(`${API}/api/wallet-transfers/bulk-delete`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...transferSelected] }),
+      body: JSON.stringify({ ids: chosen.map(t => t.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number };
@@ -763,6 +772,44 @@ export default function WalletsTab({ creds }: { creds: string }) {
       </div>
     );
   };
+
+  // Tombol aksi satu transfer: dipakai bersama baris tabel biasa dan daftar Finder/Explorer (handler sama).
+  const renderTransferActions = (t: Transfer) => {
+    const isDeleting = transferDeletingId === t.id;
+    return (
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEditTransfer(t)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
+            <Pencil size={13} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button aria-label="Hapus" onClick={() => delTransfer(t)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+      </div>
+    );
+  };
+
+  const transferColumns: FinderColumn<Transfer>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: t => <Checkbox checked={transferSelected.has(t.id)} onChange={() => toggleTransferSelect(t.id)} /> },
+    { key: 'date', header: 'Tanggal', width: '100px', cell: t => <span style={{ color: 'var(--text-secondary)' }}>{formatDateDisplay(t.date)}</span> },
+    { key: 'route', header: 'Dari → Ke', width: 'minmax(160px, 1.3fr)', cell: t => {
+      const route = `${walletName(t.fromWalletId)} → ${walletName(t.toWalletId)}`;
+      return <span className="font-semibold truncate" title={route}>{route}</span>;
+    } },
+    { key: 'note', header: 'Catatan', width: 'minmax(100px, 1fr)', hideBelow: 'md', cell: t => (
+      <span title={t.note} style={{ color: 'var(--text-muted)' }}>{t.note || '–'}</span>
+    ) },
+    { key: 'closing', header: 'Closing', width: 'minmax(110px, 0.9fr)', hideBelow: 'lg', cell: t => (
+      t.closingLinks?.length
+        ? <span className="inline-flex gap-1 align-middle max-w-full" style={{ overflow: 'hidden' }}><ClosingBadges links={t.closingLinks} /></span>
+        : <span style={{ color: 'var(--text-muted)' }}>–</span>
+    ) },
+    { key: 'amount', header: 'Jumlah', width: '110px', align: 'right', cell: t => <span className="font-bold tabular">{formatRp(t.amount)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '72px', cell: renderTransferActions },
+  ];
 
   const walletColumns: FinderColumn<WalletDoc>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: w => <Checkbox checked={selected.has(w.id)} onChange={() => toggleSelect(w.id)} /> },
@@ -1068,7 +1115,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
               <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
               <input
                 value={transferSearch}
-                onChange={e => { setTransferSearch(e.target.value); transferResetPage(); }}
+                onChange={e => { setTransferSearch(e.target.value); setTransferSelected(new Set()); transferResetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                 placeholder="Cari dompet asal, tujuan, atau catatan…"
@@ -1087,7 +1134,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
                   {transferExportingPdf ? <Loader2 size={14} className="animate-spin" /> : <PdfIcon size={14} />}
                 </button>
               </Tooltip>
-              <ViewToggle mode={transferView} onChange={setTransferView} height={HEADER_BTN_H} />
+              {!mergedView && <ViewToggle mode={transferView} onChange={setTransferView} height={HEADER_BTN_H} />}
             </div>
           </div>
         )}
@@ -1113,10 +1160,12 @@ export default function WalletsTab({ creds }: { creds: string }) {
               <div className="card py-8 text-center">
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Tidak ada transfer yang cocok.</p>
               </div>
+            ) : transferFinder ? (
+              <FinderList label="Riwayat transfer antar dompet" style={transferFinder} rows={transferPaginated} rowKey={t => t.id} columns={transferColumns}
+                rowState={t => ({ selected: transferSelected.has(t.id) })} />
             ) : transferView === 'table' ? (
               <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
                 {transferPaginated.map((t, idx) => {
-                  const isDeleting = transferDeletingId === t.id;
                   const isSelected = transferSelected.has(t.id);
                   const rowNum = (transferSafePage - 1) * (Number.isFinite(transferPageSize) ? transferPageSize : 0) + idx + 1;
                   return (
@@ -1137,18 +1186,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
                           {!!t.closingLinks?.length && <div className="flex flex-wrap gap-1 mt-1"><ClosingBadges links={t.closingLinks} /></div>}
                         </div>
                         <span className="text-sm font-bold tabular flex-shrink-0" style={{ color: 'var(--text-primary)' }}>{formatRp(t.amount)}</span>
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <Tooltip label="Edit">
-                            <button aria-label="Edit" onClick={() => openEditTransfer(t)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
-                              <Pencil size={13} />
-                            </button>
-                          </Tooltip>
-                          <Tooltip label="Hapus">
-                            <button onClick={() => delTransfer(t)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
-                              {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                            </button>
-                          </Tooltip>
-                        </div>
+                        {renderTransferActions(t)}
                       </div>
                     </div>
                   );
@@ -1244,13 +1282,13 @@ export default function WalletsTab({ creds }: { creds: string }) {
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
             <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{transferSelected.size} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
-            <button onClick={() => exportTransferExcel(transfers.filter(t => transferSelected.has(t.id)), 'terpilih')} disabled={transferExporting}
+            <button onClick={() => exportTransferExcel(transferFiltered.filter(t => transferSelected.has(t.id)), 'terpilih')} disabled={transferExporting}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {transferExporting ? <Loader2 size={13} className="animate-spin" /> : <ExcelIcon size={13} />}
               Export
             </button>
-            <button onClick={() => exportTransferPdf(transfers.filter(t => transferSelected.has(t.id)), 'terpilih')} disabled={transferExportingPdf}
+            <button onClick={() => exportTransferPdf(transferFiltered.filter(t => transferSelected.has(t.id)), 'terpilih')} disabled={transferExportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {transferExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}

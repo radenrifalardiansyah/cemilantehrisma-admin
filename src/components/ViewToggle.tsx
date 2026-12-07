@@ -51,6 +51,11 @@ function TitlebarToggle({ mode, onChange }: Pick<ViewToggleProps, 'mode' | 'onCh
   );
 }
 
+/** true bila komponen ini berada di jendela Desktop yang punya slot titlebar (terpasang atau menunggu terpasang). */
+export function useHasTitlebarToggle(): boolean {
+  return useContext(TopbarSlotContext) !== undefined;
+}
+
 export default function ViewToggle({ mode, onChange, height = 42 }: ViewToggleProps) {
   const id = useId();
   const ctx = useContext(TopbarSlotContext);
