@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
 import { ListChromeContext } from '@/lib/ListChromeContext';
+import { WindowSectionsContext, useSectionsHostValue, type RegisteredSections } from '@/lib/WindowSectionsContext';
 import AppTile from './AppTile';
 import type { DesktopGroup, DesktopItem } from './types';
 import WindowSidebar, { sidebarModeFor } from './WindowSidebar';
@@ -66,6 +67,8 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [snapSide, setSnapSide] = useState<SnapSide | null>(null);
+  // Isi menu yang didaftarkan tab (sub-tab/filter) lewat useWindowSections; null = sidebar memakai daftar menu.
+  const [sections, setSections] = useState<RegisteredSections | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const raf = useRef(0);
@@ -147,10 +150,13 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
   const sbMode = chrome ? sidebarModeFor(r.w, minW, chrome.collapsed) : 'hidden';
   // Tombol lipat hanya bila jendela cukup lebar untuk sidebar penuh (jendela sempit otomatis ringkas/tersembunyi, tak ada yang bisa dilipat).
   const canToggle = !!chrome && sidebarModeFor(r.w, minW, false) === 'full';
+  const sectionsHost = useSectionsHostValue(setSections, sbMode !== 'hidden');
   const content = (
     <WindowVisibleContext.Provider value={!win.minimized}>
       <TopbarSlotContext.Provider value={slot}>
-        <ListChromeContext.Provider value={chrome ? chrome.style ?? 'finder' : null}>{children}</ListChromeContext.Provider>
+        <ListChromeContext.Provider value={chrome ? chrome.style ?? 'finder' : null}>
+          <WindowSectionsContext.Provider value={chrome ? sectionsHost : null}>{children}</WindowSectionsContext.Provider>
+        </ListChromeContext.Provider>
       </TopbarSlotContext.Provider>
     </WindowVisibleContext.Provider>
   );
@@ -179,7 +185,7 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
             <button type="button" aria-label="Maju" title="Menu berikutnya" disabled={!chrome.nav.canForward} onClick={chrome.nav.onForward}><ChevronRight size={16} aria-hidden="true" /></button>
           </span>
         )}
-        <b className="dsk-title">{item.label}</b>
+        <b className="dsk-title">{item.label}{chrome && sections?.title && <span className="dsk-title-sub"> / {sections.title}</span>}</b>
         <span className="dsk-tbslot" data-nodrag ref={slotRef} />
         <span className="dsk-wbs" data-nodrag>
           <button type="button" className="dsk-wb" aria-label="Kecilkan" onClick={onMinimize}><Minus size={14} /></button>
@@ -190,7 +196,7 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
       {chrome ? (
         <div className="dsk-main">
           {sbMode !== 'hidden' && (
-            <WindowSidebar mode={sbMode} groups={chrome.groups} openTabs={chrome.openTabs} activeTab={win.tabId} pins={chrome.pins} onPick={chrome.onPick} bodyId={bodyId} />
+            <WindowSidebar mode={sbMode} groups={chrome.groups} openTabs={chrome.openTabs} activeTab={win.tabId} pins={chrome.pins} onPick={chrome.onPick} bodyId={bodyId} sections={sections} ctxItem={item} />
           )}
           <div className="dsk-body" id={bodyId} tabIndex={-1}>{content}</div>
         </div>
@@ -198,7 +204,7 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
         <div className="dsk-body">{content}</div>
       )}
       {chrome && (
-        <div className="dsk-status">{item.label} · {chrome.openCount} jendela terbuka</div>
+        <div className="dsk-status">{sections?.statusText ?? `${item.label} · ${chrome.openCount} jendela terbuka`}</div>
       )}
       {!win.maximized && EDGES.map(edge => <span key={edge} className={`dsk-rs ${edge}`} data-drag={edge} aria-hidden="true" {...dragProps} />)}
     </div>

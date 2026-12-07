@@ -8,7 +8,7 @@ vi.mock('@react-pdf/renderer', () => ({ pdf: () => ({ toBlob: async () => new Bl
 vi.mock('exceljs', () => ({ default: { Workbook: class {} } }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ success: () => {}, error: () => {} }) }));
 vi.mock('@/components/Confirm', () => ({ useConfirm: () => async () => true }));
-vi.mock('@/components/TopbarPortal', () => ({ default: () => null }));
+vi.mock('@/components/TopbarPortal', async orig => ({ ...(await orig<typeof import('@/components/TopbarPortal')>()), default: () => null }));
 vi.mock('@/lib/pdf/useStoreHeader', () => ({ useStoreHeader: () => ({}) }));
 
 import ConsignmentTab from './ConsignmentTab';

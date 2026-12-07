@@ -1,11 +1,12 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   Wallet as WalletIcon, Plus, Pencil, Trash2, X, Check, Loader2, Power, ArrowRightLeft,
   Search, ChevronLeft, ChevronRight, RefreshCw, MessageCircle,
+  LayoutGrid, Banknote, Landmark, Smartphone, Ellipsis, CircleCheck, CirclePause,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -22,7 +23,8 @@ import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import FinderList, { type FinderColumn } from '@/components/FinderList';
-import { useFinderList } from '@/lib/ListChromeContext';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -56,6 +58,13 @@ function formatDateDisplay(iso: string) {
 
 const WALLET_TYPE_LABEL: Record<string, string> = { cash: 'Tunai', bank: 'Bank', ewallet: 'E-Wallet', other: 'Lainnya' };
 const WALLET_TYPES = ['cash', 'bank', 'ewallet', 'other'] as const;
+const WALLET_TYPE_ICON = { cash: Banknote, bank: Landmark, ewallet: Smartphone, other: Ellipsis } as const;
+
+// Filter sidebar jendela (hanya di jendela Finder/Explorer): id = 'all' | 'type:<tipe>' | 'status:aktif|nonaktif'.
+const matchesSection = (w: WalletDoc, id: string) =>
+  id === 'all' || (id.startsWith('type:') && w.type === id.slice(5)) || (id === 'status:aktif' && w.isActive) || (id === 'status:nonaktif' && !w.isActive);
+const sectionLabelOf = (id: string) =>
+  id.startsWith('type:') ? WALLET_TYPE_LABEL[id.slice(5)] ?? id : id === 'status:aktif' ? 'Aktif' : id === 'status:nonaktif' ? 'Nonaktif' : 'Semua dompet';
 
 interface ClosingLink { closingId: string; amount: number; periodFrom: string | null; periodTo: string }
 interface Transfer { id: string; fromWalletId: string; toWalletId: string; amount: number; date: string; note?: string; closingLinks?: ClosingLink[] }
@@ -137,6 +146,10 @@ export default function WalletsTab({ creds }: { creds: string }) {
   const [pageSize, setPageSize] = useState(10);
   const [view, setView] = useViewMode('wallets');
   const finder = useFinderList(view);
+  // Filter isi-menu di sidebar jendela: hanya berlaku di jendela Finder/Explorer. Di luar itu daftar tak terfilter dan tak ada chip.
+  const inChrome = useContext(ListChromeContext) !== null;
+  const [sectionId, setSectionId] = useState('all');
+  const sectionActive = inChrome ? sectionId : 'all';
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -295,6 +308,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const filtered = wallets
+    .filter(w => matchesSection(w, sectionActive))
     .filter(w => !search
       || w.name.toLowerCase().includes(search.toLowerCase())
       || WALLET_TYPE_LABEL[w.type].toLowerCase().includes(search.toLowerCase()))
@@ -703,6 +717,26 @@ export default function WalletsTab({ creds }: { creds: string }) {
     if (scope === 'terpilih') setSelected(new Set());
   };
 
+  // Isi menu di sidebar jendela: Semua / Jenis / Status. Jumlah dari data yang sudah dimuat (belum memuat = tanpa angka).
+  const sectionGroups: SectionGroup[] = (() => {
+    const n = (f: (w: WalletDoc) => boolean) => (loading ? undefined : wallets.filter(f).length);
+    const types = WALLET_TYPES.filter(t => t !== 'other' || wallets.some(w => w.type === 'other') || sectionId === 'type:other');
+    return [
+      { id: 'all', items: [{ id: 'all', label: 'Semua dompet', Icon: LayoutGrid, count: n(() => true) }] },
+      { id: 'type', label: 'Jenis', items: types.map(t => ({ id: `type:${t}`, label: WALLET_TYPE_LABEL[t], Icon: WALLET_TYPE_ICON[t], count: n(w => w.type === t) })) },
+      { id: 'status', label: 'Status', items: [
+        { id: 'status:aktif', label: 'Aktif', Icon: CircleCheck, count: n(w => w.isActive) },
+        { id: 'status:nonaktif', label: 'Nonaktif', Icon: CirclePause, count: n(w => !w.isActive) },
+      ] },
+    ];
+  })();
+  const pickSection = (id: string) => { setSectionId(id); setSelected(new Set()); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Dompet', groups: sectionGroups, activeId: sectionActive, onSelect: pickSection,
+    title: sectionActive === 'all' ? undefined : sectionLabelOf(sectionActive),
+    statusText: loading ? undefined : `${filtered.length} dari ${wallets.length} dompet${selected.size > 0 ? ` · ${selected.size} dipilih` : ''} · Total ${formatRp(filtered.reduce((a, w) => a + (balances[w.id] ?? 0), 0))}`,
+  });
+
   if (loading) return <PageLoader />;
 
   // Tombol aksi satu dompet: dipakai bersama oleh baris tabel biasa dan daftar Finder/Explorer (handler sama).
@@ -846,6 +880,17 @@ export default function WalletsTab({ creds }: { creds: string }) {
         <EmptyAddCard label="Tambah Dompet" onClick={openNew} />
       ) : (
         <>
+          {inChrome && !sections.inSidebar && (
+            <select className="input text-xs w-full sm:w-auto" style={{ height: HEADER_BTN_H }} aria-label="Filter dompet" value={sectionActive} onChange={e => pickSection(e.target.value)}>
+              {sectionGroups.map(g => g.label
+                ? <optgroup key={g.id} label={g.label}>{g.items.map(it => <option key={it.id} value={it.id}>{it.label} ({it.count})</option>)}</optgroup>
+                : g.items.map(it => <option key={it.id} value={it.id}>{it.label} ({it.count})</option>))}
+            </select>
+          )}
+          {inChrome && sectionActive !== 'all' && (
+            <div><span className="dsk-chip">Filter: {sectionLabelOf(sectionActive)}
+              <button type="button" aria-label="Hapus filter" onClick={() => pickSection('all')}><X size={11} aria-hidden="true" /></button></span></div>
+          )}
           {paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
               <Checkbox

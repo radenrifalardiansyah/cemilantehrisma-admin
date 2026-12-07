@@ -4,6 +4,7 @@ import { memo, useMemo, useState, type KeyboardEvent } from 'react';
 import { Search, Star, X } from 'lucide-react';
 import AppTile from './AppTile';
 import type { DesktopGroup, DesktopItem } from './types';
+import type { RegisteredSections, SectionItem } from '@/lib/WindowSectionsContext';
 
 // Sidebar menu di dalam jendela (gaya Finder / Explorer): semua menu per grup, "Favorit" dari menu yang disematkan,
 // penanda jendela terbuka, badge, dan sorotan untuk menu milik jendela ini. Klik = buka/fokus jendela menu itu (jalur sama dengan Mulai/Launchpad).
@@ -35,6 +36,10 @@ interface Props {
   onPick: (item: DesktopItem) => void;
   /** id elemen isi jendela (target tautan "Lewati ke isi jendela"). */
   bodyId: string;
+  /** Isi menu yang didaftarkan tab (sub-tab/filter). Ada = sidebar menampilkan ini, bukan daftar menu. */
+  sections?: RegisteredSections | null;
+  /** Menu milik jendela ini (untuk kepala "isi menu"). */
+  ctxItem?: DesktopItem;
 }
 
 const matches = (i: DesktopItem, q: string) => !q || i.label.toLowerCase().includes(q);
@@ -61,7 +66,7 @@ function Row({ item, active, open, compact, onPick, prefix }: { item: DesktopIte
   );
 }
 
-function WindowSidebar({ mode, groups, openTabs, activeTab, pins, onPick, bodyId }: Props) {
+function MenuNav({ mode, groups, openTabs, activeTab, pins, onPick, bodyId }: Props) {
   const compact = mode === 'compact';
   const [query, setQuery] = useState('');
   // Pencarian hanya berlaku di mode penuh; mode ringkas selalu menampilkan semua menu.
@@ -108,6 +113,49 @@ function WindowSidebar({ mode, groups, openTabs, activeTab, pins, onPick, bodyId
       {q && shownFav.length === 0 && shownGroups.length === 0 && <p className="dsk-sb-empty" role="status">Tidak ada menu</p>}
     </nav>
   );
+}
+
+/** Keterangan baris isi menu untuk pembaca layar: "Bank, 3" / "Piutang Mitra, 3 baru". Selalu dipasang, termasuk mode ringkas yang tanpa teks terlihat. */
+function sectionLabel(it: SectionItem): string {
+  return [it.label, it.count !== undefined && String(it.count), it.badge && it.badge > 0 && `${it.badge} baru`].filter(Boolean).join(', ');
+}
+
+// Sidebar "isi menu": sub-tab atau filter bergaya Finder (grup berlabel, jumlah di kanan, item aktif ditandai).
+function SectionsNav({ mode, sections, bodyId, ctxItem }: Props & { sections: RegisteredSections }) {
+  const compact = mode === 'compact';
+  const skip = (e: { preventDefault: () => void }) => { e.preventDefault(); document.getElementById(bodyId)?.focus({ preventScroll: true }); };
+  return (
+    <nav className="dsk-sb" aria-label={sections.label} data-mode={mode} data-kind="sections" data-nodrag>
+      <a className="dsk-sb-skip" href={`#${bodyId}`} onClick={skip}>Lewati ke isi jendela</a>
+      {ctxItem && (
+        <div className="dsk-sb-ctx" aria-hidden="true">
+          <AppTile Icon={ctxItem.Icon} color={ctxItem.color} />
+          {!compact && <b>{ctxItem.label}</b>}
+        </div>
+      )}
+      {sections.groups.map(g => (
+        <div key={g.id} className="dsk-sb-g" role="group" aria-label={g.label ?? sections.label}>
+          {g.label && <div className="dsk-sb-h" aria-hidden="true">{compact ? <span className="dsk-sb-rule" /> : g.label}</div>}
+          {g.items.map(it => {
+            const active = it.id === sections.activeId;
+            return (
+              <button key={it.id} type="button" className="dsk-sb-i" data-sec={it.id} data-active={active} data-zero={it.count === 0 || undefined}
+                aria-current={active ? 'true' : undefined} aria-label={sectionLabel(it)} title={it.label} disabled={it.disabled} onClick={() => sections.onSelect(it.id)}>
+                <it.Icon size={15} className="dsk-sb-ico" aria-hidden="true" />
+                {!compact && <span className="lbl">{it.label}</span>}
+                {!compact && it.count !== undefined && <span className="dsk-sb-n" aria-hidden="true">{it.count}</span>}
+                {it.badge !== undefined && it.badge > 0 && <span className="dsk-sb-badge" aria-hidden="true">{it.badge > 99 ? '99+' : it.badge}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function WindowSidebar(props: Props) {
+  return props.sections ? <SectionsNav {...props} sections={props.sections} /> : <MenuNav {...props} />;
 }
 
 export default memo(WindowSidebar);

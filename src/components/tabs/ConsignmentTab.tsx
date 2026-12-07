@@ -4,6 +4,7 @@ import { buildRecapsWaSummary, waComposeUrl } from '@/lib/mitra-wa-summary';
 import { fetchSignedPdfUrl, openWhatsAppAfter } from '@/lib/pdf-link-client';
 import Pagination from '@/components/Pagination';
 import { useState, useEffect, useRef } from 'react';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import {
   Store, Send, ClipboardList, Plus, Pencil, Trash2, X, Check, Loader2, RefreshCw,
   Clock, AlertTriangle, Phone, MapPin, StickyNote,
@@ -117,7 +118,7 @@ function normalizePhone(raw: string) {
 }
 
 type SubTab = 'lokasi' | 'kirim' | 'transfer' | 'rekap' | 'piutang' | 'analitik';
-const SUB_TABS: { id: SubTab; label: string; Icon: React.ElementType }[] = [
+const SUB_TABS: { id: SubTab; label: string; Icon: SectionIcon }[] = [
   { id: 'lokasi', label: 'Lokasi',      Icon: Store },
   { id: 'kirim',  label: 'Kirim Stok',  Icon: Send },
   { id: 'transfer', label: 'Transfer Mitra', Icon: ArrowRightLeft },
@@ -2747,6 +2748,12 @@ _${storeHeader.name}_`.trim();
   useEffect(() => {
     if (!locationsLoading && !shipmentsLoading && !recapsLoading) setBooted(true);
   }, [locationsLoading, shipmentsLoading, recapsLoading]);
+  // Sub-tab di sidebar jendela Finder/Explorer (isi menu). Pill di bawah disembunyikan hanya bila sidebar benar-benar menampilkannya.
+  const sections = useWindowSections({
+    label: 'Sub-menu Mitra',
+    groups: [{ id: 'konsinyasi', label: 'Konsinyasi', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon })) }],
+    activeId: subTab, onSelect: id => setSubTab(id as SubTab), title: SUB_TABS.find(t => t.id === subTab)?.label,
+  });
   if (!booted) return <PageLoader />;
 
   return (
@@ -2759,6 +2766,7 @@ _${storeHeader.name}_`.trim();
         </Tooltip>
       </TopbarPortal>
 
+      {!sections.inSidebar && (
       <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
         <div className="inline-flex max-w-full rounded-xl overflow-x-auto no-scrollbar border" style={{ borderColor: 'var(--border)' }}>
           {SUB_TABS.map(t => (
@@ -2770,6 +2778,7 @@ _${storeHeader.name}_`.trim();
           ))}
         </div>
       </div>
+      )}
 
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         {/* ════ TRANSFER MITRA — selalu ter-mount supaya form bisa dibuka dari tab Lokasi tanpa pindah tab; daftar tampil hanya di sub-tab ini ═══ */}
