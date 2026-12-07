@@ -592,7 +592,7 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
       {can('delete') && selected.size > 0 && (
         <BulkBar count={selected.size} onExportExcel={() => exportExcel(modules.filter(m => selected.has(m.id)), 'terpilih')} exporting={exporting}
           onExportPdf={() => exportPdf(modules.filter(m => selected.has(m.id)), 'terpilih')} exportingPdf={exportingPdf}
-          onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
+          onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 
       {editing && (

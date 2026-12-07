@@ -948,7 +948,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
       {selected.size > 0 && (
         <BulkBar count={selected.size} onExportExcel={() => exportExcel(entries.filter(e => selected.has(e.id)), 'terpilih')} exporting={exporting}
           onExportPdf={() => exportPdf(entries.filter(e => selected.has(e.id)), 'terpilih')} exportingPdf={exportingPdf}
-          onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
+          onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 
       {/* Add/Edit modal */}

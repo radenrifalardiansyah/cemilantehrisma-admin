@@ -628,7 +628,7 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
       {can('delete') && selected.size > 0 && (
         <BulkBar count={selected.size} onExportExcel={() => exportExcel(users.filter(u => selected.has(u.username)), 'terpilih')} exporting={exporting}
           onExportPdf={() => exportPdf(users.filter(u => selected.has(u.username)), 'terpilih')} exportingPdf={exportingPdf}
-          onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
+          onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 
       {editing && (

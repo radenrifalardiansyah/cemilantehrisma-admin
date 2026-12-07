@@ -548,7 +548,7 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
       {can('delete') && selected.size > 0 && (
         <BulkBar count={selected.size} onExportExcel={() => exportExcel(roles.filter(r => selected.has(r.id)), 'terpilih')} exporting={exporting}
           onExportPdf={() => exportPdf(roles.filter(r => selected.has(r.id)), 'terpilih')} exportingPdf={exportingPdf}
-          onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
+          onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 
       {editing && (
