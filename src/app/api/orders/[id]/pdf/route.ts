@@ -2,7 +2,7 @@ import { legacyPdfBlocked } from '@/lib/signed-pdf-link';
 import { NextRequest, NextResponse } from 'next/server';
 import React from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
-import { getDb } from '@/lib/firebase-admin';
+import { resolveImageDataUri } from '@/lib/pdf/server-store-header';
 import { getSql } from '@/lib/db';
 import { getSettings } from '@/lib/settings-pg';
 import { rowToOrder, type OrderRow } from '@/lib/orders-pg';
@@ -24,15 +24,6 @@ function formatDate(seconds?: number | null, fallback?: string) {
   return fallback || '–';
 }
 
-async function resolveLogoDataUri(db: ReturnType<typeof getDb>, logoUrl?: string) {
-  if (!logoUrl) return undefined;
-  const match = logoUrl.match(/\/api\/img\/([^/?#]+)/);
-  if (!match) return logoUrl;
-  const doc = await db.collection('images').doc(match[1]).get();
-  if (!doc.exists) return undefined;
-  const { data, contentType } = doc.data() as { data: Buffer; contentType?: string };
-  return `data:${contentType || 'image/jpeg'};base64,${Buffer.from(data).toString('base64')}`;
-}
 
 export async function GET(
   req: NextRequest,
@@ -41,7 +32,6 @@ export async function GET(
   try {
     if (legacyPdfBlocked(req)) return new NextResponse('Tautan tidak valid.', { status: 404 }); // PDF_LEGACY_LINKS=off: hanya lewat /m bertanda tangan
     const { id } = await params;
-    const db = getDb();
     const sql = getSql();
     const [orderRow] = await sql<OrderRow[]>`select * from orders where id = ${id}`;
     if (!orderRow) return new NextResponse('Pesanan tidak ditemukan.', { status: 404 });
@@ -58,7 +48,7 @@ export async function GET(
       tagline: settings.storeTagline?.trim() || undefined,
       address: [settings.address, settings.city].filter(Boolean).join(', ') || undefined,
       phone: settings.whatsapp?.trim() || undefined,
-      logo: await resolveLogoDataUri(db, settings.logo),
+      logo: await resolveImageDataUri(settings.logo),
     };
 
     const data: OrderInvoiceData = {

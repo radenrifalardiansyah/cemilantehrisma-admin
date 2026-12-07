@@ -2,7 +2,7 @@ import { legacyPdfBlocked } from '@/lib/signed-pdf-link';
 import { NextRequest, NextResponse } from 'next/server';
 import React from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
-import { getDb } from '@/lib/firebase-admin';
+import { resolveImageDataUri } from '@/lib/pdf/server-store-header';
 import { getSql } from '@/lib/db';
 import { getSettings } from '@/lib/settings-pg';
 import { rowToRecap, type RecapRow } from '@/lib/recaps-pg';
@@ -20,15 +20,6 @@ import { buildMitraInvoiceData } from '@/lib/mitra-invoice';
 // merender PDF ulang, dan jumlah tagihan tidak basi lebih dari semenit setelah ada rekap baru atau pembayaran.
 export const runtime = 'nodejs';
 
-async function resolveLogoDataUri(db: ReturnType<typeof getDb>, logoUrl?: string) {
-  if (!logoUrl) return undefined;
-  const match = logoUrl.match(/\/api\/img\/([^/?#]+)/);
-  if (!match) return logoUrl;
-  const doc = await db.collection('images').doc(match[1]).get();
-  if (!doc.exists) return undefined;
-  const { data, contentType } = doc.data() as { data: Buffer; contentType?: string };
-  return `data:${contentType || 'image/jpeg'};base64,${Buffer.from(data).toString('base64')}`;
-}
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ locationId: string }> }) {
   try {
@@ -37,7 +28,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ loca
     const dateParam = (k: string) => { const v = req.nextUrl.searchParams.get(k) ?? ''; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined; };
     const from = dateParam('from');
     const to = dateParam('to');
-    const db = getDb();
     const sql = getSql();
     const [loc] = await sql<{ id: string; name: string; code: string | null; contact_name: string | null; contact_phone: string | null; address: string | null }[]>`
       select id, name, code, contact_name, contact_phone, address from consignment_locations where id = ${locationId}
@@ -64,11 +54,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ loca
       name: settings.storeName?.trim() || 'Cemilan Teh Risma',
       tagline: settings.storeTagline?.trim() || undefined,
       ownerName: settings.ownerName?.trim() || undefined,
-      ownerSignature: await resolveLogoDataUri(db, settings.ownerSignature),
-      ownerStamp: await resolveLogoDataUri(db, settings.ownerStamp),
+      ownerSignature: await resolveImageDataUri(settings.ownerSignature),
+      ownerStamp: await resolveImageDataUri(settings.ownerStamp),
       address: [settings.address, settings.city].filter(Boolean).join(', ') || undefined,
       phone: settings.whatsapp?.trim() || undefined,
-      logo: await resolveLogoDataUri(db, settings.logo),
+      logo: await resolveImageDataUri(settings.logo),
     };
     const bankNo = settings.storeBankAccountNumber?.trim();
 

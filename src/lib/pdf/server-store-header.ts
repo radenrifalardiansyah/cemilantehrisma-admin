@@ -4,11 +4,12 @@ import type { StoreHeader } from './ShipmentNotePDF';
 
 // Header toko untuk PDF yang dirender di server. Logo disimpan di Firestore (`images`) — satu baca
 // per PDF akan menghabiskan kuota baca Firestore kalau link sering dibuka (WA preview, buka ulang),
-// jadi hasil data-URI di-cache di memori instance serverless selama 1 jam per logo.
+// jadi hasil data-URI di-cache di memori instance serverless selama 1 jam per gambar. Dipakai bersama oleh semua rute PDF
+// publik (logo, tanda tangan, stempel).
 const LOGO_TTL_MS = 60 * 60 * 1000;
 const logoCache = new Map<string, { value: string | undefined; at: number }>();
 
-async function resolveLogoDataUri(logoUrl?: string): Promise<string | undefined> {
+export async function resolveImageDataUri(logoUrl?: string): Promise<string | undefined> {
   if (!logoUrl) return undefined;
   const match = logoUrl.match(/\/api\/img\/([^/?#]+)/);
   if (!match) return logoUrl;
@@ -33,6 +34,6 @@ export async function getServerStoreHeader(): Promise<StoreHeader> {
     tagline: settings.storeTagline?.trim() || undefined,
     address: [settings.address, settings.city].filter(Boolean).join(', ') || undefined,
     phone: settings.whatsapp?.trim() || undefined,
-    logo: await resolveLogoDataUri(settings.logo),
+    logo: await resolveImageDataUri(settings.logo),
   };
 }

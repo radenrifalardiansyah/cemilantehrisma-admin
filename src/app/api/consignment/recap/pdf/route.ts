@@ -2,7 +2,7 @@ import { legacyPdfBlocked } from '@/lib/signed-pdf-link';
 import { NextRequest, NextResponse } from 'next/server';
 import React from 'react';
 import { Document, renderToBuffer } from '@react-pdf/renderer';
-import { getDb } from '@/lib/firebase-admin';
+import { resolveImageDataUri } from '@/lib/pdf/server-store-header';
 import { getSql } from '@/lib/db';
 import { getSettings } from '@/lib/settings-pg';
 import { rowToRecap, type RecapRow } from '@/lib/recaps-pg';
@@ -16,15 +16,6 @@ import { groupAndMergeRecaps, type MergeableRecap } from '@/lib/consignment-reca
 // di tab Rekap), kalau campur beberapa mitra tiap mitra tetap dapat halamannya sendiri.
 export const runtime = 'nodejs';
 
-async function resolveLogoDataUri(db: ReturnType<typeof getDb>, logoUrl?: string) {
-  if (!logoUrl) return undefined;
-  const match = logoUrl.match(/\/api\/img\/([^/?#]+)/);
-  if (!match) return logoUrl;
-  const doc = await db.collection('images').doc(match[1]).get();
-  if (!doc.exists) return undefined;
-  const { data, contentType } = doc.data() as { data: Buffer; contentType?: string };
-  return `data:${contentType || 'image/jpeg'};base64,${Buffer.from(data).toString('base64')}`;
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -33,7 +24,6 @@ export async function GET(req: NextRequest) {
     const ids = [...new Set(idsParam.split(',').map(s => s.trim()).filter(Boolean))];
     if (ids.length === 0) return new NextResponse('Rekap tidak ditemukan.', { status: 404 });
 
-    const db = getDb();
     const sql = getSql();
     const recapRows = await sql<RecapRow[]>`select * from consignment_recaps where id in ${sql(ids)}`;
     if (recapRows.length === 0) return new NextResponse('Rekap tidak ditemukan.', { status: 404 });
@@ -67,11 +57,11 @@ export async function GET(req: NextRequest) {
       name: settings.storeName?.trim() || 'Cemilan Teh Risma',
       tagline: settings.storeTagline?.trim() || undefined,
       ownerName: settings.ownerName?.trim() || undefined,
-      ownerSignature: await resolveLogoDataUri(db, settings.ownerSignature),
-      ownerStamp: await resolveLogoDataUri(db, settings.ownerStamp),
+      ownerSignature: await resolveImageDataUri(settings.ownerSignature),
+      ownerStamp: await resolveImageDataUri(settings.ownerStamp),
       address: [settings.address, settings.city].filter(Boolean).join(', ') || undefined,
       phone: settings.whatsapp?.trim() || undefined,
-      logo: await resolveLogoDataUri(db, settings.logo),
+      logo: await resolveImageDataUri(settings.logo),
     };
 
     const groups = groupAndMergeRecaps(recaps, locationId => codeById.get(locationId));

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import React from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
-import { getDb } from '@/lib/firebase-admin';
+import { resolveImageDataUri } from '@/lib/pdf/server-store-header';
 import { getSql } from '@/lib/db';
 import { getSettings } from '@/lib/settings-pg';
 import { isApprovedShipment } from '@/lib/shipment-status';
@@ -25,15 +25,6 @@ function formatDate(seconds?: number) {
 // tidak boleh fetch balik ke domainnya sendiri lewat HTTP — bisa gagal (cold start/DNS)
 // dan @react-pdf menelan error itu diam-diam, jadi kotak logo tampil kosong. Ambil langsung
 // dari Firestore dan ubah jadi data URI supaya tidak butuh network round-trip.
-async function resolveLogoDataUri(db: ReturnType<typeof getDb>, logoUrl?: string) {
-  if (!logoUrl) return undefined;
-  const match = logoUrl.match(/\/api\/img\/([^/?#]+)/);
-  if (!match) return logoUrl;
-  const doc = await db.collection('images').doc(match[1]).get();
-  if (!doc.exists) return undefined;
-  const { data, contentType } = doc.data() as { data: Buffer; contentType?: string };
-  return `data:${contentType || 'image/jpeg'};base64,${Buffer.from(data).toString('base64')}`;
-}
 
 // Public link opened repeatedly from WhatsApp — a shipment's items/date never change once
 // created, so re-reading Firestore + re-rendering the PDF on every open is wasted work.
@@ -50,7 +41,6 @@ class ShipmentPdfNotFound extends Error { constructor() { super(PDF_NOT_FOUND); 
 function renderShipmentPdf(id: string) {
   return unstable_cache(
     async (): Promise<string> => {
-      const db = getDb();
       const sql = getSql();
       const [shipmentRow] = await sql<ShipmentRow[]>`select * from consignment_shipments where id = ${id}`;
       if (!shipmentRow) throw new ShipmentPdfNotFound();
@@ -83,11 +73,11 @@ function renderShipmentPdf(id: string) {
         name: settings.storeName?.trim() || 'Cemilan Teh Risma',
         tagline: settings.storeTagline?.trim() || undefined,
         ownerName: settings.ownerName?.trim() || undefined,
-        ownerSignature: await resolveLogoDataUri(db, settings.ownerSignature),
-        ownerStamp: await resolveLogoDataUri(db, settings.ownerStamp),
+        ownerSignature: await resolveImageDataUri(settings.ownerSignature),
+        ownerStamp: await resolveImageDataUri(settings.ownerStamp),
         address: [settings.address, settings.city].filter(Boolean).join(', ') || undefined,
         phone: settings.whatsapp?.trim() || undefined,
-        logo: await resolveLogoDataUri(db, settings.logo),
+        logo: await resolveImageDataUri(settings.logo),
       };
 
       const data: ShipmentNoteData = {
