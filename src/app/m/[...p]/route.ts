@@ -1,26 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseMitraPdfPath } from '@/lib/mitra-pdf-link';
+import { markInternalPdfRequest, verifyPdfTarget } from '@/lib/signed-pdf-link';
 import { GET as sendPdf } from '@/app/api/consignment/send/[id]/pdf/route';
 import { GET as recapPdf } from '@/app/api/consignment/recap/pdf/route';
 import { GET as invoicePdf } from '@/app/api/consignment/invoice/[locationId]/pdf/route';
+import { GET as orderPdf } from '@/app/api/orders/[id]/pdf/route';
+import { GET as materialPdf } from '@/app/api/material-purchases/[id]/pdf/route';
 
 export const runtime = 'nodejs';
 
-// Tautan PDF mitra ringkas untuk WA (/m/s|r|i/<kode>, lihat mitra-pdf-link.ts). Publik seperti handler aslinya; kode tak valid -> 404.
+// Tautan PDF publik ringkas untuk WA: /m/<jenis>/<kode>/<tanda tangan> (lihat mitra-pdf-link.ts + signed-pdf-link.ts).
+// Tanda tangan HMAC diverifikasi SEBELUM menyentuh database; kode/tanda tangan salah -> 404 seragam.
+const notFound = () => new NextResponse('Dokumen tidak ditemukan.', { status: 404 });
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ p: string[] }> }) {
   const { p } = await params;
-  let target;
-  try { target = parseMitraPdfPath(p); } catch { target = null; }
-  if (!target) return new NextResponse('Dokumen tidak ditemukan.', { status: 404 });
+  let parsed;
+  try { parsed = parseMitraPdfPath(p); } catch { parsed = null; }
+  if (!parsed || !verifyPdfTarget(parsed.target, parsed.sig)) return notFound();
+  const t = parsed.target;
   const url = new URL(req.url);
-  if (target.kind === 's') return sendPdf(req, { params: Promise.resolve({ id: target.id }) });
-  if (target.kind === 'r') {
+  const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
+  if (t.kind === 's') return sendPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
+  if (t.kind === 'o') return orderPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
+  if (t.kind === 'p') return materialPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
+  if (t.kind === 'r') {
     const u = new URL('/api/consignment/recap/pdf', url);
-    u.searchParams.set('ids', target.ids.join(','));
-    return recapPdf(new NextRequest(u, req));
+    u.searchParams.set('ids', t.ids.join(','));
+    return recapPdf(markInternalPdfRequest(new NextRequest(u, req)) as NextRequest);
   }
-  const u = new URL(`/api/consignment/invoice/${encodeURIComponent(target.id)}/pdf`, url);
-  if (target.from) u.searchParams.set('from', target.from);
-  if (target.to) u.searchParams.set('to', target.to);
-  return invoicePdf(new NextRequest(u, req), { params: Promise.resolve({ locationId: target.id }) });
+  if (t.kind !== 'i') return notFound();
+  const u = new URL(`/api/consignment/invoice/${encodeURIComponent(t.id)}/pdf`, url);
+  if (t.from) u.searchParams.set('from', t.from);
+  if (t.to) u.searchParams.set('to', t.to);
+  return invoicePdf(markInternalPdfRequest(new NextRequest(u, req)) as NextRequest, { params: Promise.resolve({ locationId: t.id }) });
 }

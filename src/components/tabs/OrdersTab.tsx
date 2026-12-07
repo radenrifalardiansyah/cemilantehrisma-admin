@@ -1,5 +1,6 @@
 'use client';
 
+import { fetchSignedPdfUrl, openWhatsAppAfter } from '@/lib/pdf-link-client';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
 import { Loader2, RefreshCw, Trash2, ChevronLeft, ChevronRight, Receipt, TrendingUp, ShoppingBag, Upload, ShoppingCart, Globe, Truck, Package, MapPin, FileText, CheckCircle2, Ban, Pencil, X, Plus, Minus, Search, Check, Printer, AlertTriangle, MessageCircle, Undo2, HandCoins, FileClock } from 'lucide-react';
@@ -169,8 +170,9 @@ function formatDate(o: Order) {
 
 // Langsung ke api.whatsapp.com/send (bukan wa.me): wa.me hanya redirect ke sini, dan lewat redirect itu
 // WhatsApp Desktop kadang salah menolak nomor valid dengan "isn't on WhatsApp".
+const waSendUrl = (phone: string, message: string) => `https://api.whatsapp.com/send?phone=${normalizePhone(phone)}&text=${encodeURIComponent(message)}`;
 function openWhatsApp(phone: string, message: string) {
-  window.open(`https://api.whatsapp.com/send?phone=${normalizePhone(phone)}&text=${encodeURIComponent(message)}`, '_blank');
+  window.open(waSendUrl(phone, message), '_blank');
 }
 
 // Format Date lokal ke value <input type="datetime-local"> ("YYYY-MM-DDTHH:mm") tanpa lewat UTC
@@ -375,7 +377,7 @@ export default function OrdersTab({ creds, highlightInvoice, highlightOrderId, o
       : o.paymentMethod === 'transfer'
       ? `Transfer ${o.transferBank ?? ''} : ${formatRp(o.transferAmount ?? 0)}`
       : '';
-    const pdfUrl = `${window.location.origin}/api/orders/${o.id}/pdf`;
+    const pdfUrl = '@@PDF@@';
     const paidNote = o.paymentStatus === 'belum_lunas' && (o.paidAmount ?? 0) > 0
       ? `Sudah dibayar : ${formatRp(o.paidAmount!)}\n*Sisa tagihan : ${formatRp(o.total - o.paidAmount!)}*\n`
       : '';
@@ -407,7 +409,10 @@ ${pdfUrl}
 Terima kasih telah berbelanja!
 _${storeName}_`.trim();
 
-    openWhatsApp(phone, message);
+    void openWhatsAppAfter(async () => {
+      const u = await fetchSignedPdfUrl(headers, { kind: 'o', id: o.id });
+      return u ? waSendUrl(phone, message.split('@@PDF@@').join(u)) : null;
+    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
   };
 
   // Pengingat tagihan untuk pesanan kredit yang belum lunas — tone menyesuaikan jatuh tempo.
@@ -424,7 +429,7 @@ _${storeName}_`.trim();
     const bankLines = storeBank
       ? `\nSilakan transfer ke:\n*${storeBank.name}*\nNo. Rek : *${storeBank.accountNumber}*\n${storeBank.accountHolder ? `a.n.    : ${storeBank.accountHolder}\n` : ''}`
       : '';
-    const pdfUrl = `${window.location.origin}/api/orders/${o.id}/pdf`;
+    const pdfUrl = '@@PDF@@';
     const message = `*${storeName.toUpperCase()}*
 
 Halo *${o.customerName}*,
@@ -439,7 +444,10 @@ ${pdfUrl}
 
 Jika sudah membayar, mohon kirim bukti transfer. Terima kasih 🙏
 _${storeName}_`.trim();
-    openWhatsApp(phone, message);
+    void openWhatsAppAfter(async () => {
+      const u = await fetchSignedPdfUrl(headers, { kind: 'o', id: o.id });
+      return u ? waSendUrl(phone, message.split('@@PDF@@').join(u)) : null;
+    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
   };
 
   // ── Pembayaran bertahap (cicilan) pesanan kredit ──

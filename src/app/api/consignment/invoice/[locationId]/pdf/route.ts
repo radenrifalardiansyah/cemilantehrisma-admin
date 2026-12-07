@@ -1,3 +1,4 @@
+import { legacyPdfBlocked } from '@/lib/signed-pdf-link';
 import { NextRequest, NextResponse } from 'next/server';
 import React from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
@@ -31,6 +32,7 @@ async function resolveLogoDataUri(db: ReturnType<typeof getDb>, logoUrl?: string
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ locationId: string }> }) {
   try {
+    if (legacyPdfBlocked(req)) return new NextResponse('Tautan tidak valid.', { status: 404 }); // PDF_LEGACY_LINKS=off: hanya lewat /m bertanda tangan
     const { locationId } = await params;
     const dateParam = (k: string) => { const v = req.nextUrl.searchParams.get(k) ?? ''; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined; };
     const from = dateParam('from');

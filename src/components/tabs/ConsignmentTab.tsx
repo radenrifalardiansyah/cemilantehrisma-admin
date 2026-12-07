@@ -1,7 +1,7 @@
 'use client';
 
 import { buildRecapsWaSummary, waComposeUrl } from '@/lib/mitra-wa-summary';
-import { shortShipmentPath, shortRecapPath, shortInvoicePath } from '@/lib/mitra-pdf-link';
+import { fetchSignedPdfUrl, openWhatsAppAfter } from '@/lib/pdf-link-client';
 import Pagination from '@/components/Pagination';
 import { useState, useEffect, useRef } from 'react';
 import {
@@ -1527,7 +1527,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     if (!phone) { toast.error(`Nomor WhatsApp untuk "${s.locationName}" belum diisi di data lokasi.`); return; }
 
     const total = s.items.reduce((sum, it) => sum + it.subtotal, 0);
-    const pdfUrl = `${window.location.origin}${shortShipmentPath(s.id)}`;
+    const pdfUrl = '@@PDF@@';
     const SEP = '─────────────────────';
     const itemLines = s.items
       .map((it, i) => `${i + 1}. ${it.productName}\n   ${it.qty} pcs x ${formatRp(it.hargaTitip)} = *${formatRp(it.subtotal)}*`)
@@ -1550,7 +1550,10 @@ ${pdfUrl}
 Terima kasih!
 _${storeHeader.name}_`.trim();
 
-    window.open(`https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message)}`, '_blank');
+    void openWhatsAppAfter(async () => {
+      const u = await fetchSignedPdfUrl(headers, { kind: 's', id: s.id });
+      return u ? `https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message.split('@@PDF@@').join(u))}` : null;
+    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
   };
 
   // Rencana kirim stok (draf terpilih) → satu pesan WA ke nomor WA toko: item + pcs per mitra (tanpa harga),
@@ -2251,7 +2254,7 @@ _${storeHeader.name}_`.trim();
   // seluruh rekap yang belum ia lunasi.
   const openRecapWhatsApp = (group: ReturnType<typeof groupAndMergeRecaps>[number], phone: string, contactName?: string) => {
     const { data } = group;
-    const pdfUrl = `${window.location.origin}${shortRecapPath(group.recapIds)}`;
+    const pdfUrl = '@@PDF@@';
     const SEP = '─────────────────────';
     const itemLines = data.items
       .map((it, i) => `${i + 1}. ${it.productName}\n   jual ${it.qtySold}${it.qtyRetur ? `, retur ${it.qtyRetur}` : ''}${it.qtyReject ? `, reject ${it.qtyReject}` : ''} · ${formatRp(it.revenue)}`)
@@ -2281,7 +2284,10 @@ ${pdfUrl}
 Mohon konfirmasi pembayarannya ya. Terima kasih!
 _${storeHeader.name}_`.trim();
 
-    window.open(`https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message)}`, '_blank');
+    void openWhatsAppAfter(async () => {
+      const u = await fetchSignedPdfUrl(headers, { kind: 'r', ids: group.recapIds });
+      return u ? `https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message.split('@@PDF@@').join(u))}` : null;
+    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
   };
 
   const sendRecapWhatsApp = (r: Recap) => {
@@ -2647,7 +2653,7 @@ _${storeHeader.name}_`.trim();
     const unpaid = historyRecaps.filter(r => r.paymentStatus === 'belum_lunas' && (r.createdAt?.seconds ?? 0) >= fromSec && (r.createdAt?.seconds ?? 0) <= toSec);
     const total = unpaid.reduce((q, r) => q + r.totalRevenue, 0);
     if (total <= 0) { toast.error(invoiceFrom || invoiceTo ? 'Tidak ada tagihan pada periode ini.' : 'Tidak ada tagihan — semua rekap mitra ini sudah lunas.'); return; }
-    const pdfUrl = `${window.location.origin}${shortInvoicePath(historyLocation.id, invoiceFrom || undefined, invoiceTo || undefined)}`;
+    const pdfUrl = '@@PDF@@';
     const SEP = '─────────────────────';
     const bankNo = storeInfo.storeBankAccountNumber?.trim();
     const message = `*${storeHeader.name.toUpperCase()}*
@@ -2666,7 +2672,10 @@ ${pdfUrl}
 
 Terima kasih!
 _${storeHeader.name}_`.trim();
-    window.open(`https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message)}`, '_blank');
+    void openWhatsAppAfter(async () => {
+      const u = await fetchSignedPdfUrl(headers, { kind: 'i', id: historyLocation.id, from: invoiceFrom || '', to: invoiceTo || '' });
+      return u ? `https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message.split('@@PDF@@').join(u))}` : null;
+    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
   };
 
   // PDF riwayat lokasi — satu dokumen berisi ringkasan + linimasa lengkap (kirim & rekap).

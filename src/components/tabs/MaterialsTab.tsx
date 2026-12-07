@@ -1,5 +1,6 @@
 'use client';
 
+import { fetchSignedPdfUrl, openWhatsAppAfter } from '@/lib/pdf-link-client';
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -853,7 +854,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
     const itemLines = p.items
       .map((it, i) => `${i + 1}. ${it.materialName}\n   ${it.qty} ${it.unit} x ${formatRp(it.price)} = *${formatRp(it.subtotal)}*`)
       .join('\n');
-    const pdfUrl = `${window.location.origin}/api/material-purchases/${p.id}/pdf`;
+    const pdfUrl = '@@PDF@@';
 
     const message = `*NOTA PEMBELIAN BAHAN BAKU*
 ${SEP}
@@ -870,7 +871,10 @@ ${SEP}
 Nota PDF:
 ${pdfUrl}`.trim();
 
-    window.open(`https://wa.me/${normalizePhone(adminWaNumber)}?text=${encodeURIComponent(message)}`, '_blank');
+    void openWhatsAppAfter(async () => {
+      const u = await fetchSignedPdfUrl(headers, { kind: 'p', id: p.id });
+      return u ? `https://wa.me/${normalizePhone(adminWaNumber)}?text=${encodeURIComponent(message.split('@@PDF@@').join(u))}` : null;
+    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
   };
 
   const [deletingPurchaseId, setDeletingPurchaseId] = useState<string | null>(null);
