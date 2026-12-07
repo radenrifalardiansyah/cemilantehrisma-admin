@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import type { WindowSizeId } from '@/lib/appearance';
 import { isWindowTab } from '@/lib/ui-layout';
 import { geometryKey, readGeometry, setGeometryEntry, writeGeometry, type GeometryMap } from '@/lib/window-geometry';
 import { focusedTabId, initialWmState, makeArea, normalRect, wmReducer, type DesktopSkin, type WmAction } from './window-reducer';
@@ -18,14 +19,14 @@ const viewport = () => (typeof window === 'undefined' ? { w: 1280, h: 720 } : { 
 // Geometri jendela diingat per pengguna dan skin (localStorage, lihat window-geometry.ts): rect normal disimpan saat geser/ubah ukuran SELESAI
 // ('settle'), saat jendela ditutup, dimaksimalkan, atau ditempel. Dipakai HANYA saat jendela dibuka (dijepit ke area layar saat ini); desktop tetap
 // mulai kosong. Tanpa `username` tidak ada yang dibaca/ditulis.
-export function useWindowManager(opts: { enabled: boolean; skin: DesktopSkin; activeTab: string; navNonce?: number; username?: string }) {
-  const { enabled, skin, activeTab, navNonce = 0, username } = opts;
+export function useWindowManager(opts: { enabled: boolean; skin: DesktopSkin; activeTab: string; navNonce?: number; username?: string; windowSize?: WindowSizeId }) {
+  const { enabled, skin, activeTab, navNonce = 0, username, windowSize = 'medium' } = opts;
   const [wm, rawDispatch] = useReducer(wmReducer, undefined, () => { const v = viewport(); return initialWmState(makeArea(v.w, v.h, skin)); });
 
   const wmRef = useRef(wm);
   useEffect(() => { wmRef.current = wm; });
-  const cfgRef = useRef({ enabled, skin, username });
-  useEffect(() => { cfgRef.current = { enabled, skin, username }; });
+  const cfgRef = useRef({ enabled, skin, username, windowSize });
+  useEffect(() => { cfgRef.current = { enabled, skin, username, windowSize }; });
 
   // Peta geometri tersimpan (dimuat malas per kunci pengguna+skin, diperbarui di memori lalu ditulis).
   const geo = useRef<{ key: string; map: GeometryMap } | null>(null);
@@ -49,14 +50,15 @@ export function useWindowManager(opts: { enabled: boolean; skin: DesktopSkin; ac
     const tabId = 'tabId' in a ? a.tabId : null;
     const cur = tabId ? wmRef.current.windows.find(w => w.tabId === tabId) : undefined;
     if (a.type === 'open') {
-      if (!cur && !a.rect) { const saved = geoFor()?.map[a.tabId]; if (saved) a = { ...a, rect: saved }; }
+      // Ukuran awal mengikuti setelan Tampilan (seragam untuk semua tab); posisi/ukuran tersimpan per tab tidak dipakai lagi saat membuka.
+      if (!cur && !a.rect && !a.size && !a.preset) a = { ...a, preset: cfgRef.current.windowSize };
     } else if (a.type === 'close' || a.type === 'snap' || (a.type === 'maximize' && cur && !cur.maximized)) {
       if (cur && tabId) saveRect(tabId, a.type === 'snap' && a.from ? a.from : normalRect(cur));
     } else if (a.type === 'settle') {
       pendingSettle.current.add(a.tabId);
     }
     rawDispatch(a);
-  }, [geoFor, saveRect]);
+  }, [saveRect]);
 
   // 'settle' membuat state baru -> efek ini menyimpan rect normal jendela yang baru selesai digeser/diubah ukurannya (sekali per aksi, bukan per frame).
   useEffect(() => {

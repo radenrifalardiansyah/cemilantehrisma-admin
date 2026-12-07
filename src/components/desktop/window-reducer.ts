@@ -2,6 +2,8 @@
 // Aturan: SATU jendela per tab (singleton) — membuka tab yang sudah ada memulihkan + memfokus jendelanya.
 // Jendela yang "fokus" = jendela tidak diminimalkan dengan z tertinggi (tidak ada field fokus terpisah).
 
+import type { WindowSizeId } from '@/lib/appearance';
+
 export type DesktopSkin = 'windows' | 'mac';
 
 export interface WinArea {
@@ -34,7 +36,7 @@ export interface WmState {
 }
 
 export type WmAction =
-  | { type: 'open'; tabId: string; size?: { w: number; h: number }; rect?: { x: number; y: number; w: number; h: number } }
+  | { type: 'open'; tabId: string; size?: { w: number; h: number }; preset?: WindowSizeId; rect?: { x: number; y: number; w: number; h: number } }
   | { type: 'focus'; tabId: string }
   | { type: 'minimize'; tabId: string }
   | { type: 'maximize'; tabId: string }   // toggle maksimalkan/pulihkan
@@ -191,6 +193,13 @@ export function cascadeRect(tabId: string, index: number, a: WinArea, size?: { w
   return fitRect({ x: 96 + step * 34, y: a.top + 16 + step * 30, w, h }, a, minSizeFor(tabId));
 }
 
+// Ukuran awal seragam menurut setelan tampilan: persentase area kerja (dijepit minimum tab oleh fitRect). 'full' dibuka maksimal; ukuran pulihnya = sedang.
+const PRESET_FRACTION = { small: 0.55, medium: 0.75, full: 0.75 } as const;
+export function presetSize(preset: WindowSizeId, a: WinArea) {
+  const f = PRESET_FRACTION[preset];
+  return { w: Math.round(a.w * f), h: Math.round(usableHeight(a) * f) };
+}
+
 const byTab = (s: WmState, tabId: string) => s.windows.find(w => w.tabId === tabId);
 const update = (s: WmState, tabId: string, patch: Partial<WinState>): WmState => ({
   ...s, windows: s.windows.map(w => (w.tabId === tabId ? { ...w, ...patch } : w)),
@@ -213,8 +222,9 @@ export function wmReducer(s: WmState, a: WmAction): WmState {
       const existing = byTab(s, a.tabId);
       const z = s.zTop + 1;
       if (existing) return { ...update(s, a.tabId, { minimized: false, z }), zTop: z };
-      const r = a.rect ? fitRect(a.rect, s.area, minSizeFor(a.tabId)) : cascadeRect(a.tabId, s.windows.length, s.area, a.size);
-      const win: WinState = { tabId: a.tabId, ...r, z, minimized: false, maximized: false, ...(a.rect ? { desired: a.rect } : {}) };
+      const size = a.size ?? (a.preset ? presetSize(a.preset, s.area) : undefined);
+      const r = a.rect ? fitRect(a.rect, s.area, minSizeFor(a.tabId)) : cascadeRect(a.tabId, s.windows.length, s.area, size);
+      const win: WinState = { tabId: a.tabId, ...r, z, minimized: false, maximized: !a.rect && a.preset === 'full', ...(a.rect ? { desired: a.rect } : {}) };
       return { ...s, windows: [...s.windows, win], zTop: z };
     }
     case 'focus': {

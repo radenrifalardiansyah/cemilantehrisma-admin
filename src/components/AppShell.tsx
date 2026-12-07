@@ -244,7 +244,7 @@ export default function AppShell({
   // aktif saat itu, sehingga otomatis hilang begitu activeTab berganti.
   const [deskHomeAt, setDeskHomeAt] = useState<string | null>(null);
   const desktopShown = !!renderWindowTab && (isDesktopShown(layout, wide, activeTab) || (isDesktopCapable(layout, wide) && deskHomeAt === activeTab));
-  const { wm, dispatch: wmDispatch } = useWindowManager({ enabled: desktopEnabled, skin: layout === 'mac' ? 'mac' : 'windows', activeTab, navNonce, username });
+  const { wm, dispatch: wmDispatch } = useWindowManager({ enabled: desktopEnabled, skin: layout === 'mac' ? 'mac' : 'windows', activeTab, navNonce, username, windowSize: appearance?.draft.windowSize });
   const posHostRef = useRef<HTMLDivElement>(null);
   // Slot topbar jendela Kasir; undefined = tidak ada jendela Kasir (TopbarPortal memakai #topbar-slot seperti Klasik).
   const [posTopbarSlot, setPosTopbarSlot] = useState<HTMLElement | null | undefined>(undefined);

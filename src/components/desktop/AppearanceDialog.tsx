@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ImagePlus, Loader2, Palette, Rows2, Rows3, Rows4, X } from 'lucide-react';
+import { AppWindow, Check, ImagePlus, Loader2, Maximize2, Minimize2, Palette, Rows2, Rows3, Rows4, X } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ImageCropperModal from '@/components/ImageCropperModal';
 import { compressToJpeg, IMAGE_ACCEPT, validateImageFile } from '@/lib/image-compress';
 import {
-  ACCENTS, ACCENT_META, DENSITIES, DENSITY_LABELS, TEXT_SIZES, TEXT_SIZE_LABELS, WALLPAPER_DIM_LABELS, WALLPAPER_IDS, WALLPAPER_LABELS,
+  ACCENTS, ACCENT_META, DENSITIES, DENSITY_LABELS, TEXT_SIZES, TEXT_SIZE_LABELS, WINDOW_SIZES, WINDOW_SIZE_LABELS, WALLPAPER_DIM_LABELS, WALLPAPER_IDS, WALLPAPER_LABELS,
   type Appearance, type WallpaperDim,
 } from '@/lib/appearance';
 import { wallpaperBackground } from '@/lib/wallpapers';
@@ -30,6 +30,7 @@ const DIM_IDS = ['low', 'medium', 'high'] as const satisfies readonly WallpaperD
 const ERR_FORMAT = 'Format tidak didukung. Gunakan JPG, PNG, atau WebP.';
 const ERR_SIZE = 'Foto terlalu besar (maksimal 15 MB).';
 
+const WINDOW_SIZE_ICONS = { small: Minimize2, medium: AppWindow, full: Maximize2 } as const;
 const DENSITY_ICONS = { compact: Rows4, standard: Rows3, relaxed: Rows2 } as const;
 const TEXT_SIZE_PX = { small: 12, standard: 15, large: 19 } as const;
 
@@ -255,6 +256,21 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
               </button>
             )}
           </RadioGroup>
+        </section>
+
+        <section>
+          <div style={sectionLabel}>UKURAN JENDELA</div>
+          <RadioGroup label="Ukuran jendela" ids={WINDOW_SIZES} value={value.windowSize} onPick={windowSize => onChange({ windowSize })} className="grid grid-cols-3 gap-2">
+            {(id, on, p) => {
+              const Icon = WINDOW_SIZE_ICONS[id];
+              return (
+                <button key={id} {...p} style={{ ...optionBase, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 6px', border: borderOf(on), background: on ? 'var(--accent-bg)' : 'var(--surface)', color: on ? 'var(--accent)' : 'var(--text-primary)', fontSize: 13, fontWeight: on ? 700 : 500 }}>
+                  <Icon size={15} aria-hidden /> {WINDOW_SIZE_LABELS[id]}
+                </button>
+              );
+            }}
+          </RadioGroup>
+          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>Berlaku untuk tab yang baru dibuka; sama untuk semua tab.</p>
         </section>
 
         <p role="note" style={{ margin: 0, padding: '10px 12px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--border-2)', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>

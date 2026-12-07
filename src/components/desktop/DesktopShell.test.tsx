@@ -355,7 +355,7 @@ describe('panel semua menu: ukuran tetap, footer ikon', () => {
 });
 
 describe('pengaturan tampilan terpasang di .dsk-root saja', () => {
-  const ap: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'relaxed', textSize: 'large', wallpaperDim: 'medium' };
+  const ap: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'relaxed', textSize: 'large', wallpaperDim: 'medium', windowSize: 'medium' };
   it('data-density/data-text dan variabel aksen/latar hanya di .dsk-root; elemen di luar root bersih', () => {
     render(<Harness skin="windows" tab="dashboard" appearance={ap} />);
     const rootEl = q('.dsk-root')!;

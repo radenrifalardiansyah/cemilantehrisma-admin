@@ -8,7 +8,7 @@ const fakeStorage = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m };
 };
-const full: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large', wallpaperDim: 'medium' };
+const full: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large', wallpaperDim: 'medium', windowSize: 'medium' };
 
 describe('parseAppearance', () => {
   it('nilai valid dipertahankan', () => expect(parseAppearance(full)).toEqual(full));

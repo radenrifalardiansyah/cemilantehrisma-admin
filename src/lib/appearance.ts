@@ -28,6 +28,10 @@ export type DensityId = (typeof DENSITIES)[number];
 export const TEXT_SIZES = ['small', 'standard', 'large'] as const;
 export type TextSizeId = (typeof TEXT_SIZES)[number];
 
+export const WINDOW_SIZES = ['small', 'medium', 'full'] as const;
+export type WindowSizeId = (typeof WINDOW_SIZES)[number];
+export const WINDOW_SIZE_LABELS: Record<WindowSizeId, string> = { small: 'Kecil', medium: 'Sedang', full: 'Penuh' };
+
 export interface Appearance {
   accent: AccentId;
   wallpaper: WallpaperId;
@@ -35,12 +39,14 @@ export interface Appearance {
   textSize: TextSizeId;
   /** Kegelapan lapisan di atas foto (hanya berefek bila wallpaper === 'custom'). Selalu ada setelah parse. */
   wallpaperDim: WallpaperDim;
+  /** Ukuran awal jendela tab (mode desktop): sama untuk semua tab; 'full' = langsung maksimal. Selalu ada setelah parse. */
+  windowSize: WindowSizeId;
   /** URL foto sendiri; hanya ada (dan wajib ada) bila wallpaper === 'custom'. */
   wallpaperUrl?: string;
 }
 
 // 'brand' = oranye karamel bawaan aplikasi sekarang; 'gradient' = latar gelap-cokelat bawaan desktop sekarang.
-export const DEFAULT_APPEARANCE: Appearance = { accent: 'brand', wallpaper: 'gradient', density: 'standard', textSize: 'standard', wallpaperDim: 'medium' };
+export const DEFAULT_APPEARANCE: Appearance = { accent: 'brand', wallpaper: 'gradient', density: 'standard', textSize: 'standard', wallpaperDim: 'medium', windowSize: 'medium' };
 
 // Label tampilan (Bahasa Indonesia) dan warna contoh untuk pemilih warna dasar.
 // Swatch dipilih agar teks putih di atas aksen/ujung terang gradien tombol dan aksen di atas --accent-bg >= 4.5:1 (ada tesnya).
@@ -63,7 +69,7 @@ export const DENSITY_LABELS: Record<DensityId, string> = { compact: 'Rapat', sta
 export const TEXT_SIZE_LABELS: Record<TextSizeId, string> = { small: 'Kecil', standard: 'Standar', large: 'Besar' };
 
 // ───────────────────────── parse / validasi / cache (dilengkapi Rheval) ─────────────────────────
-export const APPEARANCE_KEYS = ['accent', 'wallpaper', 'density', 'textSize', 'wallpaperDim', 'wallpaperUrl'] as const;
+export const APPEARANCE_KEYS = ['accent', 'wallpaper', 'density', 'textSize', 'wallpaperDim', 'windowSize', 'wallpaperUrl'] as const;
 const REQUIRED_KEYS = ['accent', 'wallpaper', 'density', 'textSize'] as const;
 
 const has = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
@@ -115,6 +121,7 @@ export function parseAppearance(raw: unknown): Appearance {
     density: has(DENSITIES, o.density) ? o.density : DEFAULT_APPEARANCE.density,
     textSize: has(TEXT_SIZES, o.textSize) ? o.textSize : DEFAULT_APPEARANCE.textSize,
     wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim,
+    windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize,
     wallpaperUrl: isValidWallpaperUrl(o.wallpaperUrl) ? o.wallpaperUrl : undefined,
   });
 }
@@ -130,7 +137,8 @@ export function parseStrictAppearance(raw: unknown, opts: WallpaperUrlOpts = {})
   if (!REQUIRED_KEYS.every(k => k in o)) return null;
   if (!has(ACCENTS, o.accent) || !has(WALLPAPER_IDS, o.wallpaper) || !has(DENSITIES, o.density) || !has(TEXT_SIZES, o.textSize)) return null;
   if ('wallpaperDim' in o && !has(WALLPAPER_DIMS, o.wallpaperDim)) return null;
-  const out: Appearance = { accent: o.accent, wallpaper: o.wallpaper, density: o.density, textSize: o.textSize, wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim };
+  if ('windowSize' in o && !has(WINDOW_SIZES, o.windowSize)) return null;
+  const out: Appearance = { accent: o.accent, wallpaper: o.wallpaper, density: o.density, textSize: o.textSize, wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim, windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize };
   if (o.wallpaper === 'custom') {
     if (!isValidWallpaperUrl(o.wallpaperUrl, opts)) return null;
     out.wallpaperUrl = o.wallpaperUrl;

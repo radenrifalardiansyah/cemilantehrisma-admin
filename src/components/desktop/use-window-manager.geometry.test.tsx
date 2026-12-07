@@ -4,14 +4,15 @@ import { act, StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWindowManager } from './use-window-manager';
 import { geometryKey } from '@/lib/window-geometry';
+import type { WindowSizeId } from '@/lib/appearance';
 import type { DesktopSkin, WmAction } from './window-reducer';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let send: (a: WmAction) => void = () => {};
 const rects = () => JSON.parse(document.getElementById('o')!.dataset.rects || '[]') as { tabId: string; x: number; y: number; w: number; h: number; maximized: boolean }[];
-function H({ enabled = true, skin = 'windows', username, tab = 'dashboard' }: { enabled?: boolean; skin?: DesktopSkin; username?: string; tab?: string }) {
-  const { wm, dispatch } = useWindowManager({ enabled, skin, activeTab: tab, username });
+function H({ enabled = true, skin = 'windows', username, tab = 'dashboard', windowSize }: { enabled?: boolean; skin?: DesktopSkin; username?: string; tab?: string; windowSize?: WindowSizeId }) {
+  const { wm, dispatch } = useWindowManager({ enabled, skin, activeTab: tab, username, windowSize });
   useEffect(() => { send = dispatch; });
   return <i id="o" data-rects={JSON.stringify(wm.windows.map(w => ({ tabId: w.tabId, x: w.x, y: w.y, w: w.w, h: w.h, maximized: w.maximized })))} />;
 }
@@ -32,11 +33,28 @@ describe('useWindowManager: geometri tersimpan', () => {
     expect(rects()).toEqual([]);
   });
 
-  it('jendela dibuka memakai geometri tersimpan', async () => {
+  it('geometri tersimpan TIDAK dipakai saat membuka: ukuran awal mengikuti setelan Tampilan (seragam antar tab)', async () => {
     seed('rifal', 'windows', { orders: SAVED });
     await render(<H username="rifal" />);
     await dispatch({ type: 'open', tabId: 'orders' });
-    expect(rects()[0]).toMatchObject(SAVED);
+    await dispatch({ type: 'open', tabId: 'products' });
+    const [a, b] = rects();
+    expect(a).not.toMatchObject(SAVED);
+    expect({ w: a.w, h: a.h }).toEqual({ w: b.w, h: b.h });   // tab berbeda, ukuran sama
+    expect(a.w).toBe(1200);                                    // sedang = 75% dari 1600
+    expect(a.maximized).toBe(false);
+  });
+
+  it('setelan kecil/penuh: kecil 55% area, penuh membuka jendela langsung maksimal', async () => {
+    await render(<H username="rifal" windowSize="small" />);
+    await dispatch({ type: 'open', tabId: 'orders' });
+    expect(rects()[0]).toMatchObject({ w: 880, maximized: false });
+    act(() => root.unmount()); root = createRoot(host);
+    await render(<H username="rifal" windowSize="full" />);
+    await dispatch({ type: 'open', tabId: 'orders' });
+    expect(rects()[0].maximized).toBe(true);
+    await dispatch({ type: 'maximize', tabId: 'orders' });     // pulihkan -> ukuran sedang
+    expect(rects()[0]).toMatchObject({ w: 1200, maximized: false });
   });
 
   it('tanpa geometri tersimpan memakai cascade/default; cascade jendela berikutnya tetap bekerja', async () => {
@@ -126,7 +144,7 @@ describe('useWindowManager: kapan geometri disimpan', () => {
     await dispatch({ type: 'close', tabId: 'orders' });
     expect(stored('rifal', 'windows')?.orders).toMatchObject({ x: 300, y: 150 });
     await dispatch({ type: 'open', tabId: 'orders' });
-    expect(rects()[0]).toMatchObject({ x: 300, y: 150 });
+    expect(rects()[0].x).toBe(96);   // dibuka lagi: ukuran/posisi awal sesuai setelan, bukan yang tersimpan
   });
 
   it('snap menyimpan rect pra-tempel (bukan setengah layar)', async () => {
