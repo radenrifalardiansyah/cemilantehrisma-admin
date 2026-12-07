@@ -1351,7 +1351,7 @@ export default function StockTab({
                   </button>
                 </Tooltip>
                 {transferTx.length > 0 && <ViewToggle mode={historyView} onChange={setHistoryView} height={HEADER_BTN_H} />}
-                <button onClick={openTransferModal} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H, background: 'linear-gradient(135deg,#0284C7,#0369A1)' }}>
+                <button aria-label="Tambah Transfer" onClick={openTransferModal} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H, background: 'linear-gradient(135deg,#0284C7,#0369A1)' }}>
                   <Plus size={13} /> <span className="hidden sm:inline">Tambah Transfer</span>
                 </button>
               </div>

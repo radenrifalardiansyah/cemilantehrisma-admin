@@ -542,7 +542,7 @@ export default function SuppliersTab({ creds }: { creds: string }) {
             </Tooltip>
           )}
           {suppliers.length > 0 && <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />}
-          <button onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+          <button aria-label="Tambah Supplier" onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
             <Plus size={13} /> <span className="hidden sm:inline">Tambah Supplier</span>
           </button>
         </div>

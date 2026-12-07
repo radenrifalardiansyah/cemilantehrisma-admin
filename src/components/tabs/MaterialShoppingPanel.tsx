@@ -593,7 +593,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
             </>
           )}
-          <button onClick={openCreate} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+          <button aria-label="Buat Daftar Belanja" onClick={openCreate} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
             <Plus size={13} /> <span className="hidden sm:inline">Buat Daftar Belanja</span>
           </button>
         </div>

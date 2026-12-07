@@ -505,7 +505,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
       ) : (
         <div className="space-y-5">
           {/* Ringkasan */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
             <div className="card p-4 flex items-center gap-3" style={{ background: 'var(--success-bg)' }}>
               <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(21,128,61,0.15)', color: 'var(--success)' }}>
                 <Boxes size={16} />

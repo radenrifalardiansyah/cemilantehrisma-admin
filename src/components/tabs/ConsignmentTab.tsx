@@ -2844,7 +2844,7 @@ _${storeHeader.name}_`.trim();
               )}
               <div className="flex items-center justify-between gap-2 flex-wrap w-full sm:w-auto">
               {locations.length > 0 && (
-                <button
+                <button aria-pressed={locationOnlyInStock} aria-label="Hanya yang ada stok"
                   onClick={() => { setLocationOnlyInStock(v => !v); resetLocationPage(); }}
                   className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
                   style={{
@@ -2902,7 +2902,7 @@ _${storeHeader.name}_`.trim();
                   </button>
                 </Tooltip>
                 {locations.length > 0 && <ViewToggle mode={locationView} onChange={setLocationView} height={HEADER_BTN_H} />}
-                <button onClick={openCreateL} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+                <button aria-label="Tambah Lokasi" onClick={openCreateL} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
                   <Plus size={13} /> <span className="hidden sm:inline">Tambah Lokasi</span>
                 </button>
               </div>
@@ -3223,7 +3223,7 @@ _${storeHeader.name}_`.trim();
                   </Tooltip>
                 )}
                 {shipments.length > 0 && <ViewToggle mode={shipmentView} onChange={setShipmentView} height={HEADER_BTN_H} />}
-                <button onClick={openCreateSend} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+                <button aria-label="Tambah Kirim" onClick={openCreateSend} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
                   <Plus size={13} /> <span className="hidden sm:inline">Tambah Kirim</span>
                 </button>
               </div>
@@ -3393,7 +3393,7 @@ _${storeHeader.name}_`.trim();
               )}
               <div className="flex items-center justify-between gap-2 flex-wrap w-full sm:w-auto">
               {recaps.length > 0 && (
-                <button
+                <button aria-pressed={recapOnlyBelumLunas} aria-label="Belum lunas"
                   onClick={() => { setRecapOnlyBelumLunas(v => !v); setSelectedRecaps(new Set()); resetRecapPage(); }}
                   className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
                   style={{
@@ -3435,7 +3435,7 @@ _${storeHeader.name}_`.trim();
                   </Tooltip>
                 )}
                 {recaps.length > 0 && <ViewToggle mode={recapView} onChange={setRecapView} height={HEADER_BTN_H} />}
-                <button onClick={openCreateRecap} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+                <button aria-label="Tambah Rekap" onClick={openCreateRecap} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
                   <Plus size={13} /> <span className="hidden sm:inline">Tambah Rekap</span>
                 </button>
               </div>

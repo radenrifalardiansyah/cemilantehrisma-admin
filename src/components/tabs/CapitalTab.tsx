@@ -750,7 +750,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
               </Tooltip>
             )}
             {can('create') && (
-              <button onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+              <button aria-label="Catat Modal/Prive" onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
                 <Plus size={13} /> <span className="hidden sm:inline">Catat Modal/Prive</span>
               </button>
             )}

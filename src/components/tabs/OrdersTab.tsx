@@ -1446,7 +1446,7 @@ _${storeName}_`.trim();
           </div>
         )}
         {orders.length > 0 && (
-          <button
+          <button aria-pressed={onlyBelumLunas} aria-label="Belum lunas"
             onClick={() => { setOnlyBelumLunas(v => !v); resetPage(); }}
             className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
             style={{

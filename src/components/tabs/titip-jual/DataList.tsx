@@ -230,7 +230,7 @@ export default function DataList<T>(p: Props<T>) {
           <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
           {p.headerExtra}
           {p.onAdd && (
-            <button onClick={p.onAdd} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+            <button aria-label={p.addLabel} onClick={p.onAdd} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
               <Plus size={13} /> <span className="hidden sm:inline">{p.addLabel}</span>
             </button>
           )}

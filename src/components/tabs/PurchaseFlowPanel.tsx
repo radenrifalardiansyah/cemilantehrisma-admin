@@ -802,7 +802,7 @@ ${pdfUrl}`.trim();
             <ViewToggle mode={mode} onChange={setMode} height={HEADER_BTN_H} />
             {view === 'po'
               ? (
-                <button onClick={openCreatePo} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+                <button aria-label="Buat PO" onClick={openCreatePo} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
                   <Plus size={13} /> <span className="hidden sm:inline">Buat PO</span>
                 </button>
               ) : (

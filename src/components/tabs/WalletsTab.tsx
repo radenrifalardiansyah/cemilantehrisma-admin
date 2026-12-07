@@ -778,7 +778,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
           <button onClick={openNewTransfer} className="btn-ghost text-xs" style={{ height: HEADER_BTN_H }} disabled={wallets.filter(w => w.isActive).length < 2}>
             <ArrowRightLeft size={13} /> <span className="hidden sm:inline">Transfer Antar Dompet</span>
           </button>
-          <button onClick={openNew} className="btn-primary text-xs" style={{ height: HEADER_BTN_H }}>
+          <button aria-label="Tambah Dompet" onClick={openNew} className="btn-primary text-xs" style={{ height: HEADER_BTN_H }}>
             <Plus size={13} /> <span className="hidden sm:inline">Tambah Dompet</span>
           </button>
         </div>

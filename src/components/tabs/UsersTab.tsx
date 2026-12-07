@@ -432,7 +432,7 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
           )}
           {users.length > 0 && <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />}
           {can('create') && (
-            <button onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+            <button aria-label="Tambah Pengguna" onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
               <Plus size={13} /> <span className="hidden sm:inline">Tambah Pengguna</span>
             </button>
           )}

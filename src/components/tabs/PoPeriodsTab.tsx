@@ -381,7 +381,7 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
             <div className="flex flex-row items-center gap-2 sm:gap-3">
               <SearchBox value={q} onChange={setQ} placeholder="Cari nama periode…" />
               <ViewToggle mode={listView} onChange={setListView} height={HEADER_BTN_H} />
-              {canCreate && <button onClick={openCreate} className="btn-primary text-sm flex-shrink-0" style={{ height: HEADER_BTN_H }}><Plus size={14} /> <span className="hidden sm:inline">Periode Baru</span></button>}
+              {canCreate && <button aria-label="Periode Baru" onClick={openCreate} className="btn-primary text-sm flex-shrink-0" style={{ height: HEADER_BTN_H }}><Plus size={14} /> <span className="hidden sm:inline">Periode Baru</span></button>}
             </div>
           )}
           {loading && periods.length === 0 ? <PageLoader compact /> : loadError ? (

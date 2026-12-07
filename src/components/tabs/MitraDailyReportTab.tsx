@@ -456,7 +456,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
               style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder="Cari nama mitra, kode, kontak, atau telepon…" />
           </div>
           <div className="flex items-center gap-2 sm:justify-end flex-shrink-0">
-            <button onClick={() => { setOnlyActivity(v => !v); resetPage(); }}
+            <button aria-pressed={onlyActivity} aria-label="Hanya yang ada aktivitas" onClick={() => { setOnlyActivity(v => !v); resetPage(); }}
               className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
               style={{ height: HEADER_BTN_H, background: onlyActivity ? 'linear-gradient(135deg,#E8821A,#C96018)' : 'var(--surface-2)', color: onlyActivity ? 'white' : 'var(--text-muted)' }}>
               <CalendarCheck size={14} /> <span className="hidden sm:inline">Ada Aktivitas</span>

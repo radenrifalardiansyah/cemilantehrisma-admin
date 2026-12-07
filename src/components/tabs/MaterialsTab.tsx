@@ -1337,7 +1337,7 @@ ${pdfUrl}`.trim();
                 </div>
               )}
               {materials.length > 0 && (
-                <button
+                <button aria-pressed={materialOnlyInStock} aria-label="Hanya yang ada stok"
                   onClick={() => { setMaterialOnlyInStock(v => !v); resetMaterialPage(); }}
                   className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
                   style={{
@@ -1379,7 +1379,7 @@ ${pdfUrl}`.trim();
                   </Tooltip>
                 )}
                 {materials.length > 0 && <ViewToggle mode={materialView} onChange={setMaterialView} height={HEADER_BTN_H} />}
-                <button onClick={openCreateM} className="btn-primary text-xs" style={{ height: HEADER_BTN_H }}>
+                <button aria-label="Tambah Bahan Baku" onClick={openCreateM} className="btn-primary text-xs" style={{ height: HEADER_BTN_H }}>
                   <Plus size={13} /> <span className="hidden sm:inline">Tambah Bahan Baku</span>
                 </button>
               </div>
@@ -1641,7 +1641,7 @@ ${pdfUrl}`.trim();
                       </Tooltip>
                     )}
                     {purchases.length > 0 && <ViewToggle mode={purchaseView} onChange={setPurchaseView} height={HEADER_BTN_H} />}
-                    <button onClick={openCreatePurchase} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+                    <button aria-label="Catat Pembelian" onClick={openCreatePurchase} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
                       <Plus size={13} /> <span className="hidden sm:inline">Catat Pembelian</span>
                     </button>
                   </div>

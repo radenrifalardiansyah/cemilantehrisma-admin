@@ -396,7 +396,7 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
           )}
           {modules.length > 0 && <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />}
           {can('create') && (
-            <button onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+            <button aria-label="Tambah Modul" onClick={openNew} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
               <Plus size={13} /> <span className="hidden sm:inline">Tambah Modul</span>
             </button>
           )}
