@@ -109,6 +109,30 @@ describe('Dompet: filter di sidebar jendela', () => {
     expect(document.body.textContent).not.toContain('1 dipilih');
   });
 
+  it('bilah status: "Total aktif" hanya menjumlahkan dompet aktif (sama dengan kartu Total Saldo Dompet Aktif), juga di filter Semua', async () => {
+    await show(<WalletsTab creds="x" />);
+    const status = () => document.querySelector('.dsk-status')!.textContent ?? '';
+    expect(status()).toMatch(/Total aktif Rp\s?3\.040/);          // 1000 + 2000 + 40; BRI nonaktif (300) tidak ikut
+    expect(status()).not.toMatch(/3\.340/);
+    await click(sec('status:nonaktif'));
+    expect(status()).toMatch(/Total aktif Rp\s?0/);                // hanya dompet nonaktif -> tidak ada saldo aktif
+  });
+
+  it('seleksi dibersihkan saat pencarian berubah (tidak ada baris tersembunyi yang masih terhitung dipilih)', async () => {
+    await show(<WalletsTab creds="x" />);
+    const rows = () => [...document.querySelectorAll('.fl-row')];
+    await click(rows()[1].querySelector('button')!);                 // pilih BCA Utama
+    expect(document.body.textContent).toContain('1 dipilih');
+    const input = document.querySelector<HTMLInputElement>('input[placeholder="Cari nama atau tipe dompet…"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Kas');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(rowNames().join('|')).not.toContain('BCA Utama');
+    expect(document.body.textContent).not.toContain('1 dipilih');
+    expect(document.querySelector('.dsk-status')!.textContent).not.toContain('dipilih');
+  });
+
   it('Klasik (tanpa jendela chrome): tidak ada sidebar isi, chip, ataupun filter; daftar penuh', async () => {
     await show(<WalletsTab creds="x" />, { chrome: false });
     expect(document.querySelector('[data-sec]')).toBeNull();

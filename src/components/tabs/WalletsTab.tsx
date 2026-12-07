@@ -291,7 +291,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
     setBulkDeleting(true);
     const r = await fetch(`${API}/api/wallets/bulk-delete`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: filtered.filter(w => selected.has(w.id)).map(w => w.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skipped: number };
@@ -702,7 +702,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
   // Kirim saldo dompet ke WA toko (nomor dari Pengaturan): 'semua' = seluruh dompet aktif, 'terpilih' = yang dicentang.
   const sendBalancesWhatsApp = (scope: 'semua' | 'terpilih') => {
     // Dompet nonaktif tidak pernah ikut terkirim, juga bila dicentang.
-    const picked = scope === 'semua' ? wallets : wallets.filter(w => selected.has(w.id));
+    const picked = scope === 'semua' ? wallets : filtered.filter(w => selected.has(w.id));
     const rows = picked.filter(w => w.isActive).map(w => ({ name: w.name, balance: balances[w.id] ?? 0, isActive: true }));
     const skipped = scope === 'terpilih' ? picked.length - rows.length : 0;
     if (rows.length === 0) {
@@ -734,7 +734,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
   const sections = useWindowSections({
     label: 'Filter Dompet', groups: sectionGroups, activeId: sectionActive, onSelect: pickSection,
     title: sectionActive === 'all' ? undefined : sectionLabelOf(sectionActive),
-    statusText: loading ? undefined : `${filtered.length} dari ${wallets.length} dompet${selected.size > 0 ? ` · ${selected.size} dipilih` : ''} · Total ${formatRp(filtered.reduce((a, w) => a + (balances[w.id] ?? 0), 0))}`,
+    statusText: loading ? undefined : `${filtered.length} dari ${wallets.length} dompet${selected.size > 0 ? ` · ${selected.size} dipilih` : ''} · Total aktif ${formatRp(filtered.filter(w => w.isActive).reduce((a, w) => a + (balances[w.id] ?? 0), 0))}`,
   });
 
   if (loading) return <PageLoader />;
@@ -834,7 +834,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama atau tipe dompet…"
@@ -1052,8 +1052,8 @@ export default function WalletsTab({ creds }: { creds: string }) {
 
       {/* Bulk action bar — dompet */}
       {selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(wallets.filter(w => selected.has(w.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(wallets.filter(w => selected.has(w.id)), 'terpilih')} exportingPdf={exportingPdf}
+        <BulkBar count={selected.size} onExportExcel={() => exportExcel(filtered.filter(w => selected.has(w.id)), 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(filtered.filter(w => selected.has(w.id)), 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())}
           onWhatsApp={() => sendBalancesWhatsApp('terpilih')} whatsAppLabel="WA Saldo" />
       )}
