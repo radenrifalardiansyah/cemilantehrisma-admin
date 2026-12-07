@@ -15,6 +15,8 @@ import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import EmojiPicker from '@/components/EmojiPicker';
 import ImageUploadBox from '@/components/ImageUploadBox';
 import { useToast } from '@/components/Toast';
@@ -101,6 +103,7 @@ export default function CategoriesTab({ creds }: { creds: string }) {
   const [catPage,       setCatPage]       = useState(1);
   const [catPageSize,   setCatPageSize]   = useState(10);
   const [catView, setCatView] = useViewMode('categories');
+  const finder = useFinderList(catView);
   const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const [selected,     setSelected]     = useState<Set<string>>(new Set());
@@ -583,6 +586,56 @@ export default function CategoriesTab({ creds }: { creds: string }) {
 
   if (catsLoading) return <PageLoader />;
 
+  // Tombol aksi satu kategori: dipakai bersama oleh baris tabel biasa dan daftar Finder/Explorer (handler sama).
+  const renderCatActions = (c: FireCategory) => {
+    const count      = productCounts[c.id] ?? 0;
+    const isDeleting = deletingCatId === c.id;
+    return (
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEditCat(c)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
+            <Pencil size={13} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button
+            onClick={() => deleteCat(c.id, c.name)}
+            disabled={isDeleting || count > 0}
+            className="btn-ghost p-2 disabled:opacity-30"
+            title={count > 0 ? `Tidak bisa dihapus — ${count} produk menggunakannya` : 'Hapus kategori'}
+            style={{ color: 'var(--danger)' }}>
+            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+      </div>
+    );
+  };
+
+  const catColumns: FinderColumn<FireCategory>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: c => <Checkbox checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} /> },
+    { key: 'name', header: 'Nama', width: 'minmax(140px, 1fr)', cell: c => (
+      <span className="inline-flex items-center gap-2 max-w-full align-middle">
+        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center text-xs relative overflow-hidden" style={{ background: 'var(--accent-bg)' }}>
+          {c.bannerUrl
+            ? <Image src={c.bannerUrl} alt="" fill className="object-cover" sizes="20px" unoptimized />
+            : c.emoji}
+        </span>
+        <span className="font-semibold truncate" title={c.name}>{c.name}</span>
+      </span>
+    ) },
+    { key: 'id', header: 'ID', width: 'minmax(80px, 0.6fr)', hideBelow: 'lg', cell: c => (
+      <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{c.id}</span>
+    ) },
+    { key: 'desc', header: 'Deskripsi', width: 'minmax(100px, 1.2fr)', hideBelow: 'md', cell: c => (
+      <span style={{ color: 'var(--text-muted)' }} title={c.description || undefined}>{c.description || '–'}</span>
+    ) },
+    { key: 'count', header: 'Produk', width: '72px', align: 'right', cell: c => <span className="tabular">{productCounts[c.id] ?? 0}</span> },
+    { key: 'banner', header: 'Banner', width: '84px', hideBelow: 'lg', cell: c => (
+      <span className={`badge ${c.bannerUrl ? 'badge-green' : 'badge-gray'} text-[10px]`}>{c.bannerUrl ? 'Ada' : 'Belum ada'}</span>
+    ) },
+    { key: 'actions', srLabel: 'Aksi', width: '72px', cell: renderCatActions },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-4">
 
@@ -668,11 +721,13 @@ export default function CategoriesTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada kategori yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar kategori" style={finder} rows={catPaginated} rowKey={c => c.id} columns={catColumns}
+              rowState={c => ({ selected: selected.has(c.id) })} />
           ) : catView === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {catPaginated.map((c, idx) => {
                 const count      = productCounts[c.id] ?? 0;
-                const isDeleting = deletingCatId === c.id;
                 const isSelected = selected.has(c.id);
                 return (
                   <div key={c.id}
@@ -713,23 +768,7 @@ export default function CategoriesTab({ creds }: { creds: string }) {
                       </div>
 
                       {/* Actions */}
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <Tooltip label="Edit">
-                          <button aria-label="Edit" onClick={() => openEditCat(c)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
-                            <Pencil size={13} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Hapus">
-                          <button
-                            onClick={() => deleteCat(c.id, c.name)}
-                            disabled={isDeleting || count > 0}
-                            className="btn-ghost p-2 disabled:opacity-30"
-                            title={count > 0 ? `Tidak bisa dihapus — ${count} produk menggunakannya` : 'Hapus kategori'}
-                            style={{ color: 'var(--danger)' }}>
-                            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                          </button>
-                        </Tooltip>
-                      </div>
+                      {renderCatActions(c)}
                     </div>
                   </div>
                 );

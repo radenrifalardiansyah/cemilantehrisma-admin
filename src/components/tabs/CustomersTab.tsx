@@ -16,6 +16,8 @@ import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -137,6 +139,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('customers');
+  const finder = useFinderList(view);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -573,6 +576,53 @@ export default function CustomersTab({ creds }: { creds: string }) {
 
   if (loading) return <PageLoader />;
 
+  // Tombol aksi satu pelanggan: dipakai bersama oleh baris tabel biasa dan daftar Finder/Explorer (handler sama).
+  const renderCustomerActions = (c: Customer) => {
+    const isDeleting = deletingId === c.id;
+    return (
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEdit(c)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
+            <Pencil size={13} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button onClick={() => del(c.id, c.name)} disabled={isDeleting}
+            className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+        <Tooltip label="Lihat detail">
+          <button aria-label="Lihat detail" onClick={() => setExpandedId(expandedId === c.id ? null : c.id)} className="btn-ghost p-2">
+            <ChevronRight size={13} style={{ transform: expandedId === c.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      </div>
+    );
+  };
+
+  const customerColumns: FinderColumn<Customer>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: c => <Checkbox checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} /> },
+    { key: 'name', header: 'Nama', width: 'minmax(140px, 1.2fr)', cell: c => (
+      <span className="inline-flex items-center gap-2 max-w-full align-middle">
+        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+          {initials(c.name)}
+        </span>
+        <span className="font-semibold truncate" title={c.name}>{c.name}</span>
+      </span>
+    ) },
+    { key: 'code', header: 'Kode', width: 'minmax(70px, 0.5fr)', hideBelow: 'lg', cell: c => (
+      <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{c.code || '–'}</span>
+    ) },
+    { key: 'type', header: 'Jenis', width: '96px', hideBelow: 'md', cell: c => (
+      <span className={`badge ${CUSTOMER_TYPE_MAP[c.type ?? 'personal'].cls} text-[10px]`}>{CUSTOMER_TYPE_MAP[c.type ?? 'personal'].label}</span>
+    ) },
+    { key: 'phone', header: 'No. HP', width: 'minmax(100px, 0.8fr)', cell: c => <span style={{ color: 'var(--text-secondary)' }}>{c.phone || '–'}</span> },
+    { key: 'city', header: 'Kota', width: 'minmax(80px, 0.7fr)', hideBelow: 'md', cell: c => <span style={{ color: 'var(--text-secondary)' }}>{c.city || '–'}</span> },
+    { key: 'joined', header: 'Bergabung', width: '104px', hideBelow: 'lg', cell: c => <span style={{ color: 'var(--text-muted)' }}>{formatDate(c)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '104px', cell: renderCustomerActions },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-5">
 
@@ -669,10 +719,13 @@ export default function CustomersTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada pelanggan yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar pelanggan" style={finder} rows={paginated} rowKey={c => c.id} columns={customerColumns}
+              rowState={c => ({ selected: selected.has(c.id) })}
+              detail={c => expandedId === c.id ? <CustomerDetail c={c} /> : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((c, idx) => {
-                const isDeleting = deletingId === c.id;
                 const isSelected = selected.has(c.id);
                 const rowNum     = (safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + idx + 1;
                 return (
@@ -713,24 +766,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <Tooltip label="Edit">
-                          <button aria-label="Edit" onClick={() => openEdit(c)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
-                            <Pencil size={13} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Hapus">
-                          <button onClick={() => del(c.id, c.name)} disabled={isDeleting}
-                            className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
-                            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Lihat detail">
-                          <button aria-label="Lihat detail" onClick={() => setExpandedId(expandedId === c.id ? null : c.id)} className="btn-ghost p-2">
-                            <ChevronRight size={13} style={{ transform: expandedId === c.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
-                          </button>
-                        </Tooltip>
-                      </div>
+                      {renderCustomerActions(c)}
                     </div>
 
                     {expandedId === c.id && <CustomerDetail c={c} />}

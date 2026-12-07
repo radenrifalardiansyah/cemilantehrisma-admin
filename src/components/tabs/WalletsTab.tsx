@@ -21,6 +21,8 @@ import TopbarPortal from '@/components/TopbarPortal';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -134,6 +136,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [view, setView] = useViewMode('wallets');
+  const finder = useFinderList(view);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -702,6 +705,61 @@ export default function WalletsTab({ creds }: { creds: string }) {
 
   if (loading) return <PageLoader />;
 
+  // Tombol aksi satu dompet: dipakai bersama oleh baris tabel biasa dan daftar Finder/Explorer (handler sama).
+  const renderWalletActions = (w: WalletDoc) => {
+    const isDeleting = deletingId === w.id;
+    const isToggling = togglingId === w.id;
+    return (
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEdit(w)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
+            <Pencil size={13} />
+          </button>
+        </Tooltip>
+        <Tooltip label={w.isActive ? 'Nonaktifkan' : 'Aktifkan'}>
+          <button onClick={() => toggleActive(w)} disabled={isToggling} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--text-muted)' }}>
+            {isToggling ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />}
+          </button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button onClick={() => del(w)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+      </div>
+    );
+  };
+
+  const walletColumns: FinderColumn<WalletDoc>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: w => <Checkbox checked={selected.has(w.id)} onChange={() => toggleSelect(w.id)} /> },
+    { key: 'name', header: 'Nama', width: 'minmax(140px, 1fr)', cell: w => {
+      const Icon = resolveIcon(w.icon);
+      const bankLogo = w.bankName ? bankLogoByName.get(w.bankName.toLowerCase()) : undefined;
+      return (
+        <span className="inline-flex items-center gap-2 max-w-full align-middle">
+          <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center overflow-hidden" style={{ background: bankLogo ? 'var(--surface)' : `${w.color}22`, color: w.color }}>
+            {bankLogo
+              ? /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={bankLogo} alt={w.bankName} className="w-full h-full" style={{ objectFit: 'contain' }} />
+              : <Icon size={12} />}
+          </span>
+          <span className="font-semibold truncate" title={w.name}>{w.name}</span>
+        </span>
+      );
+    } },
+    { key: 'type', header: 'Jenis', width: 'minmax(110px, 0.8fr)', hideBelow: 'md', cell: w => (
+      <span style={{ color: 'var(--text-secondary)' }}>{WALLET_TYPE_LABEL[w.type]}{w.bankName ? ` · ${w.bankName}` : ''}</span>
+    ) },
+    { key: 'balance', header: 'Saldo', width: '120px', align: 'right', cell: w => {
+      const balance = balances[w.id] ?? 0;
+      return <span className="font-bold tabular" style={{ color: balance >= 0 ? 'var(--text-primary)' : 'var(--danger)' }}>{formatRp(balance)}</span>;
+    } },
+    { key: 'status', header: 'Status', width: '80px', hideBelow: 'lg', cell: w => (
+      <span className={`badge ${w.isActive ? 'badge-green' : 'badge-gray'} text-[10px]`}>{w.isActive ? 'Aktif' : 'Nonaktif'}</span>
+    ) },
+    { key: 'actions', srLabel: 'Aksi', width: '104px', cell: renderWalletActions },
+  ];
+
   return (
     <>
     <TopbarPortal>
@@ -805,14 +863,15 @@ export default function WalletsTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada dompet yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar dompet" style={finder} rows={paginated} rowKey={w => w.id} columns={walletColumns}
+              rowState={w => ({ selected: selected.has(w.id), dim: !w.isActive })} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((w, idx) => {
                 const Icon = resolveIcon(w.icon);
                 const bankLogo = w.bankName ? bankLogoByName.get(w.bankName.toLowerCase()) : undefined;
                 const balance = balances[w.id] ?? 0;
-                const isDeleting = deletingId === w.id;
-                const isToggling = togglingId === w.id;
                 const isSelected = selected.has(w.id);
                 const rowNum = (safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + idx + 1;
                 return (
@@ -841,23 +900,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
                       <span className="text-sm font-bold tabular flex-shrink-0" style={{ color: balance >= 0 ? 'var(--text-primary)' : 'var(--danger)' }}>
                         {formatRp(balance)}
                       </span>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <Tooltip label="Edit">
-                          <button aria-label="Edit" onClick={() => openEdit(w)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
-                            <Pencil size={13} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label={w.isActive ? 'Nonaktifkan' : 'Aktifkan'}>
-                          <button onClick={() => toggleActive(w)} disabled={isToggling} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--text-muted)' }}>
-                            {isToggling ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />}
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Hapus">
-                          <button onClick={() => del(w)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
-                            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                          </button>
-                        </Tooltip>
-                      </div>
+                      {renderWalletActions(w)}
                     </div>
                   </div>
                 );

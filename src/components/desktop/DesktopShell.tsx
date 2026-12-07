@@ -154,9 +154,10 @@ export default function DesktopShell(p: Props) {
   const navHist = useNavHistory(focused, isOpenTab, goTab);
   const windowCount = wm.windows.length;
   const chrome = useMemo<WindowChrome | undefined>(() => (ap.toolbarStyle === 'klasik' ? undefined : {
+    style: ap.toolbarStyle === 'finder' || (ap.toolbarStyle === 'skin' && skin === 'mac') ? 'finder' : 'explorer',
     groups, openTabs, pins: pinSet, openCount: windowCount, collapsed: sbCollapsed, onToggleCollapsed: toggleSb, onPick: sidebarPick,
     nav: { canBack: navHist.canBack, canForward: navHist.canForward, onBack: navHist.back, onForward: navHist.forward },
-  }), [ap.toolbarStyle, groups, openTabs, pinSet, windowCount, sbCollapsed, toggleSb, sidebarPick, navHist]);
+  }), [ap.toolbarStyle, skin, groups, openTabs, pinSet, windowCount, sbCollapsed, toggleSb, sidebarPick, navHist]);
 
   const toggleFromBar = (tab: string) => {
     const w = wm.windows.find(x => x.tabId === tab);

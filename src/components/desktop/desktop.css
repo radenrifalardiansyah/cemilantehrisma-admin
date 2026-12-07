@@ -439,6 +439,35 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 @media (prefers-reduced-motion: reduce) { .dsk-wg-link { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .dsk-wg { transition: none; } }
 
+/* ── Daftar bergaya Finder (tampilan Daftar) / Explorer (Detail): FinderList, dirender tab hanya di bingkai sidebar + mode Tabel.
+   Kolom = grid; kolom sekunder disembunyikan bertahap lewat container query pada lebar daftar (bukan lebar jendela, karena sidebar memakan ruang). ── */
+.dsk-win[data-chrome="sidebar"] .fl-list { container: fl / inline-size; font-size: 12.5px; color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: clip; }
+.dsk-win[data-chrome="sidebar"] .fl-head, .dsk-win[data-chrome="sidebar"] .fl-row { display: grid; grid-template-columns: var(--fl-cols); align-items: center; column-gap: 8px; padding: 0 10px; }
+.dsk-win[data-chrome="sidebar"] .fl-head { position: sticky; top: 0; z-index: 1; min-height: 26px; background: var(--surface-2); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 11px; font-weight: 600; }
+.dsk-win[data-chrome="sidebar"] .fl-row { min-height: 34px; transition: background .12s; }
+.dsk-win[data-chrome="sidebar"] .fl-row[data-alt="true"] { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.dsk-win[data-chrome="sidebar"] .fl-row:hover { background: var(--border-2); }
+.dsk-win[data-chrome="sidebar"] .fl-row[data-selected="true"] { background: var(--accent-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.dsk-win[data-chrome="sidebar"] .fl-row[data-dim="true"] > .fl-cell:not(:last-child) { opacity: .6; }
+.dsk-win[data-chrome="sidebar"] .fl-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsk-win[data-chrome="sidebar"] .fl-cell.fl-r { text-align: right; justify-self: stretch; }
+.dsk-win[data-chrome="sidebar"] .fl-head .fl-cell { overflow: hidden; }
+.dsk-win[data-chrome="sidebar"] .fl-row > .fl-cell:last-child { overflow: visible; display: flex; justify-content: flex-end; }
+.dsk-win[data-chrome="sidebar"] .fl-row > .fl-cell:last-child button { padding: 6px; }   /* tombol aksi baris rapat */
+.dsk-win[data-chrome="sidebar"] .fl-detail { border-top: 1px solid var(--border-2); }
+/* Explorer: pemisah kolom pada header. Finder: header tanpa pemisah. */
+.dsk-win[data-chrome="sidebar"] .fl-list[data-style="explorer"] .fl-head .fl-cell + .fl-cell { border-left: 1px solid var(--border); padding-left: 8px; margin-left: -8px; }
+.dsk-win[data-chrome="sidebar"] .fl-list[data-style="explorer"] .fl-head { color: var(--text-secondary); }
+@container fl (max-width: 760px) {
+  .fl-head, .fl-row { grid-template-columns: var(--fl-cols-lg) !important; }
+  .fl-hide-lg { display: none !important; }
+}
+@container fl (max-width: 560px) {
+  .fl-head, .fl-row { grid-template-columns: var(--fl-cols-md) !important; }
+  .fl-hide-md { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) { .dsk-win[data-chrome="sidebar"] .fl-row { transition: none; } }
+
 /* ── Gaya kaca widget (kecuali Catatan): latar gelap semi-transparan + blur hanya pada kartu itu sendiri. Kartu tidak memuat elemen position:fixed
    (menu klik kanan/modal dirender di luar kartu), jadi backdrop-filter di sini aman bagi acuan fixed. Dipakai lewat kelas .dsk-wg-glass dari WidgetCard. ── */
 .dsk-wg-glass { border-radius: 24px; background: rgba(18,10,6,.55); border-color: rgba(255,255,255,.14); box-shadow: 0 14px 38px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.08);

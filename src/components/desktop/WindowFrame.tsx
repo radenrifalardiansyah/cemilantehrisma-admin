@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
+import { ListChromeContext } from '@/lib/ListChromeContext';
 import AppTile from './AppTile';
 import type { DesktopGroup, DesktopItem } from './types';
 import WindowSidebar, { sidebarModeFor } from './WindowSidebar';
@@ -22,6 +23,8 @@ export interface WindowChrome {
   onToggleCollapsed: () => void;
   /** Buka/fokus jendela menu (jalur sama dengan menu Mulai/Launchpad). Harus stabil. */
   onPick: (item: DesktopItem) => void;
+  /** Gaya daftar di dalam isi jendela (ListChromeContext). Kosong = 'finder'. */
+  style?: 'finder' | 'explorer';
   nav: { canBack: boolean; canForward: boolean; onBack: () => void; onForward: () => void };
 }
 
@@ -146,7 +149,9 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
   const canToggle = !!chrome && sidebarModeFor(r.w, minW, false) === 'full';
   const content = (
     <WindowVisibleContext.Provider value={!win.minimized}>
-      <TopbarSlotContext.Provider value={slot}>{children}</TopbarSlotContext.Provider>
+      <TopbarSlotContext.Provider value={slot}>
+        <ListChromeContext.Provider value={chrome ? chrome.style ?? 'finder' : null}>{children}</ListChromeContext.Provider>
+      </TopbarSlotContext.Provider>
     </WindowVisibleContext.Provider>
   );
   const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, zIndex };
