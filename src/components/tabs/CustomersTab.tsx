@@ -2,11 +2,11 @@
 
 import BulkBar from '@/components/BulkBar';
 import { isValidIdMobile, PHONE_FORMAT_HINT } from '@/lib/phone';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import {
   Plus, Pencil, Trash2, X, Check, Loader2, Search,
   ChevronLeft, ChevronRight, Contact,
-  Upload, User, Building2,
+  Upload, User, Building2, Users, MapPin, MapPinOff, CalendarPlus,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -17,7 +17,9 @@ import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import FinderList, { type FinderColumn } from '@/components/FinderList';
-import { useFinderList } from '@/lib/ListChromeContext';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -126,6 +128,17 @@ function nextCustomerCode(customers: Customer[]) {
   return `${CUSTOMER_CODE_PREFIX}${String(max + 1).padStart(3, '0')}`;
 }
 
+// Filter sidebar jendela (hanya di jendela Finder/Explorer). id: 'all' | 'type:personal|company' | 'city:<kota huruf kecil>' | 'city:' (tanpa kota) | 'new:month'.
+// Jenis memakai state typeFilter yang sama dengan filter Jenis di header, jadi keduanya selalu sinkron.
+const MAX_CITY_ITEMS = 8;
+const cleanCity = (c: Customer) => (c.city ?? '').trim().replace(/\s+/g, ' ');
+const cityKey = (c: Customer) => cleanCity(c).toLowerCase();
+const isThisMonth = (c: Customer, now: Date) => {
+  if (!c.createdAt?.seconds) return false;
+  const d = new Date(c.createdAt.seconds * 1000);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+};
+
 export default function CustomersTab({ creds }: { creds: string }) {
   const toast   = useToast();
   const confirm = useConfirm();
@@ -140,6 +153,8 @@ export default function CustomersTab({ creds }: { creds: string }) {
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('customers');
   const finder = useFinderList(view);
+  const inChrome = useContext(ListChromeContext) !== null;
+  const [sectionId, setSectionId] = useState('all');
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -514,13 +529,13 @@ export default function CustomersTab({ creds }: { creds: string }) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} pelanggan yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} pelanggan yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
     const r = await fetch(`${API}/api/customers/bulk-delete`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: selectedRows.map(c => c.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skippedInUse: number };
@@ -540,15 +555,21 @@ export default function CustomersTab({ creds }: { creds: string }) {
   const toggleSelect = (id: string) =>
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
+  // Satu filter aktif: Jenis (typeFilter) ATAU item sidebar lain (kota/baru). Di luar jendela chrome hanya typeFilter header yang berlaku.
+  const sectionOther = inChrome ? sectionId : 'all';
+  const activeId = typeFilter !== 'semua' ? `type:${typeFilter}` : sectionOther;
+  const now = new Date();
   const filtered = customers
     .filter(c => {
       const matchType = typeFilter === 'semua' || (c.type ?? 'personal') === typeFilter;
+      const matchSection = sectionOther.startsWith('city:') ? cityKey(c) === sectionOther.slice(5)
+        : sectionOther === 'new:month' ? isThisMonth(c, now) : true;
       const matchQ = !search
         || c.name.toLowerCase().includes(search.toLowerCase())
         || c.phone.toLowerCase().includes(search.toLowerCase())
         || (c.city ?? '').toLowerCase().includes(search.toLowerCase())
         || (c.code ?? '').toLowerCase().includes(search.toLowerCase());
-      return matchType && matchQ;
+      return matchType && matchSection && matchQ;
     })
     .sort((a, b) => {
       const ac = a.code ?? '', bc = b.code ?? '';
@@ -557,6 +578,10 @@ export default function CustomersTab({ creds }: { creds: string }) {
       if (!bc) return -1;
       return ac.localeCompare(bc, 'id', { numeric: true, sensitivity: 'base' });
     });
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(c => selected.has(c.id));
+  // Detail yang terbuka ditutup (tak dirender) bila barisnya tersaring keluar.
+  const openId = expandedId && filtered.some(r => r.id === expandedId) ? expandedId : null;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -573,6 +598,51 @@ export default function CustomersTab({ creds }: { creds: string }) {
       return n;
     });
   };
+
+  // Isi menu di sidebar jendela. Jumlah dari data yang sudah dimuat (belum memuat = tanpa angka).
+  const cityLabels = new Map<string, string>();
+  const cityCounts = new Map<string, number>();
+  const cityVariants = new Map<string, Map<string, number>>();   // penulisan paling sering menjadi label (bukan yang pertama ditemui)
+  let noCity = 0;
+  for (const c of customers) {
+    const k = cityKey(c);
+    if (!k) { noCity++; continue; }
+    const raw = cleanCity(c);
+    const v = cityVariants.get(k) ?? new Map<string, number>();
+    v.set(raw, (v.get(raw) ?? 0) + 1); cityVariants.set(k, v);
+    cityCounts.set(k, (cityCounts.get(k) ?? 0) + 1);
+  }
+  for (const [k, v] of cityVariants) cityLabels.set(k, [...v.entries()].sort((a, b) => b[1] - a[1] || Number(/^\p{Lu}/u.test(b[0])) - Number(/^\p{Lu}/u.test(a[0])) || a[0].localeCompare(b[0], 'id'))[0][0]);
+  const topCities = [...cityCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || cityLabels.get(a[0])!.localeCompare(cityLabels.get(b[0])!, 'id'))
+    .slice(0, MAX_CITY_ITEMS).map(([k]) => k);
+  if (sectionOther.startsWith('city:') && sectionOther.length > 5 && cityLabels.has(sectionOther.slice(5)) && !topCities.includes(sectionOther.slice(5))) topCities.push(sectionOther.slice(5));
+  const sectionLabelOf = (id: string) =>
+    id === 'type:personal' ? CUSTOMER_TYPE_MAP.personal.label : id === 'type:company' ? CUSTOMER_TYPE_MAP.company.label
+    : id === 'city:' ? 'Tanpa kota' : id.startsWith('city:') ? (cityLabels.get(id.slice(5)) ?? id.slice(5))
+    : id === 'new:month' ? 'Baru bulan ini' : 'Semua pelanggan';
+  const sectionGroups: SectionGroup[] = (() => {
+    const n = (f: (c: Customer) => boolean) => (loading ? undefined : customers.filter(f).length);
+    const cityItems = topCities.map(k => ({ id: `city:${k}`, label: cityLabels.get(k)!, Icon: MapPin, count: cityCounts.get(k) }));
+    if (noCity > 0 || activeId === 'city:') cityItems.push({ id: 'city:', label: 'Tanpa kota', Icon: MapPinOff, count: noCity });
+    const groups: SectionGroup[] = [
+      { id: 'all', items: [{ id: 'all', label: 'Semua pelanggan', Icon: Users, count: n(() => true) }] },
+      { id: 'type', label: 'Jenis', items: (['personal', 'company'] as const).map(t => ({ id: `type:${t}`, label: CUSTOMER_TYPE_MAP[t].label, Icon: CUSTOMER_TYPE_MAP[t].icon, count: n(c => (c.type ?? 'personal') === t) })) },
+    ];
+    if (cityItems.length > 0) groups.push({ id: 'city', label: 'Kota', items: cityItems.map(it => loading ? { ...it, count: undefined } : it) });
+    groups.push({ id: 'new', label: 'Baru', items: [{ id: 'new:month', label: 'Baru bulan ini', Icon: CalendarPlus, count: n(c => isThisMonth(c, now)) }] });
+    return groups;
+  })();
+  const pickSection = (id: string) => {
+    setSelected(new Set()); setExpandedId(null); resetPage();
+    if (id.startsWith('type:')) { setTypeFilter(id.slice(5) as 'personal' | 'company'); setSectionId('all'); }
+    else { setTypeFilter('semua'); setSectionId(id); }
+  };
+  const sections = useWindowSections({
+    label: 'Filter Pelanggan', groups: sectionGroups, activeId: inChrome ? activeId : null, onSelect: pickSection,
+    title: activeId === 'all' ? undefined : sectionLabelOf(activeId),
+    statusText: loading ? undefined : `${filtered.length} dari ${customers.length} pelanggan${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
 
   if (loading) return <PageLoader />;
 
@@ -593,8 +663,8 @@ export default function CustomersTab({ creds }: { creds: string }) {
           </button>
         </Tooltip>
         <Tooltip label="Lihat detail">
-          <button aria-label="Lihat detail" onClick={() => setExpandedId(expandedId === c.id ? null : c.id)} className="btn-ghost p-2">
-            <ChevronRight size={13} style={{ transform: expandedId === c.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          <button aria-label="Lihat detail" onClick={() => setExpandedId(openId === c.id ? null : c.id)} className="btn-ghost p-2">
+            <ChevronRight size={13} style={{ transform: openId === c.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
           </button>
         </Tooltip>
       </div>
@@ -628,11 +698,11 @@ export default function CustomersTab({ creds }: { creds: string }) {
 
       {/* Header: search + actions in one row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        {customers.length > 0 && (
+        {customers.length > 0 && !(inChrome && sections.inSidebar) && (
           <div className="w-full sm:w-[200px] flex-shrink-0">
             <FilterSelect
               value={typeFilter}
-              onChange={v => { setTypeFilter(v as 'semua' | 'personal' | 'company'); resetPage(); }}
+              onChange={v => { setTypeFilter(v as 'semua' | 'personal' | 'company'); setSectionId('all'); setSelected(new Set()); setExpandedId(null); resetPage(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari jenis…"
               options={[
@@ -651,7 +721,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
               }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                 placeholder="Cari kode, nama, No. HP, atau kota…"
@@ -699,7 +769,8 @@ export default function CustomersTab({ creds }: { creds: string }) {
         <EmptyAddCard label="Tambah Pelanggan" onClick={openNew} />
       ) : (
         <>
-
+          <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={activeId} onSelect={pickSection}
+            selectLabel="Filter pelanggan" activeLabel={sectionLabelOf(activeId)} />
           {/* Select-all bar */}
           {paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card"
@@ -710,7 +781,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} pelanggan di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} pelanggan di halaman ini`}
               </span>
             </div>
           )}
@@ -722,7 +793,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
           ) : finder ? (
             <FinderList label="Daftar pelanggan" style={finder} rows={paginated} rowKey={c => c.id} columns={customerColumns}
               rowState={c => ({ selected: selected.has(c.id) })}
-              detail={c => expandedId === c.id ? <CustomerDetail c={c} /> : null} />
+              detail={c => openId === c.id ? <CustomerDetail c={c} /> : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((c, idx) => {
@@ -769,7 +840,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
                       {renderCustomerActions(c)}
                     </div>
 
-                    {expandedId === c.id && <CustomerDetail c={c} />}
+                    {openId === c.id && <CustomerDetail c={c} />}
                   </div>
                 );
               })}
@@ -809,9 +880,9 @@ export default function CustomersTab({ creds }: { creds: string }) {
                     </div>
 
                     <div className="flex items-center justify-between gap-2 px-4 py-2" style={{ borderTop: '1px solid var(--border-2)' }}>
-                      <button onClick={() => setExpandedId(expandedId === c.id ? null : c.id)}
+                      <button onClick={() => setExpandedId(openId === c.id ? null : c.id)}
                         className="btn-ghost px-1.5 py-1.5 text-xs font-semibold flex items-center gap-1 flex-shrink-0">
-                        Detail <ChevronRight size={12} style={{ transform: expandedId === c.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+                        Detail <ChevronRight size={12} style={{ transform: openId === c.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
                       </button>
                       <div className="flex items-center gap-1 flex-shrink-0">
                         <Tooltip label="Edit">
@@ -828,7 +899,7 @@ export default function CustomersTab({ creds }: { creds: string }) {
                       </div>
                     </div>
 
-                    {expandedId === c.id && <CustomerDetail c={c} />}
+                    {openId === c.id && <CustomerDetail c={c} />}
                   </div>
                 );
               })}
@@ -882,9 +953,9 @@ export default function CustomersTab({ creds }: { creds: string }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(customers.filter(c => selected.has(c.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(customers.filter(c => selected.has(c.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
       )}
 

@@ -13,6 +13,7 @@ import {
 import { useViewMode, type ViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import ScrollChips from '@/components/ScrollChips';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import SearchSelect, { type SearchSelectOption } from '@/components/SearchSelect';
@@ -806,6 +807,14 @@ export default function StockTab({
   };
 
   // ── Loading ──
+  // Sidebar jendela: sub-tab saja. Tanpa angka: /api/stock dibatasi 200 baris terbaru (server), jadi jumlah termuat bukan total.
+  // onSelect = setSubTab seperti chip; khusus jalur sidebar, memilih "Stok" kembali ke daftar gudang (seperti memilih folder di Finder). Chip di Klasik tidak berubah.
+  const sections = useWindowSections({
+    label: 'Sub-menu Gudang',
+    groups: [{ id: 'gudang', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon as SectionIcon })) }],
+    activeId: subTab, onSelect: id => { if (id === 'stok' && stokView === 'stock') backToWarehouses(); setSubTab(id as SubTab); }, title: SUB_TABS.find(t => t.id === subTab)?.label,
+  });
+
   if (loading) return <PageLoader />;
 
   const inTx       = transactions.filter(t => t.type === 'in');
@@ -875,7 +884,7 @@ export default function StockTab({
     <div className="flex flex-col" style={{ height: '100%' }}>
 
       {/* Sub-navigation */}
-      <ScrollChips
+      {!sections.inSidebar && <ScrollChips
         className="flex-shrink-0 px-4 pt-3.5 pb-3"
         style={{ borderBottom: '1px solid var(--border-2)' }}
       >
@@ -892,7 +901,7 @@ export default function StockTab({
             </button>
           );
         })}
-      </ScrollChips>
+      </ScrollChips>}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto thin-scrollbar">

@@ -17,6 +17,7 @@ import ReceiptsSection from './titip-jual/ReceiptsSection';
 import SettlementsSection from './titip-jual/SettlementsSection';
 import AdjustmentsSection from './titip-jual/AdjustmentsSection';
 import WalletOverview from './titip-jual/WalletOverview';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 
 type SubTab = 'products' | 'consignors' | 'stalls' | 'stock' | 'receipts' | 'settlements';
@@ -51,6 +52,31 @@ async function fetchAll(creds: string): Promise<TitipJualData> {
     json<{ categories: Category[] }>('/api/categories', { categories: [] }),
   ]);
   return { stalls: s.stalls, consignors: c.consignors, products: p.products, stallItems: p.stallItems, warehouses: w.warehouses, banks: b.banks, staff: u.users, categories: cat.categories };
+}
+
+// Dipasang hanya saat mode 'main' (hook tak bisa bersyarat): mode opname/journal tidak mendaftar sidebar -> fallback daftar menu.
+// Merender pill sub-tab bawaan bila sidebar jendela tidak tampil (Klasik, mobile, jendela sempit).
+function SubTabNav({ sub, setSub }: { sub: SubTab; setSub: (s: SubTab) => void }) {
+  const sections = useWindowSections({
+    label: 'Sub-menu Titip Jual',
+    groups: [{ id: 'titip-jual', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon as SectionIcon })) }],
+    activeId: sub, onSelect: id => setSub(id as SubTab), title: SUB_TABS.find(t => t.id === sub)?.label,
+  });
+  if (sections.inSidebar) return null;
+  return (
+    <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
+      <div className="inline-flex max-w-full rounded-xl overflow-x-auto no-scrollbar border" style={{ borderColor: 'var(--border)' }}>
+        {SUB_TABS.map(t => (
+          <button key={t.id} onClick={() => setSub(t.id)}
+            aria-label={t.label}
+            className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-bold transition-all whitespace-nowrap flex-shrink-0"
+            style={sub === t.id ? { background: 'linear-gradient(135deg,#E8821A,#C96018)', color: 'white' } : { color: 'var(--text-muted)' }}>
+            <t.Icon size={13} /> <span className={sub === t.id ? '' : 'hidden sm:inline'}>{t.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function TitipJualTab({ creds, can, mode, journalStallId = '', journalSeq = 0, onOpenJournal }: {
@@ -94,18 +120,7 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
         </Tooltip>
       </TopbarPortal>
 
-      {mode === 'main' && <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
-        <div className="inline-flex max-w-full rounded-xl overflow-x-auto no-scrollbar border" style={{ borderColor: 'var(--border)' }}>
-          {SUB_TABS.map(t => (
-            <button key={t.id} onClick={() => setSub(t.id)}
-              aria-label={t.label}
-              className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-bold transition-all whitespace-nowrap flex-shrink-0"
-              style={sub === t.id ? { background: 'linear-gradient(135deg,#E8821A,#C96018)', color: 'white' } : { color: 'var(--text-muted)' }}>
-              <t.Icon size={13} /> <span className={sub === t.id ? '' : 'hidden sm:inline'}>{t.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>}
+      {mode === 'main' && <SubTabNav sub={sub} setSub={setSub} />}
 
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up">

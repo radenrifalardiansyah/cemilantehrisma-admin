@@ -5,6 +5,7 @@ import { Truck, Tag, HandCoins } from 'lucide-react';
 import PageLoader from '@/components/PageLoader';
 import type { Action } from '@/types/rbac';
 import { useOnDataRevision } from '@/lib/data-sync';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import { API, type Stall, type Warehouse } from './titip-jual/shared';
 import ShipmentsSection from './stall-own/ShipmentsSection';
 import PricesSection from './stall-own/PricesSection';
@@ -49,12 +50,18 @@ export default function StallOwnTab({ creds, can }: { creds: string; can: (a: Ac
     fetchBase(creds).then(d => { if (seq === reloadSeq.current && d.ok) setBase(d); }).catch(() => {});
   }, 'stall-own-tab');
 
+  const sections = useWindowSections({
+    label: 'Sub-menu Lapak Sendiri',
+    groups: [{ id: 'lapak-sendiri', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon as SectionIcon })) }],
+    activeId: sub, onSelect: id => setSub(id as SubTab), title: SUB_TABS.find(t => t.id === sub)?.label,
+  });
+
   if (!base) return <PageLoader />;
   const props = { creds, stalls: base.stalls, warehouses: base.warehouses, can: (a: 'view' | 'create' | 'edit' | 'delete') => can(a) };
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
+      {!sections.inSidebar && <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
         <div className="inline-flex max-w-full rounded-xl overflow-x-auto no-scrollbar border" style={{ borderColor: 'var(--border)' }}>
           {SUB_TABS.map(t => (
             <button key={t.id} onClick={() => setSub(t.id)} aria-label={t.label}
@@ -64,7 +71,7 @@ export default function StallOwnTab({ creds, can }: { creds: string; can: (a: Ac
             </button>
           ))}
         </div>
-      </div>
+      </div>}
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up">
           {sub === 'shipments' && <ShipmentsSection {...props} />}

@@ -1,11 +1,11 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import {
   Truck, Plus, Pencil, Trash2, X, Check, Loader2, Search,
   ChevronLeft, ChevronRight,
-  Upload,
+  Upload, LayoutGrid, HandCoins, CircleCheck,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -15,6 +15,11 @@ import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
+import type { SupplierPayable } from '@/lib/payables-core';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -88,6 +93,11 @@ function formatDate(s: Supplier) {
   return '–';
 }
 
+// Filter sidebar jendela (hanya di jendela Finder/Explorer): 'all' | 'debt:ada' | 'debt:lunas'.
+// "Punya hutang" = ada pembelian bahan baku belum lunas dengan sisa > toleransi (GET /api/material-purchases/payables,
+// sumber yang sama dengan panel Hutang Supplier). Pembelian tanpa supplierId dicocokkan lewat nama supplier (tanpa beda huruf).
+const SECTION_LABEL: Record<string, string> = { all: 'Semua supplier', 'debt:ada': 'Punya hutang', 'debt:lunas': 'Lunas / tanpa hutang' };
+
 export default function SuppliersTab({ creds }: { creds: string }) {
   const toast   = useToast();
   const confirm = useConfirm();
@@ -102,6 +112,11 @@ export default function SuppliersTab({ creds }: { creds: string }) {
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('suppliers');
+  const finder = useFinderList(view);
+  const inChrome = useContext(ListChromeContext) !== null;
+  const [sectionId, setSectionId] = useState('all');
+  // Rekap hutang per supplier; null = belum termuat atau gagal dimuat (grup hutang disembunyikan, tanpa angka).
+  const [debt, setDebt] = useState<SupplierPayable[] | null>(null);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -121,8 +136,19 @@ export default function SuppliersTab({ creds }: { creds: string }) {
     if (r.ok) { const { suppliers: s } = await r.json() as { suppliers: Supplier[] }; setSuppliers(s); }
     setLoading(false);
   };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useOnDataRevision('procurement', () => { void load(); }, 'suppliers-tab');
+  // Hutang dimuat senyap (tanpa spinner penuh); gagal (mis. tanpa izin Bahan Baku) = grup hutang disembunyikan.
+  // Hanya di jendela chrome (satu-satunya tempat filter hutang dipakai): Klasik/mobile tidak memuat endpoint ini sama sekali (hemat kuota).
+  const loadDebt = async () => {
+    if (!inChrome) return;
+    try {
+      const r = await fetch(`${API}/api/material-purchases/payables`, { headers });
+      if (!r.ok) { setDebt(null); setSectionId(s => (s.startsWith('debt:') ? 'all' : s)); return; }
+      const d = await r.json() as { suppliers?: SupplierPayable[] };
+      setDebt(Array.isArray(d.suppliers) ? d.suppliers : null);
+    } catch { setDebt(null); setSectionId(s => (s.startsWith('debt:') ? 'all' : s)); }
+  };
+  useEffect(() => { load(); void loadDebt(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useOnDataRevision('procurement', () => { void load(); void loadDebt(); }, 'suppliers-tab');
 
   // ── Excel template + import ────────────────────────────────────────
   const downloadTemplate = async () => {
@@ -443,13 +469,13 @@ export default function SuppliersTab({ creds }: { creds: string }) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} supplier yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} supplier yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
     const r = await fetch(`${API}/api/suppliers/bulk-delete`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: selectedRows.map(s => s.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skippedInUse: number };
@@ -468,7 +494,12 @@ export default function SuppliersTab({ creds }: { creds: string }) {
   const toggleSelect = (id: string) =>
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
+  const sectionActive = inChrome && debt ? sectionId : 'all';
+  const debtIds = new Set((debt ?? []).filter(g => g.supplierId).map(g => g.supplierId as string));
+  const debtNames = new Set((debt ?? []).filter(g => !g.supplierId).map(g => g.supplierName.trim().toLowerCase()));
+  const hasDebt = (s: Supplier) => debtIds.has(s.id) || debtNames.has(s.name.trim().toLowerCase());
   const filtered = suppliers
+    .filter(s => sectionActive === 'all' || (sectionActive === 'debt:ada' ? hasDebt(s) : !hasDebt(s)))
     .filter(s => !search
       || s.name.toLowerCase().includes(search.toLowerCase())
       || (s.code ?? '').toLowerCase().includes(search.toLowerCase())
@@ -476,6 +507,10 @@ export default function SuppliersTab({ creds }: { creds: string }) {
       || s.phone.toLowerCase().includes(search.toLowerCase())
       || s.address.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(s => selected.has(s.id));
+  // Detail yang terbuka ditutup (tak dirender) bila barisnya tersaring keluar.
+  const openId = expandedId && filtered.some(r => r.id === expandedId) ? expandedId : null;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -493,7 +528,68 @@ export default function SuppliersTab({ creds }: { creds: string }) {
     });
   };
 
+  // Isi menu di sidebar jendela. Jumlah dari data yang sudah dimuat; grup hutang hanya ada bila data hutang berhasil dimuat.
+  const sectionGroups: SectionGroup[] = (() => {
+    const n = (f: (s: Supplier) => boolean) => (loading ? undefined : suppliers.filter(f).length);
+    const groups: SectionGroup[] = [{ id: 'all', items: [{ id: 'all', label: SECTION_LABEL.all, Icon: LayoutGrid, count: n(() => true) }] }];
+    if (debt) groups.push({ id: 'debt', label: 'Hutang', items: [
+      { id: 'debt:ada', label: SECTION_LABEL['debt:ada'], Icon: HandCoins, count: n(hasDebt) },
+      { id: 'debt:lunas', label: SECTION_LABEL['debt:lunas'], Icon: CircleCheck, count: n(s => !hasDebt(s)) },
+    ] });
+    return groups;
+  })();
+  const pickSection = (id: string) => { setSectionId(id); setSelected(new Set()); setExpandedId(null); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Supplier', groups: sectionGroups, activeId: sectionActive, onSelect: pickSection,
+    title: sectionActive === 'all' ? undefined : SECTION_LABEL[sectionActive],
+    statusText: loading ? undefined : `${filtered.length} dari ${suppliers.length} supplier${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+
   if (loading) return <PageLoader />;
+
+  // Tombol aksi satu supplier: dipakai bersama oleh baris tabel biasa dan daftar Finder/Explorer (handler sama).
+  const renderSupplierActions = (s: Supplier) => {
+    const isDeleting = deletingId === s.id;
+    return (
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEdit(s)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
+            <Pencil size={13} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button aria-label="Hapus" onClick={() => del(s.id, s.name)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+        <Tooltip label="Lihat detail">
+          <button aria-label="Lihat detail" onClick={() => setExpandedId(openId === s.id ? null : s.id)} className="btn-ghost p-2">
+            <ChevronRight size={13} style={{ transform: openId === s.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      </div>
+    );
+  };
+
+  const supplierColumns: FinderColumn<Supplier>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selected.has(s.id)} onChange={() => toggleSelect(s.id)} /> },
+    { key: 'name', header: 'Nama', width: 'minmax(140px, 1.2fr)', cell: s => (
+      <span className="inline-flex items-center gap-2 max-w-full align-middle">
+        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+          {initials(s.name)}
+        </span>
+        <span className="font-semibold truncate" title={s.name}>{s.name}</span>
+      </span>
+    ) },
+    { key: 'code', header: 'Kode', width: 'minmax(70px, 0.5fr)', cell: s => (
+      <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.code || '–'}</span>
+    ) },
+    { key: 'pic', header: 'PIC', width: 'minmax(90px, 0.7fr)', cell: s => <span style={{ color: 'var(--text-secondary)' }} title={s.pic || undefined}>{s.pic || '–'}</span> },
+    { key: 'phone', header: 'No. HP', width: 'minmax(100px, 0.8fr)', cell: s => <span style={{ color: 'var(--text-secondary)' }}>{s.phone || '–'}</span> },
+    { key: 'address', header: 'Alamat', width: 'minmax(120px, 1.2fr)', hideBelow: 'md', cell: s => <span style={{ color: 'var(--text-muted)' }} title={s.address || undefined}>{s.address || '–'}</span> },
+    { key: 'joined', header: 'Bergabung', width: '104px', hideBelow: 'lg', cell: s => <span style={{ color: 'var(--text-muted)' }}>{formatDate(s)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '104px', cell: renderSupplierActions },
+  ];
 
   return (
     <div className="p-4 lg:p-6 space-y-5">
@@ -505,7 +601,7 @@ export default function SuppliersTab({ creds }: { creds: string }) {
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama, kode, PIC, telepon, atau alamat…"
@@ -552,6 +648,10 @@ export default function SuppliersTab({ creds }: { creds: string }) {
         <EmptyAddCard label="Tambah Supplier" onClick={openNew} />
       ) : (
         <>
+          {debt && (
+            <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={sectionActive} onSelect={pickSection}
+              selectLabel="Filter supplier" activeLabel={SECTION_LABEL[sectionActive]} />
+          )}
           {/* Select-all bar */}
           {paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
@@ -561,7 +661,7 @@ export default function SuppliersTab({ creds }: { creds: string }) {
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} supplier di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} supplier di halaman ini`}
               </span>
             </div>
           )}
@@ -570,10 +670,13 @@ export default function SuppliersTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada supplier yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar supplier" style={finder} rows={paginated} rowKey={s => s.id} columns={supplierColumns}
+              rowState={s => ({ selected: selected.has(s.id) })}
+              detail={s => openId === s.id ? <SupplierDetail s={s} /> : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((s, idx) => {
-                const isDeleting = deletingId === s.id;
                 const isSelected = selected.has(s.id);
                 const rowNum     = (safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + idx + 1;
                 return (
@@ -600,25 +703,9 @@ export default function SuppliersTab({ creds }: { creds: string }) {
                           {[s.pic && `PIC: ${s.pic}`, s.phone, s.address].filter(Boolean).join(' · ') || '–'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <Tooltip label="Edit">
-                          <button aria-label="Edit" onClick={() => openEdit(s)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}>
-                            <Pencil size={13} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Hapus">
-                          <button onClick={() => del(s.id, s.name)} disabled={isDeleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
-                            {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Lihat detail">
-                          <button aria-label="Lihat detail" onClick={() => setExpandedId(expandedId === s.id ? null : s.id)} className="btn-ghost p-2">
-                            <ChevronRight size={13} style={{ transform: expandedId === s.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
-                          </button>
-                        </Tooltip>
-                      </div>
+                      {renderSupplierActions(s)}
                     </div>
-                    {expandedId === s.id && <SupplierDetail s={s} />}
+                    {openId === s.id && <SupplierDetail s={s} />}
                   </div>
                 );
               })}
@@ -649,8 +736,8 @@ export default function SuppliersTab({ creds }: { creds: string }) {
                       </p>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-4 py-2" style={{ borderTop: '1px solid var(--border-2)' }}>
-                      <button onClick={() => setExpandedId(expandedId === s.id ? null : s.id)} className="btn-ghost px-1.5 py-1.5 text-xs font-semibold flex items-center gap-1 flex-shrink-0">
-                        Detail <ChevronRight size={12} style={{ transform: expandedId === s.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+                      <button onClick={() => setExpandedId(openId === s.id ? null : s.id)} className="btn-ghost px-1.5 py-1.5 text-xs font-semibold flex items-center gap-1 flex-shrink-0">
+                        Detail <ChevronRight size={12} style={{ transform: openId === s.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
                       </button>
                       <div className="flex items-center gap-1 flex-shrink-0">
                         <Tooltip label="Edit">
@@ -665,7 +752,7 @@ export default function SuppliersTab({ creds }: { creds: string }) {
                         </Tooltip>
                       </div>
                     </div>
-                    {expandedId === s.id && <SupplierDetail s={s} />}
+                    {openId === s.id && <SupplierDetail s={s} />}
                   </div>
                 );
               })}
@@ -717,9 +804,9 @@ export default function SuppliersTab({ creds }: { creds: string }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(suppliers.filter(s => selected.has(s.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(suppliers.filter(s => selected.has(s.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
       )}
 

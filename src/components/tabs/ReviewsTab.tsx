@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useContext } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
-import { Search, Trash2, Star, Check, X, RefreshCw, Loader2 } from 'lucide-react';
+import { Search, Trash2, Star, Check, X, RefreshCw, Loader2, LayoutGrid, Clock, CircleCheck } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -11,6 +11,9 @@ import PageSizeSelect from '@/components/PageSizeSelect';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import PageLoader from '@/components/PageLoader';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 interface StorefrontReview {
   id: string;
@@ -23,6 +26,7 @@ interface StorefrontReview {
 }
 
 type StatusFilter = 'all' | 'pending' | 'approved';
+const STATUS_LABEL: Record<StatusFilter, string> = { all: 'Semua', pending: 'Menunggu', approved: 'Disetujui' };
 
 function formatDate(r: StorefrontReview) {
   if (r.createdAt?.seconds)
@@ -74,6 +78,7 @@ export default function ReviewsTab({ creds }: { creds: string }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [view, setView] = useViewMode('reviews');
+  const inChrome = useContext(ListChromeContext) !== null;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -122,6 +127,8 @@ export default function ReviewsTab({ creds }: { creds: string }) {
     .filter(r =>
       !search || r.customerName?.toLowerCase().includes(search.toLowerCase()) || r.comment?.toLowerCase().includes(search.toLowerCase())
     );
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(r => selected.has(r.id));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -143,11 +150,11 @@ export default function ReviewsTab({ creds }: { creds: string }) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} ulasan yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} ulasan yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
-    const count = selected.size;
-    const results = await Promise.all([...selected].map(id =>
+    const count = selectedRows.length;
+    const results = await Promise.all(selectedRows.map(r => r.id).map(id =>
       fetch(`/api/reviews/${id}`, { method: 'DELETE', headers: { 'x-admin-auth': creds } })
     ));
     const failed = results.filter(r => !r.ok).length;
@@ -157,6 +164,19 @@ export default function ReviewsTab({ creds }: { creds: string }) {
     if (failed === 0) toast.success(`${count} ulasan berhasil dihapus.`);
     else toast.error(`${count - failed} ulasan terhapus, ${failed} gagal.`);
   };
+
+  // Isi menu di sidebar jendela: Semua / Menunggu / Disetujui. Jumlah dari data yang sudah dimuat.
+  const initialLoading = loading && reviews.length === 0;
+  const sectionGroups: SectionGroup[] = [{ id: 'status', items: (['all', 'pending', 'approved'] as const).map(st => ({
+    id: st, label: st === 'all' ? 'Semua ulasan' : STATUS_LABEL[st], Icon: st === 'all' ? LayoutGrid : st === 'pending' ? Clock : CircleCheck,
+    count: initialLoading ? undefined : st === 'all' ? reviews.length : st === 'pending' ? pendingCount : reviews.length - pendingCount,
+  })) }];
+  const pickSection = (id: string) => { setStatus(id as StatusFilter); setSelected(new Set()); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Ulasan', groups: sectionGroups, activeId: inChrome ? status : null, onSelect: pickSection,
+    title: status === 'all' ? undefined : STATUS_LABEL[status],
+    statusText: initialLoading ? undefined : `${filtered.length} dari ${reviews.length} ulasan${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
 
   // Muatan awal: loader saja — pencarian/filter/tombol baru tampil setelah datanya ada.
   if (loading && reviews.length === 0) return <PageLoader />;
@@ -182,26 +202,30 @@ export default function ReviewsTab({ creds }: { creds: string }) {
               <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: 34 }}
                 placeholder="Cari nama atau isi ulasan…"
               />
             </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
+            {!(inChrome && sections.inSidebar) && <div className="flex items-center gap-1.5 flex-shrink-0">
               {(['all', 'pending', 'approved'] as StatusFilter[]).map(s => (
                 <button
                   key={s}
-                  onClick={() => { setStatus(s); resetPage(); }}
+                  onClick={() => pickSection(s)}
                   className="h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors"
                   style={status === s ? { background: 'var(--accent)', color: '#fff' } : { color: 'var(--text-secondary)', background: 'var(--surface)' }}
                 >
-                  {s === 'all' ? 'Semua' : s === 'pending' ? 'Menunggu' : 'Disetujui'}
+                  {STATUS_LABEL[s]}
                 </button>
               ))}
-            </div>
+            </div>}
             <ViewToggle mode={view} onChange={setView} height={34} />
           </div>
+
+          {/* Sidebar tersembunyi: pill status tampil lagi, jadi cukup chip; select pengganti tak diperlukan. */}
+          <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={status} onSelect={pickSection}
+            selectLabel="Filter ulasan" activeLabel={status === 'all' ? '' : STATUS_LABEL[status]} />
 
           {loading ? (
             <PageLoader label="Memuat ulasan" />
@@ -222,7 +246,7 @@ export default function ReviewsTab({ creds }: { creds: string }) {
                   onChange={togglePageAll}
                 />
                 <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} ulasan di halaman ini`}
+                  {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} ulasan di halaman ini`}
                 </span>
               </div>
               <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
@@ -341,11 +365,11 @@ export default function ReviewsTab({ creds }: { creds: string }) {
         </div>
       </div>
 
-      {selected.size > 0 && (
+      {selectedRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
             <button onClick={bulkDelete} disabled={bulkDeleting}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useContext } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
-import { Bell, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Search, LayoutGrid, BellRing, BellOff } from 'lucide-react';
 import { useNotifications } from '@/components/NotificationsProvider';
 import { useViewMode } from '@/lib/useViewMode';
 import TopbarPortal from '@/components/TopbarPortal';
@@ -13,6 +13,9 @@ import { TYPE_LABEL, fullTime } from '@/components/NotificationDetailModal';
 import { useToast } from '@/components/Toast';
 import { TYPE_ICON, READ_FILTERS, markAllNotificationsRead, timeAgo, type NotificationDoc, type ReadFilter } from '@/components/NotificationBell';
 import PageLoader from '@/components/PageLoader';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 import { HEADER_BTN_H } from '@/lib/ui-constants';
 
@@ -55,6 +58,22 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const goPage = (p: number) => setPage(Math.max(1, Math.min(p, totalPages)));
   const resetPage = () => setPage(1);
+
+  // Isi menu di sidebar jendela: Semua / Belum dibaca / Sudah dibaca. Filter murni di klien atas data yang sudah dimuat
+  // provider (tanpa baca Firestore tambahan); jumlah = jumlah yang sudah dimuat (bisa ada notifikasi lama yang belum dimuat).
+  const inChrome = useContext(ListChromeContext) !== null;
+  const initialLoading = loading && notifications.length === 0;
+  const READ_LABEL: Record<ReadFilter, string> = { all: 'Semua notifikasi', unread: 'Belum dibaca', read: 'Sudah dibaca' };
+  const sectionGroups: SectionGroup[] = [{ id: 'read', items: READ_FILTERS.map(f => ({
+    id: f.id, label: READ_LABEL[f.id], Icon: f.id === 'all' ? LayoutGrid : f.id === 'unread' ? BellRing : BellOff,
+    count: initialLoading ? undefined : f.id === 'all' ? notifications.length : f.id === 'unread' ? unread.length : notifications.length - unread.length,
+  })) }];
+  const pickSection = (id: string) => { setReadFilter(id as ReadFilter); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Notifikasi', groups: sectionGroups, activeId: inChrome ? readFilter : null, onSelect: pickSection,
+    title: readFilter === 'all' ? undefined : READ_LABEL[readFilter],
+    statusText: initialLoading ? undefined : `${filtered.length} dari ${notifications.length} notifikasi`,
+  });
 
   const handleClick = (n: NotificationDoc) => {
     if (!n.readBy?.includes(username)) markRead(n.id);
@@ -104,10 +123,14 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
             )}
           </div>
 
-          {notifications.length > 0 && (
+          {/* Sidebar tersembunyi: pill tampil lagi, jadi cukup chip; select pengganti tak diperlukan. */}
+          <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={readFilter} onSelect={pickSection}
+            selectLabel="Filter notifikasi" activeLabel={READ_LABEL[readFilter]} />
+
+          {notifications.length > 0 && !(inChrome && sections.inSidebar) && (
             <div className="flex items-center gap-1.5 flex-wrap">
               {READ_FILTERS.map(f => (
-                <button key={f.id} onClick={() => { setReadFilter(f.id); resetPage(); }}
+                <button key={f.id} onClick={() => pickSection(f.id)}
                   className="text-xs font-semibold px-3 py-1.5 rounded-full cursor-pointer transition-colors"
                   style={readFilter === f.id ? { background: 'var(--accent)', color: '#fff' } : { background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
                   {f.label}

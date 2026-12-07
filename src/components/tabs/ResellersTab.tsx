@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useContext } from 'react';
 import {
   Plus, Pencil, Trash2, X, Check, Loader2, Search,
   ChevronLeft, ChevronRight, Users,
   UserCheck, UserX, Clock, UserSearch, Landmark, Wallet, Upload,
-  User, Building2,
+  User, Building2, LayoutGrid,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -16,6 +16,9 @@ import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import FilterSelect from '@/components/FilterSelect';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -157,6 +160,7 @@ export default function ResellersTab({ creds }: { creds: string }) {
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('resellers');
+  const inChrome = useContext(ListChromeContext) !== null;
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkStatusUpdating, setBulkStatusUpdating] = useState(false);
@@ -316,12 +320,12 @@ export default function ResellersTab({ creds }: { creds: string }) {
   };
 
   const bulkUpdateStatus = async (status: 'approved' | 'rejected') => {
-    if (selected.size === 0) return;
+    if (selectedRows.length === 0) return;
     const verb = status === 'approved' ? 'menyetujui' : 'menolak';
-    if (!await confirm({ message: `${status === 'approved' ? 'Setujui' : 'Tolak'} ${selected.size} reseller yang dipilih?` })) return;
+    if (!await confirm({ message: `${status === 'approved' ? 'Setujui' : 'Tolak'} ${selectedRows.length} reseller yang dipilih?` })) return;
     setBulkStatusUpdating(true);
-    const count = selected.size;
-    const ids = [...selected];
+    const ids = selectedRows.map(r => r.id);
+    const count = ids.length;
     const results = await Promise.all(ids.map(id => fetch(`${API}/api/resellers/${id}`, {
       method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -653,11 +657,11 @@ export default function ResellersTab({ creds }: { creds: string }) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} reseller yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} reseller yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
-    const count = selected.size;
-    const ids = [...selected];
+    const ids = selectedRows.map(r => r.id);
+    const count = ids.length;
     const results = await Promise.all(ids.map(id => fetch(`${API}/api/resellers/${id}`, { method: 'DELETE', headers })));
     const okIds = ids.filter((_, i) => results[i].ok);
     setResellers(rs => rs.filter(r => !okIds.includes(r.id)));
@@ -679,6 +683,8 @@ export default function ResellersTab({ creds }: { creds: string }) {
       || (r.city ?? '').toLowerCase().includes(search.toLowerCase())
       || (r.bankAccount ?? '').toLowerCase().includes(search.toLowerCase()))
   ).sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(r => selected.has(r.id));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -705,6 +711,32 @@ export default function ResellersTab({ creds }: { creds: string }) {
     company:  resellers.filter(r => (r.type ?? 'personal') === 'company').length,
   };
 
+  // Isi menu di sidebar jendela: Status dan Jenis (field nyata reseller; type kosong = personal). Sidebar & filter header memakai
+  // state yang sama (statusFilter/typeFilter); satu pilihan di sidebar menggantikan yang lain.
+  const activeId = statusFilter !== 'semua' ? `status:${statusFilter}` : typeFilter !== 'semua' ? `type:${typeFilter}` : 'all';
+  const sectionLabelOf = (id: string) =>
+    id.startsWith('status:') ? STATUS_MAP[id.slice(7) as Status].label : id.startsWith('type:') ? CUSTOMER_TYPE_MAP[id.slice(5) as CustomerType].label : 'Semua reseller';
+  // Dari header (sidebar tersembunyi) status dan jenis bisa aktif bersamaan; chip menyebut keduanya.
+  const chipLabel = [statusFilter !== 'semua' && sectionLabelOf(`status:${statusFilter}`), typeFilter !== 'semua' && sectionLabelOf(`type:${typeFilter}`)].filter(Boolean).join(' · ');
+  const sectionGroups: SectionGroup[] = (() => {
+    const n = (v: number) => (loading ? undefined : v);
+    return [
+      { id: 'all', items: [{ id: 'all', label: 'Semua reseller', Icon: LayoutGrid, count: n(counts.total) }] },
+      { id: 'status', label: 'Status', items: (['pending', 'approved', 'rejected'] as const).map(st => ({ id: `status:${st}`, label: STATUS_MAP[st].label, Icon: STATUS_MAP[st].icon, count: n(counts[st]) })) },
+      { id: 'type', label: 'Jenis', items: (['personal', 'company'] as const).map(t => ({ id: `type:${t}`, label: CUSTOMER_TYPE_MAP[t].label, Icon: CUSTOMER_TYPE_MAP[t].icon, count: n(counts[t]) })) },
+    ];
+  })();
+  const pickSection = (id: string) => {
+    setSelected(new Set()); resetPage();
+    setStatusFilter(id.startsWith('status:') ? id.slice(7) as Status : 'semua');
+    setTypeFilter(id.startsWith('type:') ? id.slice(5) as CustomerType : 'semua');
+  };
+  const sections = useWindowSections({
+    label: 'Filter Reseller', groups: sectionGroups, activeId: inChrome ? activeId : null, onSelect: pickSection,
+    title: !chipLabel ? undefined : chipLabel,
+    statusText: loading ? undefined : `${filtered.length} dari ${resellers.length} reseller${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+
   if (loading) return <PageLoader />;
 
   return (
@@ -712,11 +744,11 @@ export default function ResellersTab({ creds }: { creds: string }) {
 
       {/* Header: search + actions in one row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        {resellers.length > 0 && (
+        {resellers.length > 0 && !(inChrome && sections.inSidebar) && (
           <div className="w-full sm:w-[200px] flex-shrink-0">
             <FilterSelect
               value={statusFilter}
-              onChange={v => { setStatusFilter(v as Status | 'semua'); resetPage(); }}
+              onChange={v => { setStatusFilter(v as Status | 'semua'); setSelected(new Set()); resetPage(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari status…"
               options={[
@@ -728,11 +760,11 @@ export default function ResellersTab({ creds }: { creds: string }) {
             />
           </div>
         )}
-        {resellers.length > 0 && (
+        {resellers.length > 0 && !(inChrome && sections.inSidebar) && (
           <div className="w-full sm:w-[180px] flex-shrink-0">
             <FilterSelect
               value={typeFilter}
-              onChange={v => { setTypeFilter(v as CustomerType | 'semua'); resetPage(); }}
+              onChange={v => { setTypeFilter(v as CustomerType | 'semua'); setSelected(new Set()); resetPage(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari jenis…"
               options={[
@@ -753,7 +785,7 @@ export default function ResellersTab({ creds }: { creds: string }) {
               }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                 placeholder="Cari nama, No. HP, kota, atau No. rekening…"
@@ -801,6 +833,9 @@ export default function ResellersTab({ creds }: { creds: string }) {
         <EmptyAddCard label="Tambah Reseller" onClick={openNew} />
       ) : (
         <>
+          {/* Sidebar tersembunyi: filter header (Status/Jenis) tampil lagi, jadi cukup chip; select pengganti tak diperlukan. */}
+          <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={activeId} onSelect={pickSection}
+            selectLabel="Filter reseller" activeLabel={chipLabel} />
           {/* Select-all bar */}
           {paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card"
@@ -811,7 +846,7 @@ export default function ResellersTab({ creds }: { creds: string }) {
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} reseller di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} reseller di halaman ini`}
               </span>
             </div>
           )}
@@ -1019,19 +1054,19 @@ export default function ResellersTab({ creds }: { creds: string }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
+      {selectedRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
-            <button onClick={() => exportExcel(resellers.filter(r => selected.has(r.id)), 'terpilih')} disabled={exporting}
+            <button onClick={() => exportExcel(selectedRows, 'terpilih')} disabled={exporting}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exporting ? <Loader2 size={13} className="animate-spin" /> : <ExcelIcon size={13} />}
               Export
             </button>
-            <button onClick={() => exportPdf(resellers.filter(r => selected.has(r.id)), 'terpilih')} disabled={exportingPdf}
+            <button onClick={() => exportPdf(selectedRows, 'terpilih')} disabled={exportingPdf}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
               style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
               {exportingPdf ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}

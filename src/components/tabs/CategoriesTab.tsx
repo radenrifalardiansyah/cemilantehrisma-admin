@@ -1,11 +1,12 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import Image from 'next/image';
 import {
   Plus, Pencil, Trash2, X, Check, Loader2, Search,
   ChevronLeft, ChevronRight, ImageIcon, Tag, Upload,
+  LayoutGrid, Package, PackageOpen, ImageOff,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -16,7 +17,9 @@ import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import FinderList, { type FinderColumn } from '@/components/FinderList';
-import { useFinderList } from '@/lib/ListChromeContext';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import EmojiPicker from '@/components/EmojiPicker';
 import ImageUploadBox from '@/components/ImageUploadBox';
 import { useToast } from '@/components/Toast';
@@ -84,6 +87,11 @@ function Checkbox({ checked, indeterminate, onChange }: {
   );
 }
 
+// Filter sidebar jendela (hanya di jendela Finder/Explorer): id = 'all' | 'prod:ada|tanpa' | 'banner:ada|belum'.
+const CAT_SECTION_LABEL: Record<string, string> = {
+  all: 'Semua kategori', 'prod:ada': 'Ada produk', 'prod:tanpa': 'Tanpa produk', 'banner:ada': 'Ada banner', 'banner:belum': 'Belum ada banner',
+};
+
 export default function CategoriesTab({ creds }: { creds: string }) {
   const toast   = useToast();
   const confirm = useConfirm();
@@ -92,6 +100,8 @@ export default function CategoriesTab({ creds }: { creds: string }) {
   const [categories,  setCategories]  = useState<FireCategory[]>([]);
   const [catsLoading, setCatsLoading] = useState(true);
   const [productCounts, setProductCounts] = useState<Record<string, number>>({});
+  // productCounts baru valid setelah loadProductCounts sukses; sebelum itu filter/jumlah berbasis produk dinonaktifkan.
+  const [countsLoaded, setCountsLoaded] = useState(false);
   const [seedingCats,   setSeedingCats]   = useState(false);
 
   const [editingCat,    setEditingCat]    = useState<(Omit<FireCategory, 'id'> & { id: string; slug: string }) | null>(null);
@@ -104,6 +114,9 @@ export default function CategoriesTab({ creds }: { creds: string }) {
   const [catPageSize,   setCatPageSize]   = useState(10);
   const [catView, setCatView] = useViewMode('categories');
   const finder = useFinderList(catView);
+  const inChrome = useContext(ListChromeContext) !== null;
+  const [sectionId, setSectionId] = useState('all');
+  const sectionActive = inChrome ? sectionId : 'all';
   const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const [selected,     setSelected]     = useState<Set<string>>(new Set());
@@ -130,6 +143,7 @@ export default function CategoriesTab({ creds }: { creds: string }) {
       const counts: Record<string, number> = {};
       for (const prod of p) counts[prod.category] = (counts[prod.category] ?? 0) + 1;
       setProductCounts(counts);
+      setCountsLoaded(true);
     }
   };
 
@@ -263,10 +277,10 @@ export default function CategoriesTab({ creds }: { creds: string }) {
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} kategori yang dipilih? Kategori yang masih dipakai produk akan dilewati.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} kategori yang dipilih? Kategori yang masih dipakai produk akan dilewati.`, danger: true })) return;
     setBulkDeleting(true);
-    const ids = [...selected];
+    const ids = selectedRows.map(c => c.id);
     const results = await Promise.all(ids.map(id => fetch(`${API}/api/categories/${id}`, { method: 'DELETE', headers })));
     const okIds = ids.filter((_, i) => results[i].ok);
     await loadCats(); if (okIds.length > 0) bumpData('categories', 'categories-tab');
@@ -563,9 +577,21 @@ export default function CategoriesTab({ creds }: { creds: string }) {
     }
   };
 
-  const filteredCats = categories.filter(c =>
-    !catSearch || c.name.toLowerCase().includes(catSearch.toLowerCase()) || c.id.toLowerCase().includes(catSearch.toLowerCase())
-  );
+  const matchesSection = (c: FireCategory) => {
+    const n = productCounts[c.id] ?? 0;
+    switch (sectionActive) {
+      case 'prod:ada': return n > 0;
+      case 'prod:tanpa': return n === 0;
+      case 'banner:ada': return !!c.bannerUrl;
+      case 'banner:belum': return !c.bannerUrl;
+      default: return true;
+    }
+  };
+  const filteredCats = categories
+    .filter(matchesSection)
+    .filter(c => !catSearch || c.name.toLowerCase().includes(catSearch.toLowerCase()) || c.id.toLowerCase().includes(catSearch.toLowerCase()));
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filteredCats.filter(c => selected.has(c.id));
   const catTotalPages = Math.max(1, Math.ceil(filteredCats.length / catPageSize));
   const catSafePage   = Math.min(catPage, catTotalPages);
   const catPaginated  = filteredCats.slice((catSafePage - 1) * catPageSize, catSafePage * catPageSize);
@@ -583,6 +609,29 @@ export default function CategoriesTab({ creds }: { creds: string }) {
       return n;
     });
   };
+
+  // Isi menu di sidebar jendela. Jumlah dari data yang sudah dimuat; jumlah/filter produk baru tersedia setelah productCounts valid.
+  const sectionGroups: SectionGroup[] = (() => {
+    const n = (f: (c: FireCategory) => boolean, needCounts = false) => (catsLoading || (needCounts && !countsLoaded) ? undefined : categories.filter(f).length);
+    const cnt = (c: FireCategory) => productCounts[c.id] ?? 0;
+    return [
+      { id: 'all', items: [{ id: 'all', label: CAT_SECTION_LABEL.all, Icon: LayoutGrid, count: n(() => true) }] },
+      { id: 'prod', label: 'Produk', items: [
+        { id: 'prod:ada', label: CAT_SECTION_LABEL['prod:ada'], Icon: Package, count: n(c => cnt(c) > 0, true), disabled: !countsLoaded },
+        { id: 'prod:tanpa', label: CAT_SECTION_LABEL['prod:tanpa'], Icon: PackageOpen, count: n(c => cnt(c) === 0, true), disabled: !countsLoaded },
+      ] },
+      { id: 'banner', label: 'Banner', items: [
+        { id: 'banner:ada', label: CAT_SECTION_LABEL['banner:ada'], Icon: ImageIcon, count: n(c => !!c.bannerUrl) },
+        { id: 'banner:belum', label: CAT_SECTION_LABEL['banner:belum'], Icon: ImageOff, count: n(c => !c.bannerUrl) },
+      ] },
+    ];
+  })();
+  const pickSection = (id: string) => { setSectionId(id); setSelected(new Set()); resetCatPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Kategori', groups: sectionGroups, activeId: sectionActive, onSelect: pickSection,
+    title: sectionActive === 'all' ? undefined : CAT_SECTION_LABEL[sectionActive],
+    statusText: catsLoading ? undefined : `${filteredCats.length} dari ${categories.length} kategori${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
 
   if (catsLoading) return <PageLoader />;
 
@@ -649,7 +698,7 @@ export default function CategoriesTab({ creds }: { creds: string }) {
             }} />
             <input
               value={catSearch}
-              onChange={e => { setCatSearch(e.target.value); resetCatPage(); }}
+              onChange={e => { setCatSearch(e.target.value); setSelected(new Set()); resetCatPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari kategori…"
@@ -702,6 +751,8 @@ export default function CategoriesTab({ creds }: { creds: string }) {
         <EmptyAddCard label="Tambah Kategori" onClick={openNewCat} />
       ) : (
         <>
+          <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={sectionActive} onSelect={pickSection}
+            selectLabel="Filter kategori" activeLabel={CAT_SECTION_LABEL[sectionActive]} />
           {/* Select-all bar */}
           {catPaginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card"
@@ -712,7 +763,7 @@ export default function CategoriesTab({ creds }: { creds: string }) {
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${catPaginated.length} kategori di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${catPaginated.length} kategori di halaman ini`}
               </span>
             </div>
           )}
@@ -880,9 +931,9 @@ export default function CategoriesTab({ creds }: { creds: string }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(categories.filter(c => selected.has(c.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(categories.filter(c => selected.has(c.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} onClear={() => setSelected(new Set())} />
       )}
 
