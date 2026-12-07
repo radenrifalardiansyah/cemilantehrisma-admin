@@ -316,6 +316,10 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-wg-note { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 13px; line-height: 1.45; user-select: text; cursor: text; touch-action: auto; }
 .dsk-wg-note::placeholder { color: rgba(255,255,255,.5); }
 .dsk-wg-fail { font-size: 12px; opacity: .8; }
+/* Penanda widget yang disembunyikan karena layar kecil: pojok kanan bawah area kerja, di atas wallpaper dan di bawah jendela. */
+.dsk-wg-hidden { position: absolute; right: 12px; bottom: 12px; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 5px 10px; border-radius: 999px; background: rgba(20,9,3,.74); border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85); font-size: 11px; font-weight: 700; line-height: 1.2; }
+.dsk-wg-hidden > svg { flex-shrink: 0; color: var(--accent); }
+.dsk-wg-hidden > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* widget berdata (W2): elemen klik adalah <button> bergaya tautan (tidak memulai seret kartu); angka tabular; kontras teks putih di atas kartu gelap */
 .dsk-wg-data { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; position: relative; overflow: hidden; }
 .dsk-wg-link { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: auto; }

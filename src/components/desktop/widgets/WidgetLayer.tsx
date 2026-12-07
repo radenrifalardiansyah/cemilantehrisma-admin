@@ -1,5 +1,6 @@
 'use client';
 
+import { EyeOff } from 'lucide-react';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { canPlace, clampToGrid, fitToGrid, cellWidth, gridDims, moveWidget, nudgeWidget, snapToCell, sizeCells, widgetBox, type Rect } from '@/lib/widget-layout';
 import type { WinArea } from '../window-reducer';
@@ -196,6 +197,13 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
     );
   });
 
+  // Widget yang boleh tampil tapi tidak muat di layar ini (layout = null): jumlahnya diberi tahu lewat chip kecil, supaya tidak dikira hilang.
+  // Widget tanpa izin tidak dihitung (memang tidak pernah tampil untuk pengguna ini).
+  const hiddenCount = api.widgets.filter(w => {
+    const def = getWidgetDefinition(w.type);
+    return !!def && widgetAllowed(def, api.can) && layout.get(w.id) == null;
+  }).length;
+
   const ghost = drag ? (() => {
     const w = api.widgets.find(x => x.id === drag.id);
     if (!w) return null;
@@ -207,6 +215,12 @@ export default function WidgetLayer({ api, area, leftInset = 0, covered = false,
     <div className="dsk-wg-layer" role="group" aria-label="Widget desktop">
       {ghost}
       {nodes}
+      {hiddenCount > 0 && (
+        <div className="dsk-wg-hidden" role="status" title="Layar atau jendela terlalu kecil. Perbesar jendela browser agar widget tampil lagi; posisinya tidak berubah.">
+          <EyeOff size={12} aria-hidden="true" />
+          <span>{hiddenCount} widget disembunyikan</span>
+        </div>
+      )}
     </div>
   );
 }
