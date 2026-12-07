@@ -23,6 +23,7 @@ import ClassicFullscreenButton from '@/components/ClassicFullscreenButton';
 import BackToDesktop from '@/components/desktop/BackToDesktop';
 import PosHostMount, { posTopbarContext } from '@/components/desktop/PosHostMount';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
+import { ListViewContext } from '@/lib/ListViewContext';
 import { useWindowManager } from '@/components/desktop/use-window-manager';
 import { focusedTabId, topTabId } from '@/components/desktop/window-reducer';
 import { moduleColor, PINNED_COLOR, type DesktopGroup } from '@/components/desktop/types';
@@ -423,6 +424,7 @@ export default function AppShell({
 
   return (
     <NotificationsProvider creds={creds}>
+    <ListViewContext.Provider value={desktopShown && appearance ? appearance.draft.listView : 'auto'}>
     <div className="flex h-app-screen overflow-hidden" style={{ background: 'var(--ground)' }}>
 
       {/* ═══ Desktop Sidebar ═══════════════════════════════════ */}
@@ -1137,6 +1139,7 @@ export default function AppShell({
         onResolved={() => setPendingLoginRequest(null)}
       />
     </div>
+    </ListViewContext.Provider>
     </NotificationsProvider>
   );
 }

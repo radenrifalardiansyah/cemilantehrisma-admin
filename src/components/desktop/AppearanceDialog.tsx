@@ -1,15 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { AppWindow, Check, ImagePlus, Loader2, Maximize2, Minimize2, Palette, Rows2, Rows3, Rows4, X } from 'lucide-react';
+import { AppWindow, Check, LayoutGrid, Wand2, ImagePlus, Loader2, Maximize2, Minimize2, Palette, Rows2, Rows3, Rows4, X } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ImageCropperModal from '@/components/ImageCropperModal';
 import { compressToJpeg, IMAGE_ACCEPT, validateImageFile } from '@/lib/image-compress';
 import {
-  ACCENTS, ACCENT_META, DENSITIES, DENSITY_LABELS, TEXT_SIZES, TEXT_SIZE_LABELS, WINDOW_SIZES, WINDOW_SIZE_LABELS, WALLPAPER_DIM_LABELS, WALLPAPER_IDS, WALLPAPER_LABELS,
+  ACCENTS, ACCENT_META, DENSITIES, DENSITY_LABELS, TEXT_SIZES, TEXT_SIZE_LABELS, LIST_VIEWS, LIST_VIEW_LABELS, WINDOW_SIZES, WINDOW_SIZE_LABELS, WALLPAPER_DIM_LABELS, WALLPAPER_IDS, WALLPAPER_LABELS,
   type Appearance, type WallpaperDim,
 } from '@/lib/appearance';
 import { wallpaperBackground } from '@/lib/wallpapers';
+import { clearAllViewModes } from '@/lib/useViewMode';
 
 export interface AppearanceDialogProps {
   /** Nilai yang sedang dipratinjau. */
@@ -31,6 +32,7 @@ const ERR_FORMAT = 'Format tidak didukung. Gunakan JPG, PNG, atau WebP.';
 const ERR_SIZE = 'Foto terlalu besar (maksimal 15 MB).';
 
 const WINDOW_SIZE_ICONS = { small: Minimize2, medium: AppWindow, full: Maximize2 } as const;
+const LIST_VIEW_ICONS = { auto: Wand2, table: Rows3, card: LayoutGrid } as const;
 const DENSITY_ICONS = { compact: Rows4, standard: Rows3, relaxed: Rows2 } as const;
 const TEXT_SIZE_PX = { small: 12, standard: 15, large: 19 } as const;
 
@@ -131,6 +133,13 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
   };
   const removePhoto = () => { setLastUrl(undefined); setPhotoError(''); onChange({ wallpaper: 'gradient', wallpaperUrl: undefined }); };
   const customOn = value.wallpaper === 'custom';
+
+  // ── Tampilan daftar: "Terapkan ke semua menu" menghapus pilihan per menu (viewMode:*) ──
+  const [resetNote, setResetNote] = useState('');
+  const applyToAll = () => {
+    const n = clearAllViewModes();
+    setResetNote(n > 0 ? `Pilihan per menu dihapus (${n} menu). Semua menu kini mengikuti setelan ini.` : 'Tidak ada pilihan per menu; semua menu sudah mengikuti setelan ini.');
+  };
 
   return (
     <>
@@ -256,6 +265,23 @@ export default function AppearanceDialog({ value, saved, busy, onChange, onSave,
               </button>
             )}
           </RadioGroup>
+        </section>
+
+        <section>
+          <div style={sectionLabel}>TAMPILAN DAFTAR</div>
+          <RadioGroup label="Tampilan daftar" ids={LIST_VIEWS} value={value.listView} onPick={listView => { setResetNote(''); onChange({ listView }); }} className="grid grid-cols-3 gap-2">
+            {(id, on, p) => {
+              const Icon = LIST_VIEW_ICONS[id];
+              return (
+                <button key={id} {...p} style={{ ...optionBase, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 6px', border: borderOf(on), background: on ? 'var(--accent-bg)' : 'var(--surface)', color: on ? 'var(--accent)' : 'var(--text-primary)', fontSize: 13, fontWeight: on ? 700 : 500 }}>
+                  <Icon size={15} aria-hidden /> {LIST_VIEW_LABELS[id]}
+                </button>
+              );
+            }}
+          </RadioGroup>
+          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>Otomatis = bawaan tiap menu. Pilihan Tabel/Kartu yang sudah dibuat di sebuah menu tetap diutamakan; layar sempit tetap kartu.</p>
+          <button type="button" onClick={applyToAll} className="btn-ghost" style={{ minHeight: 40, marginTop: 8 }}>Terapkan ke semua menu</button>
+          <p role="status" aria-live="polite" style={{ margin: resetNote ? '6px 0 0' : 0, fontSize: 12, color: 'var(--text-secondary)' }}>{resetNote}</p>
         </section>
 
         <section>

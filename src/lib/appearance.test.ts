@@ -8,7 +8,7 @@ const fakeStorage = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m };
 };
-const full: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large', wallpaperDim: 'medium', windowSize: 'medium' };
+const full: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' };
 
 describe('parseAppearance', () => {
   it('nilai valid dipertahankan', () => expect(parseAppearance(full)).toEqual(full));
@@ -182,5 +182,25 @@ describe('normalizeAppearance / isSavableAppearance', () => {
     writeCachedAppearance('a', custom, s);
     expect(readCachedAppearance('a', s)).toEqual(custom);
     expect(readLastAppearance(s)).toEqual(custom);
+  });
+});
+
+describe('listView (tampilan daftar global)', () => {
+  const old = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large' };
+  it('default auto; data lama tanpa field tetap valid', () => {
+    expect(DEFAULT_APPEARANCE.listView).toBe('auto');
+    expect(parseAppearance(old).listView).toBe('auto');
+    expect(parseStrictAppearance(old)?.listView).toBe('auto');
+  });
+  it('nilai valid dipertahankan; tak valid -> default (parse) / ditolak (strict)', () => {
+    for (const v of ['auto', 'table', 'card']) {
+      expect(parseAppearance({ ...old, listView: v }).listView).toBe(v);
+      expect(parseStrictAppearance({ ...old, listView: v })?.listView).toBe(v);
+    }
+    expect(parseAppearance({ ...old, listView: 'grid' }).listView).toBe('auto');
+    for (const bad of ['grid', '', 1, null]) expect(parseStrictAppearance({ ...old, listView: bad })).toBeNull();
+  });
+  it('sameAppearance membedakan listView', () => {
+    expect(sameAppearance(full, { ...full, listView: 'card' })).toBe(false);
   });
 });

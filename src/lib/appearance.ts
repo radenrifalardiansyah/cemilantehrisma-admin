@@ -32,6 +32,10 @@ export const WINDOW_SIZES = ['small', 'medium', 'full'] as const;
 export type WindowSizeId = (typeof WINDOW_SIZES)[number];
 export const WINDOW_SIZE_LABELS: Record<WindowSizeId, string> = { small: 'Kecil', medium: 'Sedang', full: 'Penuh' };
 
+export const LIST_VIEWS = ['auto', 'table', 'card'] as const;
+export type ListViewId = (typeof LIST_VIEWS)[number];
+export const LIST_VIEW_LABELS: Record<ListViewId, string> = { auto: 'Otomatis', table: 'Tabel', card: 'Kartu' };
+
 export interface Appearance {
   accent: AccentId;
   wallpaper: WallpaperId;
@@ -41,12 +45,14 @@ export interface Appearance {
   wallpaperDim: WallpaperDim;
   /** Ukuran awal jendela tab (mode desktop): sama untuk semua tab; 'full' = langsung maksimal. Selalu ada setelah parse. */
   windowSize: WindowSizeId;
+  /** Tampilan daftar global (mode desktop): 'auto' = ikuti bawaan tiap menu; pilihan per menu yang sudah dibuat tetap menang. Selalu ada setelah parse. */
+  listView: ListViewId;
   /** URL foto sendiri; hanya ada (dan wajib ada) bila wallpaper === 'custom'. */
   wallpaperUrl?: string;
 }
 
 // 'brand' = oranye karamel bawaan aplikasi sekarang; 'gradient' = latar gelap-cokelat bawaan desktop sekarang.
-export const DEFAULT_APPEARANCE: Appearance = { accent: 'brand', wallpaper: 'gradient', density: 'standard', textSize: 'standard', wallpaperDim: 'medium', windowSize: 'medium' };
+export const DEFAULT_APPEARANCE: Appearance = { accent: 'brand', wallpaper: 'gradient', density: 'standard', textSize: 'standard', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' };
 
 // Label tampilan (Bahasa Indonesia) dan warna contoh untuk pemilih warna dasar.
 // Swatch dipilih agar teks putih di atas aksen/ujung terang gradien tombol dan aksen di atas --accent-bg >= 4.5:1 (ada tesnya).
@@ -69,7 +75,7 @@ export const DENSITY_LABELS: Record<DensityId, string> = { compact: 'Rapat', sta
 export const TEXT_SIZE_LABELS: Record<TextSizeId, string> = { small: 'Kecil', standard: 'Standar', large: 'Besar' };
 
 // ───────────────────────── parse / validasi / cache (dilengkapi Rheval) ─────────────────────────
-export const APPEARANCE_KEYS = ['accent', 'wallpaper', 'density', 'textSize', 'wallpaperDim', 'windowSize', 'wallpaperUrl'] as const;
+export const APPEARANCE_KEYS = ['accent', 'wallpaper', 'density', 'textSize', 'wallpaperDim', 'windowSize', 'listView', 'wallpaperUrl'] as const;
 const REQUIRED_KEYS = ['accent', 'wallpaper', 'density', 'textSize'] as const;
 
 const has = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
@@ -122,11 +128,12 @@ export function parseAppearance(raw: unknown): Appearance {
     textSize: has(TEXT_SIZES, o.textSize) ? o.textSize : DEFAULT_APPEARANCE.textSize,
     wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim,
     windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize,
+    listView: has(LIST_VIEWS, o.listView) ? o.listView : DEFAULT_APPEARANCE.listView,
     wallpaperUrl: isValidWallpaperUrl(o.wallpaperUrl) ? o.wallpaperUrl : undefined,
   });
 }
 
-// Validasi KETAT untuk PUT: empat field wajib valid + wallpaperDim (opsional, default 'medium') + wallpaperUrl (opsional); kunci asing ditolak.
+// Validasi KETAT untuk PUT: empat field wajib valid + wallpaperDim/windowSize/listView (opsional, ada default) + wallpaperUrl (opsional); kunci asing ditolak.
 // wallpaper 'custom' WAJIB punya wallpaperUrl valid; wallpaper lain dengan wallpaperUrl ditolak. `opts` (server): cloudName/folder pemilik untuk URL.
 // null bila tidak valid.
 export function parseStrictAppearance(raw: unknown, opts: WallpaperUrlOpts = {}): Appearance | null {
@@ -138,7 +145,8 @@ export function parseStrictAppearance(raw: unknown, opts: WallpaperUrlOpts = {})
   if (!has(ACCENTS, o.accent) || !has(WALLPAPER_IDS, o.wallpaper) || !has(DENSITIES, o.density) || !has(TEXT_SIZES, o.textSize)) return null;
   if ('wallpaperDim' in o && !has(WALLPAPER_DIMS, o.wallpaperDim)) return null;
   if ('windowSize' in o && !has(WINDOW_SIZES, o.windowSize)) return null;
-  const out: Appearance = { accent: o.accent, wallpaper: o.wallpaper, density: o.density, textSize: o.textSize, wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim, windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize };
+  if ('listView' in o && !has(LIST_VIEWS, o.listView)) return null;
+  const out: Appearance = { accent: o.accent, wallpaper: o.wallpaper, density: o.density, textSize: o.textSize, wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim, windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize, listView: has(LIST_VIEWS, o.listView) ? o.listView : DEFAULT_APPEARANCE.listView };
   if (o.wallpaper === 'custom') {
     if (!isValidWallpaperUrl(o.wallpaperUrl, opts)) return null;
     out.wallpaperUrl = o.wallpaperUrl;

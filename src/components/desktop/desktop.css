@@ -74,6 +74,22 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-tbslot .btn-ghost:not(:has(> svg:only-child)) { width: auto; min-width: 30px; flex-shrink: 1; white-space: nowrap; overflow: hidden; }
 .dsk-tbslot .btn-ghost > span:not(.absolute) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; min-width: 0; }
 .dsk-tbslot .btn-ghost:focus-visible { outline-offset: -2px; }
+/* Kontrol Tabel/Kartu (ViewToggle) di titlebar. Dasar = Windows/Explorer: tombol datar berlabel, terpilih = latar aksen lembut; pemisah tipis di kanan.
+   Mac/Finder: segmen ikon saja, kecil dan rapat, terpilih = segmen terangkat. Jendela sempit (< 900px) Windows: ikon saja. Tinggi 26px seperti tombol titlebar lain. */
+.dsk-vt { display: inline-flex; align-items: center; flex-shrink: 0; gap: 2px; margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--border); }
+.dsk-vt button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; min-width: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
+.dsk-vt button:hover { background: var(--border); color: var(--text-primary); }
+.dsk-vt button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+.dsk-vt button:focus-visible { outline-offset: -2px; }
+.dsk-vt svg { stroke-width: 2; flex-shrink: 0; }
+.dsk-win[data-narrow="true"] .dsk-vt button span { display: none; }
+.dsk-win[data-narrow="true"] .dsk-vt { margin-right: 4px; padding-right: 4px; }
+.dsk-root[data-skin="mac"] .dsk-vt { gap: 1px; padding: 2px; margin-right: 0; border: 0; border-radius: 8px; background: var(--border); }
+.dsk-root[data-skin="mac"] .dsk-vt button { height: 22px; min-width: 28px; padding: 0 6px; border-radius: 6px; }
+.dsk-root[data-skin="mac"] .dsk-vt button span { display: none; }
+.dsk-root[data-skin="mac"] .dsk-vt button:hover { background: transparent; color: var(--text-primary); }
+.dsk-root[data-skin="mac"] .dsk-vt button[aria-pressed="true"] { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+@media (prefers-reduced-motion: reduce) { .dsk-vt button { transition: none; } }
 .dsk-wbs, .dsk-tl { flex-shrink: 0; }
 /* Jendela sempit (< 900px, data-narrow dari WindowFrame): tombol berikon di slot menjadi ikon saja (label disembunyikan, tooltip/title tetap); badge jumlah tetap tampil. */
 .dsk-win[data-narrow="true"] .dsk-tbslot .btn-ghost:has(> svg) { width: 30px; padding: 0; justify-content: center; flex-shrink: 0; }

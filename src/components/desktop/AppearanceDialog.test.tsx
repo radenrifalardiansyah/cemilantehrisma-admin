@@ -52,7 +52,7 @@ describe('AppearanceDialog', () => {
   });
 
   it('tanda terpilih mengikuti value (aria-checked, roving tabindex)', () => {
-    setup({ value: { accent: 'rose', wallpaper: 'team', density: 'compact', textSize: 'small', wallpaperDim: 'medium', windowSize: 'medium' } });
+    setup({ value: { accent: 'rose', wallpaper: 'team', density: 'compact', textSize: 'small', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' } });
     for (const [g, t] of [['Warna dasar', 'Rose'], ['Latar desktop', 'Tim'], ['Kerapatan', 'Rapat'], ['Ukuran teks', 'Kecil']]) {
       const checked = radios(g).filter(r => r.getAttribute('aria-checked') === 'true');
       expect(checked).toHaveLength(1);
@@ -113,5 +113,28 @@ describe('AppearanceDialog', () => {
     expect(p.onSave).not.toHaveBeenCalled();
     expect(p.onReset).not.toHaveBeenCalled();
     expect(btn('Menyimpan...')).toBeTruthy();
+  });
+
+  it('Tampilan daftar: tiga pilihan, memilih memanggil onChange({ listView })', () => {
+    const p = setup();
+    expect(radios('Tampilan daftar').map(r => r.textContent!.trim())).toEqual(['Otomatis', 'Tabel', 'Kartu']);
+    expect(radio('Tampilan daftar', 'Otomatis').getAttribute('aria-checked')).toBe('true');
+    click(radio('Tampilan daftar', 'Kartu'));
+    expect(p.onChange).toHaveBeenCalledWith({ listView: 'card' });
+    expect(document.body.textContent).toContain('tetap diutamakan');
+  });
+
+  it('"Terapkan ke semua menu" menghapus hanya key viewMode:* dan memberi umpan balik; tidak memanggil onChange', () => {
+    localStorage.clear();
+    localStorage.setItem('viewMode:sales', 'card'); localStorage.setItem('viewMode:stock', 'table');
+    localStorage.setItem('ui-appearance:last', '{}'); localStorage.setItem('lain', '1');
+    const p = setup();
+    click(btn('Terapkan ke semua menu'));
+    expect(Object.keys(localStorage).sort()).toEqual(['lain', 'ui-appearance:last']);
+    expect(q('[role="status"]').textContent).toContain('2 menu');
+    expect(p.onChange).not.toHaveBeenCalled();
+    click(btn('Terapkan ke semua menu'));
+    expect(q('[role="status"]').textContent).toContain('sudah mengikuti');
+    localStorage.clear();
   });
 });

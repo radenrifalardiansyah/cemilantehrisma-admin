@@ -46,7 +46,7 @@ const req = (body: unknown, raw = false) => ({ json: async () => { if (raw) thro
 const ok = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large' };
 const OWNER = wallpaperOwnerSegment('rifal');
 const urlFor = (owner: string, id = 'abc123', cloud = 'democloud') => `https://res.cloudinary.com/${cloud}/image/upload/v1/wallpaper/${owner}/${id}.jpg`;
-const photo = (id = 'abc123') => ({ ...ok, wallpaper: 'custom', wallpaperDim: 'high', windowSize: 'medium', wallpaperUrl: urlFor(OWNER, id) });
+const photo = (id = 'abc123') => ({ ...ok, wallpaper: 'custom', wallpaperDim: 'high', windowSize: 'medium', listView: 'auto', wallpaperUrl: urlFor(OWNER, id) });
 
 describe('PUT /api/me/appearance', () => {
   beforeEach(() => { h.user = { username: 'rifal', role: 'admin' }; h.stale = false; h.queries = []; h.count = 1; h.dbError = false; h.previous = null; h.selectFails = false; h.deleteFails = false; h.deleted = []; vi.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -57,9 +57,9 @@ describe('PUT /api/me/appearance', () => {
   it('valid: 200, menyimpan objek terparse untuk username milik token', async () => {
     const res = await PUT(req({ appearance: ok, username: 'orang-lain' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, appearance: { ...ok, wallpaperDim: 'medium', windowSize: 'medium' } });
+    expect(await res.json()).toEqual({ ok: true, appearance: { ...ok, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' } });
     expect(h.queries).toHaveLength(1);
-    expect(JSON.parse(h.queries[0][1] as string)).toEqual({ ...ok, wallpaperDim: 'medium', windowSize: 'medium' });
+    expect(JSON.parse(h.queries[0][1] as string)).toEqual({ ...ok, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' });
     expect(h.queries[0][2]).toBe('rifal');
   });
 
@@ -92,9 +92,19 @@ describe('PUT /api/me/appearance', () => {
       ['cloud name bukan milik aplikasi', { ...photo(), wallpaperUrl: urlFor(OWNER, 'abc123', 'orang-lain') }],
       ['folder pengguna lain', { ...photo(), wallpaperUrl: urlFor('u-ffffffffffffffff') }],
       ['dim tidak valid', { ...photo(), wallpaperDim: 'x' }],
+      ['listView tidak valid', { ...ok, listView: 'grid' }],
     ])('ditolak (%s): 400 tanpa query dan tanpa penghapusan', async (_n, appearance) => {
       expect((await PUT(req({ appearance }))).status).toBe(400);
       expect(h.queries).toHaveLength(0); expect(h.deleted).toHaveLength(0);
+    });
+
+    it('listView valid disimpan; klien lama tanpa listView tetap diterima dengan default auto', async () => {
+      const res = await PUT(req({ appearance: { ...ok, listView: 'card' } }));
+      expect(res.status).toBe(200);
+      expect(JSON.parse(h.queries[0][1] as string).listView).toBe('card');
+      h.queries = [];
+      expect((await PUT(req({ appearance: ok }))).status).toBe(200);
+      expect(JSON.parse(h.queries[0][1] as string).listView).toBe('auto');
     });
 
     it('mengganti foto: SETELAH update sukses, foto lama (dari DB, bukan body) dihapus dengan folder pemilik', async () => {
