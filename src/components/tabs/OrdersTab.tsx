@@ -13,6 +13,8 @@ import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { toDataUri } from '@/lib/pdf/logo';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -140,11 +142,12 @@ function PaymentStatusBadge({ paymentStatus, dueDate, status, paid }: { paymentS
   return <span className="badge badge-red" title={info.title}>{info.label}</span>;
 }
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -230,6 +233,7 @@ export default function OrdersTab({ creds, highlightInvoice, highlightOrderId, o
   const toggleHistory = (id: string) => setHistoryId(cur => cur === id ? null : id);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [view, setView] = useViewMode('orders');
+  const finder = useFinderList(view);
   const [exporting, setExporting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -1458,6 +1462,21 @@ _${storeName}_`.trim();
 
   if (loading) return <PageLoader />;
 
+  // Kolom daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Handler/aksi sama dengan baris lama.
+  const orderColumns: FinderColumn<Order>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: o => <Checkbox checked={selected.has(o.id)} onChange={() => toggleSelect(o.id)} label={`Pilih pesanan ${o.invoiceNo}`} /> },
+    { key: 'customer', header: 'Pesanan', width: 'minmax(200px, 2.2fr)', cell: o => (
+      <div ref={el => { rowRefs.current[o.id] = el; }}>
+        {renderOrderTitle(o)}
+        <span className="font-mono text-[11px] truncate block" title={o.invoiceNo} style={{ color: 'var(--text-muted)' }}>{o.invoiceNo}</span>
+      </div>
+    ) },
+    { key: 'date', header: 'Tanggal', width: '128px', hideBelow: 'lg', cell: o => <span style={{ color: 'var(--text-muted)' }}>{formatDate(o)}</span> },
+    { key: 'items', header: 'Produk', width: '64px', align: 'right', hideBelow: 'lg', cell: o => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{o.items?.length ?? 0}</span> },
+    { key: 'total', header: 'Total', width: '110px', align: 'right', cell: o => <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(o.total)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '140px', cell: o => <div className="flex items-center justify-end gap-1">{renderOrderActions(o, true)}</div> },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-5">
 
@@ -1588,6 +1607,7 @@ _${storeName}_`.trim();
                 checked={paginated.every(o => selected.has(o.id))}
                 indeterminate={paginated.some(o => selected.has(o.id)) && !paginated.every(o => selected.has(o.id))}
                 onChange={togglePageAll}
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} pesanan di halaman ini`}
@@ -1612,6 +1632,15 @@ _${storeName}_`.trim();
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada pesanan yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar pesanan" style={finder} rows={paginated} rowKey={o => o.id} columns={orderColumns}
+              rowState={o => ({ selected: selected.has(o.id) || highlightedId === o.id })}
+              detail={o => (expandedId === o.id || historyId === o.id) ? (
+                <>
+                  {expandedId === o.id && <OrderDetail o={o} onRejectProof={rejectProof} rejecting={rejectingProofId === o.id} />}
+                  {historyId === o.id && <RecordHistoryPanel creds={creds} entity="orders" entityId={o.id} />}
+                </>
+              ) : null} />
           ) : view === 'table' ? (
         <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
           {paginated.map((o, idx) => {

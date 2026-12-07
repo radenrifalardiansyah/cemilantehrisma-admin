@@ -31,7 +31,8 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import PageLoader from '@/components/PageLoader';
 import EmptyAddCard from '@/components/EmptyAddCard';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
@@ -111,11 +112,12 @@ function detectProductColumn(header: string): ProductTemplateKey | null {
 }
 
 // ─── Checkbox ─────────────────────────────────────────────────────────────────
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -186,6 +188,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   const [importing,     setImporting]     = useState(false);
   const importFileRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useViewMode('products');
+  const finder = useFinderList(view);
   const fileRef = useRef<HTMLInputElement>(null);
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number; title?: string } | null>(null);
   const [qrProduct, setQrProduct] = useState<FireProduct | null>(null);
@@ -895,6 +898,60 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   // ═══════════════════════════════════════════════════════════════════
   // RENDER
   // ═══════════════════════════════════════════════════════════════════
+  const productColumns: FinderColumn<FireProduct>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: p => <Checkbox label={`Pilih ${p.name}`} checked={selected.has(p.id)} onChange={() => toggleSelect(p.id)} /> },
+    { key: 'thumb', srLabel: 'Foto', width: '28px', cell: p => {
+      const outOfStock = stockStatus(p).label === 'Habis';
+      return (
+        <button aria-label={`Lihat foto ${p.name}`} onClick={() => p.imageUrls?.length && openLightbox(p.imageUrls, 0, p.name)} disabled={!p.imageUrls?.length}
+          className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0 relative block" style={{ background: `${p.bgColor}22`, cursor: p.imageUrls?.length ? 'pointer' : 'default' }}>
+          <div style={{ width: '100%', height: '100%', position: 'relative', filter: outOfStock ? 'grayscale(0.8)' : undefined, opacity: outOfStock ? 0.55 : 1 }}>
+            {p.imageUrls?.[0]
+              ? <Image src={p.imageUrls[0]} alt="" fill className="object-contain" sizes="24px" unoptimized />
+              : <span className="w-full h-full flex items-center justify-center text-sm leading-none">{p.emoji}</span>}
+          </div>
+        </button>
+      );
+    } },
+    { key: 'name', header: 'Nama', width: 'minmax(160px, 1.6fr)', cell: p => (
+      <span className="inline-flex items-center gap-1.5 max-w-full align-middle">
+        <span className="font-semibold truncate" title={p.name}>{p.name}</span>
+        {p.code && <span className="text-[10px] font-mono flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{p.code}</span>}
+        {p.published === false && <span className="badge badge-gray text-[10px] flex-shrink-0 flex items-center gap-1"><EyeOff size={9} /> Draft</span>}
+        {p.badge && <span className="badge badge-amber text-[10px] flex-shrink-0">{p.badge}</span>}
+        {!p.imageUrls?.length && <span className="badge badge-gray text-[10px] flex-shrink-0 flex items-center gap-1"><ImageIcon size={9} /> No img</span>}
+        {!p.qrUrl && <span className="badge badge-gray text-[10px] flex-shrink-0 flex items-center gap-1"><QrCode size={9} /> No QR</span>}
+      </span>
+    ) },
+    { key: 'category', header: 'Kategori', width: 'minmax(90px, 0.7fr)', hideBelow: 'md', cell: p => (
+      <span style={{ color: 'var(--text-secondary)' }}>{p.category ? `${catEmoji(p.category)} ${catName(p.category)}` : '–'}</span>
+    ) },
+    { key: 'price', header: 'Harga', width: '96px', align: 'right', cell: p => <span className="tabular font-semibold" style={{ color: 'var(--accent)' }}>{formatRp(p.price)}</span> },
+    { key: 'stock', header: 'Stok', width: '128px', cell: p => {
+      const stock = stockStatus(p);
+      return (
+        <span className="inline-flex items-center gap-1">
+          <span className={`badge ${stock.cls} text-[10px]`}>{stock.label}{stock === STOCK_MAP.ready ? ` · ${p.stockQty ?? 0} pcs` : ''}</span>
+          {isLowStock(p) && <Tooltip label={`Batas minimum ${p.minStock} pcs`}><span className="badge badge-amber text-[10px]">Menipis</span></Tooltip>}
+        </span>
+      );
+    } },
+    { key: 'weight', header: 'Berat', width: '72px', hideBelow: 'lg', cell: p => <span style={{ color: 'var(--text-muted)' }}>{p.weight || '–'}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: canCreate ? '160px' : '132px', cell: p => (
+      <div className="flex items-center gap-0.5">
+        <Tooltip label="QR Code"><button aria-label="QR Code" onClick={() => setQrProduct(p)} className="btn-ghost p-1.5" style={{ color: 'var(--text-secondary)' }}><QrCode size={13} /></button></Tooltip>
+        <Tooltip label="Edit"><button aria-label="Edit" onClick={() => openEdit(p)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button></Tooltip>
+        {canCreate && <Tooltip label="Salin produk"><button aria-label="Salin produk" onClick={() => openCopy(p)} className="btn-ghost p-1.5" style={{ color: 'var(--text-secondary)' }}><Copy size={13} /></button></Tooltip>}
+        <Tooltip label="Hapus"><button aria-label="Hapus" onClick={() => del(p.id, p.name)} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}><Trash2 size={13} /></button></Tooltip>
+        <Tooltip label="Lihat detail">
+          <button aria-label="Lihat detail" onClick={() => setExpandedId(expandedId === p.id ? null : p.id)} className="btn-ghost p-1.5">
+            <ChevronRight size={13} style={{ transform: expandedId === p.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-4">
 
@@ -999,7 +1056,7 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
               {paginated.length > 0 && (
                 <div className="flex items-center gap-3 px-4 py-2.5 card"
                   style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
-                  <Checkbox
+                  <Checkbox label={finder ? 'Pilih semua di halaman ini' : undefined}
                     checked={paginated.every(p => selected.has(p.id))}
                     indeterminate={paginated.some(p => selected.has(p.id)) && !paginated.every(p => selected.has(p.id))}
                     onChange={togglePageAll}
@@ -1015,6 +1072,10 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
                 <div className="card py-12 text-center">
                   <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada produk yang cocok.</p>
                 </div>
+              ) : finder ? (
+                <FinderList label="Daftar produk" style={finder} rows={paginated} rowKey={p => p.id} columns={productColumns}
+                  rowState={p => ({ selected: selected.has(p.id) })}
+                  detail={p => expandedId === p.id ? renderDetail(p) : null} />
               ) : view === 'table' ? (
                 <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
                   {paginated.map((p, idx) => {

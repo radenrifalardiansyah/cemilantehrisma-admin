@@ -74,7 +74,7 @@ describe('Produk: sidebar jendela', () => {
   });
   it('seleksi dibersihkan saat filter/pencarian berubah dan aksi massal = seleksi ∩ terfilter', async () => {
     await kit.show(tab, L);
-    const checkbox = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.className.includes('w-[18px]') && b.closest('.card') && !b.closest('.card')!.textContent?.includes('di halaman ini') && !b.closest('.card')!.textContent?.includes('dipilih'));
+    const checkbox = () => document.querySelector<HTMLElement>('.fl-row [aria-label^="Pilih "]');
     await click(checkbox()!);
     expect(text()).toContain('1 dipilih');
     await click(sec('pub:draft'));
@@ -87,7 +87,7 @@ describe('Produk: sidebar jendela', () => {
   it('hapus massal hanya mengirim id yang terlihat (seleksi ∩ terfilter)', async () => {
     await kit.show(tab, L);
     await click(sec('cat:teh'));
-    const all = [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.className.includes('w-[18px]'))!;
+    const all = document.querySelector<HTMLElement>('[aria-label="Pilih semua di halaman ini"]')!;
     await click(all);
     expect(text()).toContain('2 dipilih');
     const bar = [...document.querySelectorAll('button')].find(b => /^hapus$/i.test(b.textContent?.trim() ?? ''))!;
