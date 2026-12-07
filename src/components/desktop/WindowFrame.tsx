@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { Minus, Square, X } from 'lucide-react';
+import { Maximize2, Minimize2, Minus, Square, X } from 'lucide-react';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
 import AppTile from './AppTile';
 import type { DesktopItem } from './types';
@@ -132,9 +132,9 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
       <div className="dsk-tb" data-drag="move" data-dragging={dragging} {...dragProps}
         onDoubleClick={e => { if (!(e.target as HTMLElement).closest('[data-nodrag]')) onMaximize(); }}>
         <span className="dsk-tl" data-nodrag>
-          <button type="button" className="r" aria-label="Tutup" onClick={onClose} />
-          <button type="button" className="y" aria-label="Kecilkan" onClick={onMinimize} />
-          <button type="button" className="g" aria-label={win.maximized ? 'Pulihkan' : 'Besarkan'} onClick={onMaximize} />
+          <button type="button" className="r" aria-label="Tutup" onClick={onClose}><X size={8} strokeWidth={3.2} aria-hidden="true" /></button>
+          <button type="button" className="y" aria-label="Kecilkan" onClick={onMinimize}><Minus size={8} strokeWidth={3.2} aria-hidden="true" /></button>
+          <button type="button" className="g" aria-label={win.maximized ? 'Pulihkan' : 'Besarkan'} onClick={onMaximize}>{win.maximized ? <Minimize2 size={7} strokeWidth={3} aria-hidden="true" /> : <Maximize2 size={7} strokeWidth={3} aria-hidden="true" />}</button>
         </span>
         <AppTile Icon={item.Icon} color={item.color} />
         <b className="dsk-title">{item.label}</b>

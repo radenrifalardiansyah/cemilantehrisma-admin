@@ -84,11 +84,11 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-vt svg { stroke-width: 2; flex-shrink: 0; }
 .dsk-win[data-narrow="true"] .dsk-vt button span { display: none; }
 .dsk-win[data-narrow="true"] .dsk-vt { margin-right: 4px; padding-right: 4px; }
-.dsk-root[data-skin="mac"] .dsk-vt { gap: 1px; padding: 2px; margin-right: 0; border: 0; border-radius: 8px; background: var(--border); }
-.dsk-root[data-skin="mac"] .dsk-vt button { height: 22px; min-width: 28px; padding: 0 6px; border-radius: 6px; }
-.dsk-root[data-skin="mac"] .dsk-vt button span { display: none; }
-.dsk-root[data-skin="mac"] .dsk-vt button:hover { background: transparent; color: var(--text-primary); }
-.dsk-root[data-skin="mac"] .dsk-vt button[aria-pressed="true"] { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-vt { gap: 1px; padding: 2px; margin-right: 0; border: 0; border-radius: 8px; background: var(--border); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-vt button { height: 22px; min-width: 28px; padding: 0 6px; border-radius: 6px; }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-vt button span { display: none; }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-vt button:hover { background: transparent; color: var(--text-primary); }
+.dsk-root:is([data-toolbar="finder"], [data-skin="mac"]:not([data-toolbar="explorer"])) .dsk-vt button[aria-pressed="true"] { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
 @media (prefers-reduced-motion: reduce) { .dsk-vt button { transition: none; } }
 .dsk-wbs, .dsk-tl { flex-shrink: 0; }
 /* Jendela sempit (< 900px, data-narrow dari WindowFrame): tombol berikon di slot menjadi ikon saja (label disembunyikan, tooltip/title tetap); badge jumlah tetap tampil. */
@@ -103,6 +103,11 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-tl button { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; }
 .dsk-tl .r { background: #FF5F57; } .dsk-tl .y { background: #FEBC2E; } .dsk-tl .g { background: #28C840; }
 .dsk-tl:hover button { box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+/* seperti macOS asli: arahkan kursor ke salah satu lampu, ketiganya menampilkan simbol (x, -, panah) */
+.dsk-tl button { display: grid; place-items: center; color: rgba(0,0,0,.6); }
+.dsk-tl button svg { opacity: 0; transition: opacity .1s; pointer-events: none; }
+.dsk-tl:hover button svg, .dsk-tl button:focus-visible svg { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .dsk-tl button svg { transition: none; } }
 .dsk-wbs { display: flex; }
 .dsk-wb { width: 30px; height: 26px; border: 0; background: transparent; border-radius: 7px; display: grid; place-items: center; color: var(--text-muted); }
 .dsk-wb:hover { background: var(--border); color: var(--text-primary); }

@@ -46,7 +46,7 @@ const req = (body: unknown, raw = false) => ({ json: async () => { if (raw) thro
 const ok = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large' };
 const OWNER = wallpaperOwnerSegment('rifal');
 const urlFor = (owner: string, id = 'abc123', cloud = 'democloud') => `https://res.cloudinary.com/${cloud}/image/upload/v1/wallpaper/${owner}/${id}.jpg`;
-const photo = (id = 'abc123') => ({ ...ok, wallpaper: 'custom', wallpaperDim: 'high', windowSize: 'medium', listView: 'auto', wallpaperUrl: urlFor(OWNER, id) });
+const photo = (id = 'abc123') => ({ ...ok, wallpaper: 'custom', wallpaperDim: 'high', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin', wallpaperUrl: urlFor(OWNER, id) });
 
 describe('PUT /api/me/appearance', () => {
   beforeEach(() => { h.user = { username: 'rifal', role: 'admin' }; h.stale = false; h.queries = []; h.count = 1; h.dbError = false; h.previous = null; h.selectFails = false; h.deleteFails = false; h.deleted = []; vi.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -57,9 +57,9 @@ describe('PUT /api/me/appearance', () => {
   it('valid: 200, menyimpan objek terparse untuk username milik token', async () => {
     const res = await PUT(req({ appearance: ok, username: 'orang-lain' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, appearance: { ...ok, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' } });
+    expect(await res.json()).toEqual({ ok: true, appearance: { ...ok, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' } });
     expect(h.queries).toHaveLength(1);
-    expect(JSON.parse(h.queries[0][1] as string)).toEqual({ ...ok, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' });
+    expect(JSON.parse(h.queries[0][1] as string)).toEqual({ ...ok, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' });
     expect(h.queries[0][2]).toBe('rifal');
   });
 
@@ -93,6 +93,7 @@ describe('PUT /api/me/appearance', () => {
       ['folder pengguna lain', { ...photo(), wallpaperUrl: urlFor('u-ffffffffffffffff') }],
       ['dim tidak valid', { ...photo(), wallpaperDim: 'x' }],
       ['listView tidak valid', { ...ok, listView: 'grid' }],
+      ['toolbarStyle tidak valid', { ...ok, toolbarStyle: 'ribbon' }],
     ])('ditolak (%s): 400 tanpa query dan tanpa penghapusan', async (_n, appearance) => {
       expect((await PUT(req({ appearance }))).status).toBe(400);
       expect(h.queries).toHaveLength(0); expect(h.deleted).toHaveLength(0);
@@ -105,6 +106,14 @@ describe('PUT /api/me/appearance', () => {
       h.queries = [];
       expect((await PUT(req({ appearance: ok }))).status).toBe(200);
       expect(JSON.parse(h.queries[0][1] as string).listView).toBe('auto');
+    });
+
+    it('toolbarStyle valid disimpan; klien lama tanpa toolbarStyle diterima dengan default skin', async () => {
+      expect((await PUT(req({ appearance: { ...ok, toolbarStyle: 'explorer' } }))).status).toBe(200);
+      expect(JSON.parse(h.queries[0][1] as string).toolbarStyle).toBe('explorer');
+      h.queries = [];
+      expect((await PUT(req({ appearance: ok }))).status).toBe(200);
+      expect(JSON.parse(h.queries[0][1] as string).toolbarStyle).toBe('skin');
     });
 
     it('mengganti foto: SETELAH update sukses, foto lama (dari DB, bukan body) dihapus dengan folder pemilik', async () => {

@@ -217,7 +217,7 @@ export default function DesktopShell(p: Props) {
   );
 
   return (
-    <div className="dsk-root" data-skin={skin} data-density={ap.density} data-text={ap.textSize} style={appearanceStyle(ap) as React.CSSProperties}
+    <div className="dsk-root" data-skin={skin} data-density={ap.density} data-text={ap.textSize} data-toolbar={ap.toolbarStyle} style={appearanceStyle(ap) as React.CSSProperties}
       onContextMenu={onRootContextMenu}>
       {wg && wg.widgets.length > 0 && <WidgetLayer api={wg} area={wm.area} leftInset={widgetInset} covered={wm.windows.some(w => w.maximized && !w.minimized)} onContext={openWidgetMenu} openTab={actions.open} env={widgetEnv} />}
 

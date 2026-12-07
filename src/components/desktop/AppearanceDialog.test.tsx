@@ -52,7 +52,7 @@ describe('AppearanceDialog', () => {
   });
 
   it('tanda terpilih mengikuti value (aria-checked, roving tabindex)', () => {
-    setup({ value: { accent: 'rose', wallpaper: 'team', density: 'compact', textSize: 'small', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' } });
+    setup({ value: { accent: 'rose', wallpaper: 'team', density: 'compact', textSize: 'small', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' } });
     for (const [g, t] of [['Warna dasar', 'Rose'], ['Latar desktop', 'Tim'], ['Kerapatan', 'Rapat'], ['Ukuran teks', 'Kecil']]) {
       const checked = radios(g).filter(r => r.getAttribute('aria-checked') === 'true');
       expect(checked).toHaveLength(1);

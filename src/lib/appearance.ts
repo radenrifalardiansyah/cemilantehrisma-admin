@@ -36,6 +36,10 @@ export const LIST_VIEWS = ['auto', 'table', 'card'] as const;
 export type ListViewId = (typeof LIST_VIEWS)[number];
 export const LIST_VIEW_LABELS: Record<ListViewId, string> = { auto: 'Otomatis', table: 'Tabel', card: 'Kartu' };
 
+export const TOOLBAR_STYLES = ['skin', 'finder', 'explorer'] as const;
+export type ToolbarStyleId = (typeof TOOLBAR_STYLES)[number];
+export const TOOLBAR_STYLE_LABELS: Record<ToolbarStyleId, string> = { skin: 'Ikuti skin', finder: 'Finder', explorer: 'Explorer' };
+
 export interface Appearance {
   accent: AccentId;
   wallpaper: WallpaperId;
@@ -47,12 +51,14 @@ export interface Appearance {
   windowSize: WindowSizeId;
   /** Tampilan daftar global (mode desktop): 'auto' = ikuti bawaan tiap menu; pilihan per menu yang sudah dibuat tetap menang. Selalu ada setelah parse. */
   listView: ListViewId;
+  /** Gaya toolbar title bar jendela (kontrol Tabel/Kartu): 'skin' = Finder di Mac, Explorer di Windows. Selalu ada setelah parse. */
+  toolbarStyle: ToolbarStyleId;
   /** URL foto sendiri; hanya ada (dan wajib ada) bila wallpaper === 'custom'. */
   wallpaperUrl?: string;
 }
 
 // 'brand' = oranye karamel bawaan aplikasi sekarang; 'gradient' = latar gelap-cokelat bawaan desktop sekarang.
-export const DEFAULT_APPEARANCE: Appearance = { accent: 'brand', wallpaper: 'gradient', density: 'standard', textSize: 'standard', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' };
+export const DEFAULT_APPEARANCE: Appearance = { accent: 'brand', wallpaper: 'gradient', density: 'standard', textSize: 'standard', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' };
 
 // Label tampilan (Bahasa Indonesia) dan warna contoh untuk pemilih warna dasar.
 // Swatch dipilih agar teks putih di atas aksen/ujung terang gradien tombol dan aksen di atas --accent-bg >= 4.5:1 (ada tesnya).
@@ -75,7 +81,7 @@ export const DENSITY_LABELS: Record<DensityId, string> = { compact: 'Rapat', sta
 export const TEXT_SIZE_LABELS: Record<TextSizeId, string> = { small: 'Kecil', standard: 'Standar', large: 'Besar' };
 
 // ───────────────────────── parse / validasi / cache (dilengkapi Rheval) ─────────────────────────
-export const APPEARANCE_KEYS = ['accent', 'wallpaper', 'density', 'textSize', 'wallpaperDim', 'windowSize', 'listView', 'wallpaperUrl'] as const;
+export const APPEARANCE_KEYS = ['accent', 'wallpaper', 'density', 'textSize', 'wallpaperDim', 'windowSize', 'listView', 'toolbarStyle', 'wallpaperUrl'] as const;
 const REQUIRED_KEYS = ['accent', 'wallpaper', 'density', 'textSize'] as const;
 
 const has = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
@@ -129,6 +135,7 @@ export function parseAppearance(raw: unknown): Appearance {
     wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim,
     windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize,
     listView: has(LIST_VIEWS, o.listView) ? o.listView : DEFAULT_APPEARANCE.listView,
+    toolbarStyle: has(TOOLBAR_STYLES, o.toolbarStyle) ? o.toolbarStyle : DEFAULT_APPEARANCE.toolbarStyle,
     wallpaperUrl: isValidWallpaperUrl(o.wallpaperUrl) ? o.wallpaperUrl : undefined,
   });
 }
@@ -146,7 +153,8 @@ export function parseStrictAppearance(raw: unknown, opts: WallpaperUrlOpts = {})
   if ('wallpaperDim' in o && !has(WALLPAPER_DIMS, o.wallpaperDim)) return null;
   if ('windowSize' in o && !has(WINDOW_SIZES, o.windowSize)) return null;
   if ('listView' in o && !has(LIST_VIEWS, o.listView)) return null;
-  const out: Appearance = { accent: o.accent, wallpaper: o.wallpaper, density: o.density, textSize: o.textSize, wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim, windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize, listView: has(LIST_VIEWS, o.listView) ? o.listView : DEFAULT_APPEARANCE.listView };
+  if ('toolbarStyle' in o && !has(TOOLBAR_STYLES, o.toolbarStyle)) return null;
+  const out: Appearance = { accent: o.accent, wallpaper: o.wallpaper, density: o.density, textSize: o.textSize, wallpaperDim: has(WALLPAPER_DIMS, o.wallpaperDim) ? o.wallpaperDim : DEFAULT_APPEARANCE.wallpaperDim, windowSize: has(WINDOW_SIZES, o.windowSize) ? o.windowSize : DEFAULT_APPEARANCE.windowSize, listView: has(LIST_VIEWS, o.listView) ? o.listView : DEFAULT_APPEARANCE.listView, toolbarStyle: has(TOOLBAR_STYLES, o.toolbarStyle) ? o.toolbarStyle : DEFAULT_APPEARANCE.toolbarStyle };
   if (o.wallpaper === 'custom') {
     if (!isValidWallpaperUrl(o.wallpaperUrl, opts)) return null;
     out.wallpaperUrl = o.wallpaperUrl;

@@ -73,10 +73,10 @@ describe('GET /api/me: user.uiAppearance', () => {
   beforeEach(() => { h.appearanceFails = false; h.appearance = null; h.uiLayoutFails = false; h.uiLayout = null; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
   const valid = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large' };
 
-  it('mengembalikan nilai tersimpan', async () => { h.appearance = valid; expect((await call()).user.uiAppearance).toEqual({ ...valid, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' }); });
+  it('mengembalikan nilai tersimpan', async () => { h.appearance = valid; expect((await call()).user.uiAppearance).toEqual({ ...valid, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' }); });
   it('foto sendiri tersimpan dikembalikan utuh; custom dengan URL jahat dianggap rusak (null)', async () => {
     const url = 'https://res.cloudinary.com/democloud/image/upload/v1/wallpaper/u-0a1b2c3d4e5f6a7b/abc123.jpg';
-    h.appearance = { ...valid, wallpaper: 'custom', wallpaperUrl: url, wallpaperDim: 'high', windowSize: 'medium', listView: 'auto' };
+    h.appearance = { ...valid, wallpaper: 'custom', wallpaperUrl: url, wallpaperDim: 'high', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' };
     expect((await call()).user.uiAppearance).toEqual(h.appearance);
     h.appearance = { ...valid, wallpaper: 'custom', wallpaperUrl: 'javascript:alert(1)' };
     expect((await call()).user.uiAppearance).toBeNull();
@@ -90,11 +90,11 @@ describe('GET /api/me: user.uiAppearance', () => {
   // ${JSON.stringify(x)}::jsonb (postgres.js men-serialisasi ulang untuk OID jsonb), jadi yang terbaca adalah string.
   it('nilai jsonb yang terbaca sebagai string JSON mentah (quirk pooler) tetap di-parse, bukan dianggap belum memilih', async () => {
     h.appearance = JSON.stringify(valid);
-    expect((await call()).user.uiAppearance).toEqual({ ...valid, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' });
+    expect((await call()).user.uiAppearance).toEqual({ ...valid, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' });
   });
   it('jsonb terenkode ganda (string di dalam string) tetap di-parse sampai menjadi objek', async () => {
     h.appearance = JSON.stringify(JSON.stringify(valid));
-    expect((await call()).user.uiAppearance).toEqual({ ...valid, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' });
+    expect((await call()).user.uiAppearance).toEqual({ ...valid, wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' });
   });
   it('string rusak bukan JSON menghasilkan null tanpa membuat /api/me gagal', async () => {
     h.appearance = 'bukan-json';

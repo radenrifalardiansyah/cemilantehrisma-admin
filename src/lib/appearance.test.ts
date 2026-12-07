@@ -8,7 +8,7 @@ const fakeStorage = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m };
 };
-const full: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto' };
+const full: Appearance = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large', wallpaperDim: 'medium', windowSize: 'medium', listView: 'auto', toolbarStyle: 'skin' };
 
 describe('parseAppearance', () => {
   it('nilai valid dipertahankan', () => expect(parseAppearance(full)).toEqual(full));
@@ -202,5 +202,20 @@ describe('listView (tampilan daftar global)', () => {
   });
   it('sameAppearance membedakan listView', () => {
     expect(sameAppearance(full, { ...full, listView: 'card' })).toBe(false);
+  });
+});
+
+describe('toolbarStyle (gaya toolbar jendela)', () => {
+  const old = { accent: 'blue', wallpaper: 'waves', density: 'compact', textSize: 'large' };
+  it('default skin; data lama valid; nilai tak valid -> default (parse) atau ditolak (strict)', () => {
+    expect(DEFAULT_APPEARANCE.toolbarStyle).toBe('skin');
+    expect(parseAppearance(old).toolbarStyle).toBe('skin');
+    expect(parseStrictAppearance(old)?.toolbarStyle).toBe('skin');
+    for (const v of ['skin', 'finder', 'explorer'] as const) {
+      expect(parseAppearance({ ...old, toolbarStyle: v }).toolbarStyle).toBe(v);
+      expect(parseStrictAppearance({ ...old, toolbarStyle: v })?.toolbarStyle).toBe(v);
+    }
+    expect(parseAppearance({ ...old, toolbarStyle: 'ribbon' }).toolbarStyle).toBe('skin');
+    expect(parseStrictAppearance({ ...old, toolbarStyle: 'ribbon' })).toBeNull();
   });
 });
