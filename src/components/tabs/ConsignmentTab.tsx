@@ -135,11 +135,13 @@ interface ConsignmentLocation {
   isActive?: boolean; // undefined/true = aktif; nonaktif tidak muncul di pilihan form Kirim Stok & Rekap
 }
 
+// Di luar LocationDetail: komponen yang dibuat di dalam render dibuat ulang (remount) tiap render.
+const Label = ({ children }: { children: React.ReactNode }) => (
+  <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5" style={{ color: 'var(--text-muted)' }}>{children}</p>
+);
+
 function LocationDetail({ l }: { l: ConsignmentLocation }) {
   const members = l.members ?? [];
-  const Label = ({ children }: { children: React.ReactNode }) => (
-    <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5" style={{ color: 'var(--text-muted)' }}>{children}</p>
-  );
   const val = { color: 'var(--text-secondary)' };
   return (
     <div className="px-4 pb-4 pt-3 space-y-3" style={{ background: 'var(--surface-2)', borderTop: '1px solid var(--border-2)' }}>

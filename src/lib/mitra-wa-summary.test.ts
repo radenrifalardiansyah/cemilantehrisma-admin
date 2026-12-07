@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildMitraWaSummary, paymentNote, periodShort } from './mitra-wa-summary';
+import { buildMitraWaSummary, paymentNote, periodShort, type MitraPaymentSummary, type SummarySection, type SummaryRecap } from './mitra-wa-summary';
 
-const sec = (name: string, jual: number, nilai: number, payment?: any): any => ({
+const sec = (name: string, jual: number, nilai: number, payment?: MitraPaymentSummary) => ({
   locationName: name, totals: { jual, nilaiJual: nilai },
   products: [{ productName: 'Mie Kremes', jual, nilaiJual: nilai }], payment,
-});
+}) as unknown as SummarySection;
 
 describe('mitra-wa-summary', () => {
   it('periode ringkas', () => {
@@ -29,7 +29,7 @@ describe('mitra-wa-summary', () => {
 
 import { buildRecapsWaSummary } from './mitra-wa-summary';
 describe('buildRecapsWaSummary', () => {
-  const rc = (loc: string, sold: number, rev: number, st: 'lunas' | 'belum_lunas', day: number, paid = 0): any => ({
+  const rc = (loc: string, sold: number, rev: number, st: 'lunas' | 'belum_lunas', day: number, paid = 0): SummaryRecap => ({
     locationId: loc, locationName: loc, items: [{ productName: 'Mie', qtySold: sold, revenue: rev }], totalRevenue: rev, paymentStatus: st, paidAmount: paid,
     createdAt: { seconds: Date.UTC(2026, 11, day, 5) / 1000 },
   });
