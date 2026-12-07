@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toDataUri } from '@/lib/pdf/logo';
-import { ClipboardList, PackageCheck, Plus, Pencil, Trash2, X, Check, Loader2, Ban, MessageCircle, Search, Upload, ChevronLeft, ChevronRight, Printer, Undo2 } from 'lucide-react';
+import { ClipboardList, PackageCheck, PackageMinus, FilePen, CircleCheck, CircleX, Send, LayoutGrid, Plus, Pencil, Trash2, X, Check, Loader2, Ban, MessageCircle, Search, Upload, ChevronLeft, ChevronRight, Printer, Undo2 } from 'lucide-react';
 import { pdf } from '@react-pdf/renderer';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
@@ -26,6 +26,8 @@ import { useConfirm } from '@/components/Confirm';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import { DateInput } from '@/components/DateTimeInput';
 import FilterSelect from '@/components/FilterSelect';
+import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 // Purchase Order (PO) & Penerimaan Barang (GR/DO) Bahan Baku. PO tidak mengubah stok/keuangan;
 // pembelian baru masuk ke tab Pembelian saat GR di-approve (lihat api/goods-receipts/[id]/approve).
@@ -111,6 +113,11 @@ const GR_BADGE: Record<GrStatus, { label: string; cls: string }> = {
   dibatalkan: { label: 'Dibatalkan', cls: 'badge-gray' },
 };
 
+// Isi sidebar jendela (Finder/Explorer): filter status dokumen per tampilan (PO / GR). Label ringkas, ikon per status.
+const PO_FILTER_LABEL: Record<PoStatus, string> = { draft: 'Draft', disetujui: 'Disetujui', terkirim: 'Terkirim', diterima_sebagian: 'Diterima Sebagian', diterima: 'Diterima Penuh', batal: 'Dibatalkan' };
+const GR_FILTER_LABEL: Record<GrStatus, string> = { draft: 'Draft', approved: 'Approved', dibatalkan: 'Dibatalkan' };
+const STATUS_ICON: Record<string, SectionIcon> = { draft: FilePen, disetujui: CircleCheck, terkirim: Send, diterima_sebagian: PackageMinus, diterima: PackageCheck, batal: CircleX, approved: CircleCheck, dibatalkan: CircleX };
+
 interface PoRowInput { materialId: string; qty: string; price: string }
 interface GrRowInput { materialId: string; name: string; unit: string; orderedQty: number; qty: string; price: string; condition: string; itemNote: string }
 
@@ -153,6 +160,8 @@ export default function PurchaseFlowPanel({
   const [search, setSearch] = useState('');
   // Filter tanggal (PO: tanggal PO, GR: tanggal terima); terpisah per tampilan.
   const [dateFilter, setDateFilter] = useState({ po: { from: '', to: '' }, gr: { from: '', to: '' } });
+  // Filter status dokumen (sidebar jendela; di jendela sempit lewat <select>); terpisah per tampilan.
+  const [statusFilter, setStatusFilter] = useState({ po: 'semua', gr: 'semua' });
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -290,6 +299,7 @@ ${pdfUrl}`.trim();
       const d = await res.json() as { error?: string; poNumber?: string };
       if (!res.ok) { toast.error(d.error ?? 'Gagal menyimpan PO.'); return; }
       toast.success(editingPo ? 'PO diperbarui.' : `PO ${d.poNumber} dibuat.`);
+      if (!editingPo) setStatusFilter(f => ({ ...f, po: 'semua' })); // PO baru berstatus draft: jangan tersembunyi oleh filter status
       setShowPoForm(false);
       await loadPos(); bumpProc();
     } finally { setSavingPo(false); }
@@ -312,6 +322,7 @@ ${pdfUrl}`.trim();
       const d = await r.json() as { error?: string; id?: string; grNumber?: string; doNumber?: string; existing?: boolean };
       if (!r.ok || !d.id) { toast.error(d.error ?? 'Gagal membuat GR.'); return; }
       toast.success(d.existing ? `PO ini sudah punya GR draft (${d.grNumber}) — dibuka untuk dilanjutkan.` : `${d.grNumber} & ${d.doNumber} dibuat. Cek qty yang datang lalu approve.`);
+      if (!d.existing) setStatusFilter(f => ({ ...f, gr: 'semua' })); // GR baru berstatus draft: jangan tersembunyi oleh filter status GR
       // Form GR dibuka di atas halaman ini (tanpa pindah ke daftar GR): lanjut cek qty lalu approve dari sini.
       await openGrById(d.id);
     } finally { setBusyId(null); }
@@ -472,11 +483,16 @@ ${pdfUrl}`.trim();
   // ── Daftar: cari, halaman, tampilan Tabel/Kartu ────────────────────────────
   const q = search.trim().toLowerCase();
   const inRange = (d: string, r: { from: string; to: string }) => (!r.from || d >= r.from) && (!r.to || d <= r.to);
-  const filteredPos = pos.filter(p => inRange(p.date, dateFilter.po) && (!q || p.poNumber.toLowerCase().includes(q) || p.supplierName.toLowerCase().includes(q)));
-  const filteredGrs = grs.filter(g => inRange(g.receivedDate, dateFilter.gr) && (!q || g.grNumber.toLowerCase().includes(q) || g.doNumber.toLowerCase().includes(q)
+  const searchPos = pos.filter(p => inRange(p.date, dateFilter.po) && (!q || p.poNumber.toLowerCase().includes(q) || p.supplierName.toLowerCase().includes(q)));
+  const searchGrs = grs.filter(g => inRange(g.receivedDate, dateFilter.gr) && (!q || g.grNumber.toLowerCase().includes(q) || g.doNumber.toLowerCase().includes(q)
     || (g.poNumber ?? '').toLowerCase().includes(q) || (g.supplierName ?? '').toLowerCase().includes(q)));
+  const filteredPos = searchPos.filter(p => statusFilter.po === 'semua' || p.status === statusFilter.po);
+  const filteredGrs = searchGrs.filter(g => statusFilter.gr === 'semua' || g.status === statusFilter.gr);
   const dr = dateFilter[view === 'po' ? 'po' : 'gr'];
-  const setDr = (patch: Partial<{ from: string; to: string }>) => { setDateFilter(f => ({ ...f, [view === 'po' ? 'po' : 'gr']: { ...dr, ...patch } })); setPage(1); };
+  // Setiap perubahan filter/pencarian membersihkan centang tampilan yang sedang aktif: aksi massal hanya menyentuh yang terlihat.
+  const setDr = (patch: Partial<{ from: string; to: string }>) => { setDateFilter(f => ({ ...f, [view === 'po' ? 'po' : 'gr']: { ...dr, ...patch } })); setPage(1); setSelected(new Set()); };
+  const changeSearch = (v: string) => { setSearch(v); setPage(1); setSelected(new Set()); };
+  const pickStatus = (id: string) => { setStatusFilter(f => ({ ...f, [view]: id })); setPage(1); setSelected(new Set()); };
   const [poView, setPoView] = useViewMode('purchase-orders');
   const [grView, setGrView] = useViewMode('goods-receipts');
   const mode = view === 'po' ? poView : grView;
@@ -487,6 +503,10 @@ ${pdfUrl}`.trim();
   const [selGr, setSelGr] = useState<Set<string>>(new Set());
   const selected = view === 'po' ? selPo : selGr;
   const setSelected = view === 'po' ? setSelPo : setSelGr;
+  // Centang yang masih terlihat (di dalam hasil filter): satu-satunya yang boleh disentuh aksi massal / export.
+  const selVisPo = filteredPos.filter(p => selPo.has(p.id));
+  const selVisGr = filteredGrs.filter(g => selGr.has(g.id));
+  const selCount = view === 'po' ? selVisPo.length : selVisGr.length;
   const toggleSel = (id: string) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const total = view === 'po' ? filteredPos.length : filteredGrs.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -509,8 +529,8 @@ ${pdfUrl}`.trim();
   const importRef = useRef<HTMLInputElement>(null);
   const itemsText = (items: { materialName: string; qty: number; unit: string }[]) => items.map(it => `${it.materialName} (${formatQty(it.qty)} ${it.unit})`).join(', ');
   // Kalau ada yang dicentang, export hanya yang terpilih; kalau tidak, semua hasil filter.
-  const exportPos = selPo.size > 0 ? filteredPos.filter(p => selPo.has(p.id)) : filteredPos;
-  const exportGrs = selGr.size > 0 ? filteredGrs.filter(g => selGr.has(g.id)) : filteredGrs;
+  const exportPos = selVisPo.length > 0 ? selVisPo : filteredPos;
+  const exportGrs = selVisGr.length > 0 ? selVisGr : filteredGrs;
   const rowsForExport = (): (string | number)[][] => view === 'po'
     ? exportPos.map((p, i) => [i + 1, p.poNumber, formatDateDisplay(p.date), p.supplierName, itemsText(p.items), p.total, PO_BADGE[p.status].label, p.expectedDate ? formatDateDisplay(p.expectedDate) : '-', p.note || '-'])
     : exportGrs.map((g, i) => [i + 1, g.grNumber, g.doNumber, g.poNumber ?? '-', g.supplierName ?? '-', formatDateDisplay(g.receivedDate), itemsText(g.items), g.total, GR_BADGE[g.status].label]);
@@ -527,7 +547,7 @@ ${pdfUrl}`.trim();
         : { sheet: 'Penerimaan Barang', title: 'PENERIMAAN BARANG (GR) BAHAN BAKU — CEMILAN TEH RISMA', filename: `penerimaan-barang-cemilantehrisma-${day}.xlsx`,
             columns: [{ header: 'No', width: 6 }, { header: 'No. GR', width: 18 }, { header: 'No. DO', width: 24 }, { header: 'No. PO', width: 18 }, { header: 'Supplier', width: 24 }, { header: 'Tgl Terima', width: 14 }, { header: 'Bahan Baku', width: 44 }, { header: 'Total', width: 16 }, { header: 'Status', width: 22 }],
             rows: rowsForExport() });
-      toast.success(`Berhasil export ${rowsForExport().length} data ke Excel${selected.size > 0 ? ' (terpilih)' : ''}.`);
+      toast.success(`Berhasil export ${rowsForExport().length} data ke Excel${selCount > 0 ? ' (terpilih)' : ''}.`);
     } catch { toast.error('Gagal membuat file Excel.'); }
     finally { setExportingXlsx(false); }
   };
@@ -550,20 +570,20 @@ ${pdfUrl}`.trim();
       a.href = url; a.download = `${view === 'po' ? 'purchase-order' : 'penerimaan-barang'}-cemilantehrisma-${new Date().toLocaleDateString('en-CA')}.pdf`;
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-      toast.success(`Berhasil export ${rowsForExport().length} data ke PDF${selected.size > 0 ? ' (terpilih)' : ''}.`);
+      toast.success(`Berhasil export ${rowsForExport().length} data ke PDF${selCount > 0 ? ' (terpilih)' : ''}.`);
     } catch { toast.error('Gagal membuat file PDF.'); }
     finally { setExportingPdf(false); }
   };
 
   // Cetak PDF gabungan untuk dokumen yang dicentang: satu dokumen per halaman, urut seperti di daftar.
   const printSelected = async (kind: 'po' | 'gr' | 'do') => {
-    const count = kind === 'po' ? filteredPos.filter(p => selPo.has(p.id)).length : filteredGrs.filter(g => selGr.has(g.id)).length;
+    const count = kind === 'po' ? selVisPo.length : selVisGr.length;
     if (count === 0) { toast.error('Centang dokumen yang mau dicetak dulu.'); return; }
     if (count > MAX_PRINT) { toast.error(`Maksimal ${MAX_PRINT} dokumen sekali cetak. Kurangi centangnya.`); return; }
     setBusyId(`bulk-${kind}`);
     const docs = kind === 'po'
-      ? await Promise.all(filteredPos.filter(p => selPo.has(p.id)).map(poDoc))
-      : await Promise.all(filteredGrs.filter(g => selGr.has(g.id)).map(g => grDoc(g, kind)));
+      ? await Promise.all(selVisPo.map(poDoc))
+      : await Promise.all(selVisGr.map(g => grDoc(g, kind)));
     const label = kind === 'po' ? 'purchase-order' : kind === 'gr' ? 'goods-receipt' : 'delivery-order';
     await downloadPdf(`bulk-${kind}`, <PurchaseDocBundle docs={docs} store={storeHeader} title={`${label} terpilih`} />, `${label}-terpilih-${docs.length}-dokumen-${new Date().toLocaleDateString('en-CA')}`);
   };
@@ -571,7 +591,7 @@ ${pdfUrl}`.trim();
   // Hapus massal dari centang — hanya draft yang terhapus; yang lain dilewati & dilaporkan.
   const bulkDelete = async () => {
     const label = view === 'po' ? 'PO' : 'GR';
-    const ids = [...selected];
+    const ids = (view === 'po' ? selVisPo : selVisGr).map(x => x.id);
     if (ids.length === 0) return;
     if (!await confirm({
       message: view === 'po'
@@ -594,7 +614,7 @@ ${pdfUrl}`.trim();
 
   // Approve massal dari centang — hanya PO Draft yang disetujui; yang lain dilewati & dilaporkan.
   const bulkApprove = async () => {
-    const ids = [...selPo];
+    const ids = selVisPo.map(p => p.id);
     if (ids.length === 0) return;
     if (!await confirm({
       message: `Approve ${ids.length} PO yang dicentang? Hanya PO berstatus Draft yang disetujui; PO lain dilewati. PO yang di-approve tidak bisa diedit lagi.`,
@@ -630,6 +650,7 @@ ${pdfUrl}`.trim();
       if (!r.ok) { toast.error(d.error ?? 'Gagal mengimpor PO.'); return; }
       const skipped = (d.skippedInvalid ?? 0) + parsed.skipped;
       toast.success(`${d.created} PO draft berhasil diimpor.${skipped > 0 ? ` (${skipped} baris/PO tidak valid dilewati)` : ''}`);
+      setStatusFilter(f => ({ ...f, po: 'semua' })); // PO draft hasil impor tetap terlihat
       await loadPos(); bumpProc();
     } catch { toast.error('Gagal membaca file Excel. Pastikan format sesuai template.'); }
     finally { setImporting(false); }
@@ -749,6 +770,21 @@ ${pdfUrl}`.trim();
   }).join(', ');
   const grItemsText = (g: Gr) => g.items.map(it => `${it.materialName} (${formatQty(it.qty)}/${formatQty(it.orderedQty)} ${it.unit})`).join(', ');
 
+  // Sidebar jendela: filter status. Dipanggil sebelum early return; jumlah dari daftar termuat (API tanpa batas baris) setelah cari/tanggal.
+  const noun = view === 'po' ? 'PO' : 'GR';
+  const statusLabels: Record<string, string> = view === 'po' ? PO_FILTER_LABEL : GR_FILTER_LABEL;
+  const baseRows: { status: string }[] = view === 'po' ? searchPos : searchGrs;
+  const cnt = (f: (r: { status: string }) => boolean) => (loaded[view] ? baseRows.filter(f).length : undefined);
+  const activeStatus = statusFilter[view];
+  const statusGroups = [
+    { id: 'all', items: [{ id: 'semua', label: `Semua ${noun}`, Icon: LayoutGrid, count: cnt(() => true) }] },
+    { id: 'status', label: 'Status', items: Object.entries(statusLabels).map(([id, label]) => ({ id, label, Icon: STATUS_ICON[id] ?? FilePen, count: cnt(r => r.status === id) })) },
+  ];
+  const sections = useWindowSections({
+    label: `Filter ${noun}`, groups: statusGroups, activeId: activeStatus, onSelect: pickStatus,
+    title: activeStatus === 'semua' ? undefined : statusLabels[activeStatus],
+  });
+
   if (!loaded[view]) return <PageLoader />;
 
   const isEmpty = view === 'po' ? pos.length === 0 : grs.length === 0;
@@ -771,7 +807,7 @@ ${pdfUrl}`.trim();
         <div className="flex flex-row items-center gap-2 sm:gap-3 sm:flex-1">
           <div className="relative flex-1 min-w-0">
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
-            <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="input text-sm w-full"
+            <input value={search} onChange={e => changeSearch(e.target.value)} className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder={view === 'po' ? 'Cari no. PO atau supplier…' : 'Cari no. GR, DO, PO, atau supplier…'} />
           </div>
           <div className="flex items-center gap-2 sm:justify-end flex-shrink-0">
@@ -813,6 +849,8 @@ ${pdfUrl}`.trim();
           </div>
         </div>
       </div>
+      <SectionFilterControls inChrome={sections.active} inSidebar={sections.inSidebar} groups={statusGroups} activeId={activeStatus} onSelect={pickStatus}
+        selectLabel="Filter status" activeLabel={statusLabels[activeStatus] ?? activeStatus} allId="semua" />
       {(total > 0 || dr.from || dr.to) && (
         <div className="flex items-center gap-x-3 gap-y-2 px-4 py-2.5 card flex-wrap" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
           {total > 0 && (
@@ -823,7 +861,7 @@ ${pdfUrl}`.trim();
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${pageIds.length} ${view === 'po' ? 'PO' : 'GR'} di halaman ini`}
+                {selCount > 0 ? `${selCount} dipilih` : `${pageIds.length} ${view === 'po' ? 'PO' : 'GR'} di halaman ini`}
               </span>
             </>
           )}
@@ -979,11 +1017,11 @@ ${pdfUrl}`.trim();
 
       {/* Bilah aksi massal melayang — sama seperti menu Mitra. Di luar pembungkus animate-fade-up
           supaya posisi `fixed` mengacu ke layar, bukan ke panel. */}
-      {selected.size > 0 && (
+      {selCount > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selCount} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
             {view === 'po' && canApprovePo && (
               <button onClick={bulkApprove} disabled={busyId === 'bulk-apr'}

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
-import { Search, ChevronLeft, ChevronRight, User as UserIcon } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, User as UserIcon, LayoutGrid, PlusCircle, Pencil, Trash2, Folder } from 'lucide-react';
 import FilterSelect from '@/components/FilterSelect';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import Tooltip from '@/components/Tooltip';
@@ -15,6 +15,8 @@ import {
   formatDateTime, HistoryEntryDetail,
 } from '@/lib/history-format';
 import { DateInput } from '@/components/DateTimeInput';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 const API = '';
 import { HEADER_BTN_H } from '@/lib/ui-constants';
@@ -109,6 +111,38 @@ export default function HistoryTab({ creds }: { creds: string }) {
   const goPage = (p: number) => setPage(Math.max(1, Math.min(p, totalPages)));
   const rowNumber = (i: number) => (safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1;
 
+  // Sidebar jendela (Finder/Explorer): satu filter aktif (Aksi ATAU Modul); memilih dari satu grup mereset yang lain. Bila kontrol header
+  // (jendela sempit) mengaktifkan keduanya, id aktif 'both' (tak ada item ditandai, chip menyebut keduanya). Dipanggil sebelum early return.
+  // Jumlah hanya saat kedua filter 'semua' dan data termuat: /api/history selalu dikirim from+to (tanpa batas baris) sehingga hitungan utuh;
+  // modul dihitung dari entri yang sudah dipersempit server, jadi angka hanya benar di keadaan tanpa filter.
+  const searchQ = search.trim().toLowerCase();
+  const searched = entries.filter(e => !searchQ || e.entityLabel.toLowerCase().includes(searchQ) || e.actorUsername.toLowerCase().includes(searchQ) || e.actorRole.toLowerCase().includes(searchQ));
+  const countable = !loading && entityFilter === 'semua' && actionFilter === 'semua';
+  const cnt = (f: (e: AuditEntry) => boolean) => (countable ? searched.filter(f).length : undefined);
+  const sectionGroups: SectionGroup[] = [
+    { id: 'all', items: [{ id: 'all', label: 'Semua Riwayat', Icon: LayoutGrid, count: cnt(() => true) }] },
+    { id: 'aksi', label: 'Aksi', items: actionOptions.filter(o => o.value !== 'semua').map(o => ({
+      id: `act:${o.value}`, label: o.label, Icon: o.value === 'create' ? PlusCircle : o.value === 'update' ? Pencil : Trash2, count: cnt(e => e.action === o.value),
+    })) },
+    { id: 'modul', label: 'Modul', items: HISTORY_ENTITIES.map(m => ({ id: `ent:${m.key}`, label: m.label, Icon: Folder, count: cnt(e => e.entity === m.key) })) },
+  ];
+  const sectionActiveId = entityFilter !== 'semua' && actionFilter !== 'semua' ? 'both' : entityFilter !== 'semua' ? `ent:${entityFilter}` : actionFilter !== 'semua' ? `act:${actionFilter}` : 'all';
+  const sectionActiveLabel = [
+    entityFilter !== 'semua' ? `Modul ${historyEntityLabel(entityFilter)}` : '',
+    actionFilter !== 'semua' ? `Aksi ${actionOptions.find(o => o.value === actionFilter)?.label ?? actionFilter}` : '',
+  ].filter(Boolean).join(' · ');
+  const pickSection = (id: string) => {
+    if (id === 'all') { setEntityFilter('semua'); setActionFilter('semua'); }
+    else if (id.startsWith('ent:')) { setEntityFilter(id.slice(4)); setActionFilter('semua'); }
+    else if (id.startsWith('act:')) { setActionFilter(id.slice(4)); setEntityFilter('semua'); }
+    else return;
+    resetPage();
+  };
+  const sections = useWindowSections({
+    label: 'Filter Riwayat', groups: sectionGroups, activeId: sectionActiveId, onSelect: pickSection,
+    title: sectionActiveLabel || undefined,
+  });
+
   if (loading) return <PageLoader />;
 
   return (
@@ -132,7 +166,10 @@ export default function HistoryTab({ creds }: { creds: string }) {
         )}
       </div>
 
-      {/* Filter modul + aksi */}
+      {/* Filter modul + aksi: di jendela Finder/Explorer dengan sidebar tampil, filter pindah ke sidebar (chip bila aktif) */}
+      <SectionFilterControls inChrome={sections.active} inSidebar groups={[]} activeId={sectionActiveId} onSelect={pickSection}
+        selectLabel="Filter riwayat" activeLabel={sectionActiveLabel} />
+      {!sections.inSidebar && (
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="w-full sm:w-[200px] flex-shrink-0">
           <FilterSelect value={entityFilter} onChange={v => { setEntityFilter(v); resetPage(); }} height={HEADER_BTN_H} options={entityOptions} searchPlaceholder="Cari modul…" />
@@ -141,6 +178,7 @@ export default function HistoryTab({ creds }: { creds: string }) {
           <FilterSelect searchable={false} value={actionFilter} onChange={v => { setActionFilter(v); resetPage(); }} height={HEADER_BTN_H} options={actionOptions} searchPlaceholder="Cari aksi…" />
         </div>
       </div>
+      )}
 
       {/* Pencarian + toggle tampilan */}
       <div className="flex flex-row items-center gap-2 sm:gap-3">

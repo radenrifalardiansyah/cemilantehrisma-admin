@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, CalendarClock, ChevronRight, Download, Loader2, MessageCircle, Package, Pencil, Play, Plus, Receipt, RefreshCw, RotateCcw, Search, Square, Trash2, X, AlertTriangle, ExternalLink,
+  ArrowLeft, CalendarClock, ChevronRight, Download, Loader2, MessageCircle, Package, Pencil, Play, Plus, Receipt, RefreshCw, RotateCcw, Search, Square, Trash2, X, AlertTriangle, ExternalLink, LayoutGrid, Users, ChefHat, FilePen, CircleCheck, CircleX, Clock,
 } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -21,6 +21,9 @@ import SearchSelect, { type SearchSelectOption } from '@/components/SearchSelect
 import DateTimeInput, { DateInput } from '@/components/DateTimeInput';
 import { formatRp, formatDate } from '@/lib/format';
 import { useOnDataRevision } from '@/lib/data-sync';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import type { Action } from '@/types/rbac';
 import {
   buildPayload, closesAtPassed, emptyForm, fromLocalInput, periodBadge, periodPrimaryAction, poDiscountPct, quotaChanges, toDateOnly, toLocalInput, usedPercent, validateForm, validateReopenTime,
@@ -50,6 +53,19 @@ type ActionTarget = { id: string; name: string; opensAt: string; closesAt: strin
 interface ProductOpt { id: string; name: string; weight: string; price: number; stockQty: number; published?: boolean }
 
 type SubTab = 'ringkasan' | 'peserta' | 'rekap';
+const SUB_TABS: { id: SubTab; label: string }[] = [{ id: 'ringkasan', label: 'Produk & Kuota' }, { id: 'peserta', label: 'Peserta' }, { id: 'rekap', label: 'Rekap Produksi' }];
+const SUB_ICONS = { ringkasan: Package, peserta: Users, rekap: ChefHat } as const;
+
+// Filter status daftar periode (sidebar jendela). 'lewat' = status Buka tetapi di luar jam buka/tutup.
+type StatusFilter = 'all' | 'draft' | 'open' | 'lewat' | 'closed';
+const STATUS_ITEMS: { id: Exclude<StatusFilter, 'all'>; label: string; Icon: typeof FilePen }[] = [
+  { id: 'draft', label: 'Draft', Icon: FilePen },
+  { id: 'open', label: 'Buka', Icon: CircleCheck },
+  { id: 'lewat', label: 'Buka (sudah lewat tanggal)', Icon: Clock },
+  { id: 'closed', label: 'Tutup', Icon: CircleX },
+];
+const statusOf = (p: { status: PoStatus; effectiveOpen: boolean }): Exclude<StatusFilter, 'all'> =>
+  p.status === 'draft' ? 'draft' : p.status === 'closed' ? 'closed' : p.effectiveOpen ? 'open' : 'lewat';
 
 const WA_KINDS: { id: PoWaKind; label: string }[] = [
   { id: 'confirm', label: 'Konfirmasi pesanan' },
@@ -231,10 +247,13 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
   const [reopenFor, setReopenFor] = useState<ActionTarget | null>(null);
   const [listView, setListView] = useViewMode('po-periods');
   const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sub, setSub] = useState<SubTab>('ringkasan');   // sub-tab detail (dikendalikan sidebar jendela atau pill)
+  const openDetail = (id: string) => { setSub('ringkasan'); setDetailId(id); };
   const filteredPeriods = useMemo(() => {
     const k = q.trim().toLowerCase();
-    return k ? periods.filter(p => p.name.toLowerCase().includes(k)) : periods;
-  }, [periods, q]);
+    return periods.filter(p => (statusFilter === 'all' || statusOf(p) === statusFilter) && (!k || p.name.toLowerCase().includes(k)));
+  }, [periods, q, statusFilter]);
   const pager = usePager(filteredPeriods, 'periode');
 
   const loadList = useCallback(async () => {
@@ -340,6 +359,25 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
     } catch { return 'Gagal menyimpan periode. Periksa koneksi lalu coba lagi.'; }
   };
 
+  // Sidebar jendela: daftar = filter status; detail = sub-tab periode. Dipanggil sebelum early return. Hitungan hanya setelah daftar termuat.
+  const inChrome = useContext(ListChromeContext) !== null;
+  const listLoaded = !loading && !loadError;
+  const statusCount = (id: StatusFilter) => (listLoaded ? periods.filter(p => id === 'all' || statusOf(p) === id).length : undefined);
+  const statusGroups: SectionGroup[] = [
+    { id: 'all', items: [{ id: 'all', label: 'Semua periode', Icon: LayoutGrid, count: statusCount('all') }] },
+    { id: 'status', label: 'Status', items: STATUS_ITEMS
+      .filter(it => it.id !== 'lewat' || statusFilter === 'lewat' || !listLoaded || periods.some(p => statusOf(p) === 'lewat'))
+      .map(it => ({ id: it.id, label: it.label, Icon: it.Icon, count: statusCount(it.id) })) },
+  ];
+  const detailGroups: SectionGroup[] = [{ id: 'po-sub', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: SUB_ICONS[t.id] })) }];
+  const statusLabel = statusFilter === 'all' ? 'Semua periode' : STATUS_ITEMS.find(i => i.id === statusFilter)!.label;
+  const pickStatus = (id: string) => setStatusFilter(id as StatusFilter);
+  const sections = useWindowSections(detailId
+    ? { label: 'Sub-menu PO Berperiode', groups: detailGroups, activeId: sub, onSelect: id => setSub(id as SubTab), title: SUB_TABS.find(t => t.id === sub)?.label }
+    : { label: 'Filter PO Berperiode', groups: statusGroups, activeId: statusFilter, onSelect: pickStatus,
+        title: statusFilter === 'all' ? undefined : statusLabel,
+        statusText: listLoaded ? `${filteredPeriods.length} dari ${periods.length} periode` : undefined });
+
   const topbar = (
     <TopbarPortal>
       <Tooltip label="Muat ulang"><button aria-label="Muat ulang" onClick={refreshAll} className="btn-ghost p-2"><RefreshCw size={15} /></button></Tooltip>
@@ -361,7 +399,7 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
     return (
       <>
         {topbar}
-        <PeriodDetailView key={detailId} creds={creds} id={detailId} rev={detailRev} summary={row} canEdit={canEdit} canDelete={canDelete} busy={busy}
+        <PeriodDetailView key={detailId} sub={sub} onSub={setSub} pills={!sections.inSidebar} creds={creds} id={detailId} rev={detailRev} summary={row} canEdit={canEdit} canDelete={canDelete} busy={busy}
           onBack={() => setDetailId(null)} onAction={runAction} onEdit={openEdit} onDelete={deletePeriod} onOpenOrder={onOpenOrder} onAddOrder={onAddOrder} />
         {formModal}
         {reopenModal}
@@ -379,11 +417,18 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
           </p>
           {periods.length > 0 && (
             <div className="flex flex-row items-center gap-2 sm:gap-3">
+              {/* Pilihan status: hanya di jendela chrome saat sidebar tersembunyi (sempit); chip aktif ada di bawah */}
+              {inChrome && !sections.inSidebar && (
+                <select className="input text-xs w-36 flex-shrink-0" style={{ height: HEADER_BTN_H }} aria-label="Filter status" value={statusFilter} onChange={e => pickStatus(e.target.value)}>
+                  {statusGroups.flatMap(g => g.items).map(it => <option key={it.id} value={it.id}>{it.count === undefined ? it.label : `${it.label} (${it.count})`}</option>)}
+                </select>
+              )}
               <SearchBox value={q} onChange={setQ} placeholder="Cari nama periode…" />
               <ViewToggle mode={listView} onChange={setListView} height={HEADER_BTN_H} />
               {canCreate && <button aria-label="Periode Baru" onClick={openCreate} className="btn-primary text-sm flex-shrink-0" style={{ height: HEADER_BTN_H }}><Plus size={14} /> <span className="hidden sm:inline">Periode Baru</span></button>}
             </div>
           )}
+          <SectionFilterControls inChrome={inChrome} inSidebar groups={statusGroups} activeId={statusFilter} onSelect={pickStatus} selectLabel="Filter status" activeLabel={statusLabel} />
           {loading && periods.length === 0 ? <PageLoader compact /> : loadError ? (
             <div className="card p-8 text-center space-y-3" role="alert">
               <p className="text-sm" style={{ color: 'var(--danger)' }}>{loadError}</p>
@@ -408,14 +453,14 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
                     return (
                       <Entry key={p.id} view={listView} num={pager.offset + idx + 1}
                         icon={<CalendarClock size={17} />}
-                        title={<button onClick={() => setDetailId(p.id)} className="text-left hover:underline underline-offset-2">{p.name}</button>}
+                        title={<button onClick={() => openDetail(p.id)} className="text-left hover:underline underline-offset-2">{p.name}</button>}
                         badges={<span className={`badge ${b.cls}`} title={b.hint}>{b.label}</span>}
                         subtitle={`${formatDate(p.opensAt, 'datetime')} sampai ${formatDate(p.closesAt, 'datetime')}`}
                         extra={<p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{p.itemCount ?? 0} produk · {p.orderCount ?? 0} pesanan</p>}
                         value={<span className="tabular">{ordered}/{quota}</span>}
                         valueSub={<><span className="block w-24 ml-auto mb-1"><QuotaBar ordered={ordered} quota={quota} /></span>kuota terpakai</>}
                         actions={<PeriodActions p={p} canEdit={canEdit} canDelete={canDelete} busy={busy}
-                          onAction={action => runAction(p, action)} onEdit={() => openEdit(p.id)} onDelete={() => deletePeriod(p)} onDetail={() => setDetailId(p.id)} />}
+                          onAction={action => runAction(p, action)} onEdit={() => openEdit(p.id)} onDelete={() => deletePeriod(p)} onDetail={() => openDetail(p.id)} />}
                       />
                     );
                   })}
@@ -433,14 +478,14 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
 }
 
 // ───────────────────────── Detail periode ─────────────────────────
-function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, onBack, onAction, onEdit, onDelete, onOpenOrder, onAddOrder }: {
+function PeriodDetailView({ sub, onSub, pills, creds, id, rev, summary, canEdit, canDelete, busy, onBack, onAction, onEdit, onDelete, onOpenOrder, onAddOrder }: {
+  sub: SubTab; onSub: (s: SubTab) => void; pills: boolean;
   creds: string; id: string; rev: number; summary?: PeriodRow; canEdit: boolean; canDelete: boolean; busy: string | null;
   onBack: () => void; onAction: (p: ActionTarget, a: 'open' | 'close' | 'reopen') => void;
   onEdit: (id: string) => void; onDelete: (p: { id: string; name: string }) => void; onOpenOrder?: (invoiceNo: string) => void; onAddOrder?: () => void;
 }) {
   const [detail, setDetail] = useState<PeriodDetail | null>(null);
   const [error, setError] = useState('');
-  const [sub, setSub] = useState<SubTab>('ringkasan');
   const [itemsView, setItemsView] = useViewMode('po-items');
   const [partView, setPartView] = useViewMode('po-participants');
   const [recapView, setRecapView] = useViewMode('po-recap');
@@ -551,11 +596,13 @@ function PeriodDetailView({ creds, id, rev, summary, canEdit, canDelete, busy, o
               </div>
 
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex gap-2 overflow-x-auto thin-scrollbar" role="tablist" aria-label="Bagian periode">
-                  {([['ringkasan', 'Produk & Kuota'], ['peserta', 'Peserta'], ['rekap', 'Rekap Produksi']] as const).map(([k, label]) => (
-                    <button key={k} role="tab" aria-selected={sub === k} className={`tab-chip ${sub === k ? 'active' : ''}`} onClick={() => setSub(k)}>{label}</button>
-                  ))}
-                </div>
+                {pills ? (
+                  <div className="flex gap-2 overflow-x-auto thin-scrollbar" role="tablist" aria-label="Bagian periode">
+                    {SUB_TABS.map(({ id: k, label }) => (
+                      <button key={k} role="tab" aria-selected={sub === k} className={`tab-chip ${sub === k ? 'active' : ''}`} onClick={() => onSub(k)}>{label}</button>
+                    ))}
+                  </div>
+                ) : <span />}
                 <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
               </div>
 

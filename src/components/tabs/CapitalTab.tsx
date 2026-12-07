@@ -1,11 +1,11 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   Landmark, Plus, Pencil, Trash2, X, Check, Loader2, Search,
-  ChevronLeft, ChevronRight, ArrowDownCircle, ArrowUpCircle, Scale, Tags, Settings2, AlertTriangle, ChevronDown,
+  ChevronLeft, ChevronRight, ArrowDownCircle, ArrowUpCircle, Scale, Tags, Settings2, AlertTriangle, ChevronDown, LayoutGrid,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -33,6 +33,9 @@ import { formatRp } from '@/lib/format';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData } from '@/lib/data-sync';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import type { Action } from '@/types/rbac';
 import {
   ALL_FILTER, availableForSource, filterKeyOf, matchSourceFilter,
@@ -359,16 +362,17 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} catatan yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    const ids = selectedRows.map(e => e.id);   // seleksi ∩ terfilter
+    if (ids.length === 0) return;
+    if (!await confirm({ message: `Hapus ${ids.length} catatan yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
-    const count = selected.size;
+    const count = ids.length;
     const r = await fetch(`${API}/api/capital/bulk-delete`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids }),
     });
     if (r.ok) {
-      setEntries(es => es.filter(e => !selected.has(e.id)));
+      setEntries(es => es.filter(e => !ids.includes(e.id)));
       loadSources();
       refetchBalances();
       bumpData('wallets', 'capital-tab');
@@ -382,7 +386,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
   };
 
   const doAssign = async () => {
-    const { ids } = splitAssignable(entries, selected);
+    const { ids } = splitAssignable(selectedRows, selectedIds);
     if (ids.length === 0 || !assignSource || assigning) return;
     setAssigning(true); setAssignError('');
     try {
@@ -463,6 +467,46 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const goPage     = (p: number) => setPage(Math.max(1, Math.min(p, totalPages)));
   const resetPage  = () => setPage(1);
+  // Aksi massal hanya untuk baris yang masih lolos filter/pencarian (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(e => selected.has(e.id));
+  const selectedIds  = new Set(selectedRows.map(e => e.id));
+  // Setiap perubahan filter/pencarian membersihkan seleksi.
+  const filterChanged = () => { setSelected(new Set()); resetPage(); };
+
+  // Sidebar jendela: grup Tipe + Sumber (satu filter aktif; memilih dari grup lain mereset yang lama). Dipanggil sebelum early return.
+  const inChrome = useContext(ListChromeContext) !== null;
+  const typeCount = (t: 'modal' | 'prive') => (loading ? undefined : entries.filter(e => e.type === t).length);
+  const sectionActive = typeFilter !== 'semua' && sourceFilter !== ALL_FILTER ? 'both'
+    : typeFilter !== 'semua' ? `type:${typeFilter}` : sourceFilter !== ALL_FILTER ? `src:${sourceFilter}` : 'all';
+  const sectionGroups: SectionGroup[] = [
+    { id: 'all', items: [{ id: 'all', label: 'Semua catatan', Icon: LayoutGrid, count: loading ? undefined : entries.length }] },
+    { id: 'type', label: 'Tipe', items: [
+      { id: 'type:modal', label: 'Modal Masuk', Icon: ArrowUpCircle, count: typeCount('modal') },
+      { id: 'type:prive', label: 'Prive', Icon: ArrowDownCircle, count: typeCount('prive') },
+    ] },
+    ...(sources.length > 0 ? [{ id: 'src', label: 'Sumber', items: sources.map(s => {
+      const key = filterKeyOf(s.id);
+      return { id: `src:${key}`, label: s.name, Icon: s.id === null ? AlertTriangle : Landmark, count: loading ? undefined : entries.filter(e => matchSourceFilter(e, key)).length };
+    }) }] : []),
+  ];
+  const sectionLabel = (() => {
+    const parts: string[] = [];
+    if (typeFilter !== 'semua') parts.push(`Tipe ${typeFilter === 'modal' ? 'Modal Masuk' : 'Prive'}`);
+    if (sourceFilter !== ALL_FILTER) parts.push(`Sumber ${sources.find(s => filterKeyOf(s.id) === sourceFilter)?.name ?? sourceFilter}`);
+    return parts.join(' · ') || 'Semua catatan';
+  })();
+  const pickSection = (id: string) => {
+    if (id === 'all') { setTypeFilter('semua'); setSourceFilter(ALL_FILTER); }
+    else if (id.startsWith('type:')) { setTypeFilter(id.slice(5) as 'modal' | 'prive'); setSourceFilter(ALL_FILTER); }
+    else if (id.startsWith('src:')) { setSourceFilter(id.slice(4)); setTypeFilter('semua'); }
+    else return;
+    filterChanged();
+  };
+  const sections = useWindowSections({
+    label: 'Filter Modal & Prive', groups: sectionGroups, activeId: sectionActive === 'both' ? null : sectionActive, onSelect: pickSection,
+    title: sectionActive === 'all' ? undefined : sectionLabel,
+    statusText: loading ? undefined : `${filtered.length} dari ${entries.length} catatan${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
 
   const togglePageAll = () => {
     const pageIds     = paginated.map(e => e.id);
@@ -625,7 +669,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
             </button>
             <div className="flex items-center gap-1 flex-shrink-0">
               {sourceFilter !== ALL_FILTER && (
-                <button onClick={() => { setSourceFilter(ALL_FILTER); resetPage(); }} className="btn-ghost text-xs" style={{ height: 30 }}>
+                <button onClick={() => { setSourceFilter(ALL_FILTER); filterChanged(); }} className="btn-ghost text-xs" style={{ height: 30 }}>
                   <X size={12} /> Hapus filter
                 </button>
               )}
@@ -646,7 +690,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
                 const minus = src.remaining < 0;
                 return (
                   <button key={key} type="button" aria-pressed={active}
-                    onClick={() => { setSourceFilter(active ? ALL_FILTER : key); resetPage(); }}
+                    onClick={() => { setSourceFilter(active ? ALL_FILTER : key); filterChanged(); }}
                     className="card p-4 text-left transition-colors min-w-0"
                     style={{
                       outline: active ? '2px solid var(--accent)' : undefined, outlineOffset: -2,
@@ -684,23 +728,23 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
 
       {/* Header: search + actions in one row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        {entries.length > 0 && (
+        {entries.length > 0 && !sections.inSidebar && (
           <div className="w-full sm:w-[180px] flex-shrink-0">
             <FilterSelect
               searchable={false}
               value={typeFilter}
-              onChange={v => { setTypeFilter(v as 'semua' | 'modal' | 'prive'); resetPage(); }}
+              onChange={v => { setTypeFilter(v as 'semua' | 'modal' | 'prive'); filterChanged(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari tipe…"
               options={[{ value: 'semua', label: 'Semua Tipe' }, { value: 'modal', label: 'Modal Masuk' }, { value: 'prive', label: 'Prive' }]}
             />
           </div>
         )}
-        {entries.length > 0 && sources.length > 0 && (
+        {entries.length > 0 && sources.length > 0 && !sections.inSidebar && (
           <div className="w-full sm:w-[200px] flex-shrink-0">
             <FilterSelect
               value={sourceFilter}
-              onChange={v => { setSourceFilter(v); resetPage(); }}
+              onChange={v => { setSourceFilter(v); filterChanged(); }}
               height={HEADER_BTN_H}
               searchPlaceholder="Cari sumber…"
               options={[
@@ -716,7 +760,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
               <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); filterChanged(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                 placeholder="Cari catatan…"
@@ -758,6 +802,10 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
         </div>
       </div>
 
+      {/* Chip filter (jendela chrome saja); kontrol header asli muncul sendiri saat sidebar tersembunyi */}
+      <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={sectionActive} onSelect={pickSection}
+        selectLabel="Filter" activeLabel={sectionLabel} />
+
       {entries.length === 0 ? (
         can('create') ? <EmptyAddCard label="Tambah Modal/Prive" onClick={openNew} /> : (
           <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada catatan.</p></div>
@@ -772,9 +820,9 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} catatan di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} catatan di halaman ini`}
               </span>
-              {selected.size > 0 && can('edit') && sources.some(s => s.id) && (
+              {selectedRows.length > 0 && can('edit') && sources.some(s => s.id) && (
                 <button onClick={() => { setAssignOpen(true); setAssignSource(''); setAssignError(''); }}
                   className="btn-ghost text-xs ml-auto" style={{ height: 32 }}>
                   <Tags size={13} /> Tetapkan sumber
@@ -945,9 +993,9 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(entries.filter(e => selected.has(e.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(entries.filter(e => selected.has(e.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 
@@ -1056,7 +1104,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
       )}
 
       {assignOpen && (() => {
-        const { ids, skipped } = splitAssignable(entries, selected);
+        const { ids, skipped } = splitAssignable(selectedRows, selectedIds);
         return (
           <Modal onClose={() => !assigning && setAssignOpen(false)} className="modal-sm" ariaLabel="Tetapkan sumber">
             <div className="modal-accent" />

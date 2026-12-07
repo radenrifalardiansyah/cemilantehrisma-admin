@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
 import { ListChromeContext } from '@/lib/ListChromeContext';
+import { SECTION_TAB_IDS, SECTIONS_GRACE_MS } from './section-tabs';
 import { WindowSectionsContext, useSectionsHostValue, type RegisteredSections } from '@/lib/WindowSectionsContext';
 import AppTile from './AppTile';
 import type { DesktopGroup, DesktopItem } from './types';
@@ -69,6 +70,16 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
   const [snapSide, setSnapSide] = useState<SnapSide | null>(null);
   // Isi menu yang didaftarkan tab (sub-tab/filter) lewat useWindowSections; null = sidebar memakai daftar menu.
   const [sections, setSections] = useState<RegisteredSections | null>(null);
+  // Tab yang akan mendaftar tapi belum (chunk lazy masih dimuat): sidebar tampil kerangka, bukan daftar menu yang lalu berganti. Lewat batas tunggu -> daftar menu.
+  const [graceDone, setGraceDone] = useState<string | null>(null);
+  const expectsSections = !!chrome && SECTION_TAB_IDS.has(win.tabId) && !sections && graceDone !== win.tabId;
+  useEffect(() => {
+    if (!expectsSections) return;
+    const t = setTimeout(() => setGraceDone(win.tabId), SECTIONS_GRACE_MS);
+    return () => clearTimeout(t);
+  }, [expectsSections, win.tabId]);
+  // Tab terdaftar berhasil mendaftar -> batas tunggu direset, jadi membuka tab itu lagi kemudian tetap menampilkan kerangka (bukan kilat daftar menu).
+  const registerSections = useCallback((s: RegisteredSections | null) => { setSections(s); if (s) setGraceDone(null); }, []);
   const rootRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const raf = useRef(0);
@@ -150,7 +161,7 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
   const sbMode = chrome ? sidebarModeFor(r.w, minW, chrome.collapsed) : 'hidden';
   // Tombol lipat hanya bila jendela cukup lebar untuk sidebar penuh (jendela sempit otomatis ringkas/tersembunyi, tak ada yang bisa dilipat).
   const canToggle = !!chrome && sidebarModeFor(r.w, minW, false) === 'full';
-  const sectionsHost = useSectionsHostValue(setSections, sbMode !== 'hidden');
+  const sectionsHost = useSectionsHostValue(registerSections, sbMode !== 'hidden');
   const content = (
     <WindowVisibleContext.Provider value={!win.minimized}>
       <TopbarSlotContext.Provider value={slot}>
@@ -196,7 +207,7 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
       {chrome ? (
         <div className="dsk-main">
           {sbMode !== 'hidden' && (
-            <WindowSidebar mode={sbMode} groups={chrome.groups} openTabs={chrome.openTabs} activeTab={win.tabId} pins={chrome.pins} onPick={chrome.onPick} bodyId={bodyId} sections={sections} ctxItem={item} />
+            <WindowSidebar mode={sbMode} groups={chrome.groups} openTabs={chrome.openTabs} activeTab={win.tabId} pins={chrome.pins} onPick={chrome.onPick} bodyId={bodyId} sections={sections} pending={expectsSections} ctxItem={item} />
           )}
           <div className="dsk-body" id={bodyId} tabIndex={-1}>{content}</div>
         </div>

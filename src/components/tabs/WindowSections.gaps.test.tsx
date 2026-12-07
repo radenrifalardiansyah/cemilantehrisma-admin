@@ -117,12 +117,12 @@ describe('mode ringkas (sidebar tampil tanpa teks)', () => {
 });
 
 describe('pendaftaran di jendela', () => {
-  it('tab diganti/unmount: sidebar kembali ke daftar menu (label "Menu"), tidak menyisakan isi lama', async () => {
+  it('tab diganti/unmount: tidak menyisakan isi lama (kerangka "Memuat isi menu" selama menunggu pendaftaran tab terdaftar berikutnya)', async () => {
     await show(<WalletsTab creds="x" />);
     expect(sectionsNav()).not.toBeNull();
     await show(<div>kosong</div>);
     expect(sectionsNav()).toBeNull();
-    expect(document.querySelector('nav')!.getAttribute('aria-label')).toBe('Menu');
+    expect(document.querySelector('nav')!.getAttribute('aria-label')).toBe('Memuat isi menu');
     expect(document.querySelector('.dsk-title')!.textContent).toBe('Dompet');
   });
 

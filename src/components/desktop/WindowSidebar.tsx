@@ -38,6 +38,8 @@ interface Props {
   bodyId: string;
   /** Isi menu yang didaftarkan tab (sub-tab/filter). Ada = sidebar menampilkan ini, bukan daftar menu. */
   sections?: RegisteredSections | null;
+  /** Tab akan mendaftarkan isinya tapi belum: tampilkan kerangka, bukan daftar menu. */
+  pending?: boolean;
   /** Menu milik jendela ini (untuk kepala "isi menu"). */
   ctxItem?: DesktopItem;
 }
@@ -154,7 +156,25 @@ function SectionsNav({ mode, sections, bodyId, ctxItem }: Props & { sections: Re
   );
 }
 
+function PendingNav({ mode, ctxItem }: Props) {
+  const compact = mode === 'compact';
+  return (
+    <nav className="dsk-sb" aria-label="Memuat isi menu" aria-busy="true" data-mode={mode} data-kind="pending" data-nodrag>
+      {ctxItem && (
+        <div className="dsk-sb-ctx" aria-hidden="true">
+          <AppTile Icon={ctxItem.Icon} color={ctxItem.color} />
+          {!compact && <b>{ctxItem.label}</b>}
+        </div>
+      )}
+      <div className="dsk-sb-g" aria-hidden="true">
+        {[0, 1, 2, 3].map(i => <span key={i} className="dsk-sb-sk" />)}
+      </div>
+    </nav>
+  );
+}
+
 function WindowSidebar(props: Props) {
+  if (!props.sections && props.pending) return <PendingNav {...props} />;
   return props.sections ? <SectionsNav {...props} sections={props.sections} /> : <MenuNav {...props} />;
 }
 
