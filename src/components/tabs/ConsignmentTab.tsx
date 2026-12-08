@@ -298,13 +298,14 @@ function locationPeriodRange(period: LocationPeriodKey, customFrom: string, cust
 // `dense`: card grid (Kartu view) keeps each tile in a narrow ~1/3-width column no matter how
 // wide the viewport gets, so tiles must cap at 3 columns instead of following viewport breakpoints
 // (xl:grid-cols-6 would cram 6 tiles into that narrow card and truncate every label).
-function LocationStatTiles({ stockQty, stockValue, stats, dense = false }: { stockQty: number; stockValue: number; stats: LocationStats; dense?: boolean }) {
+// `fluid`: daftar Finder; jumlah kolom mengikuti lebar kontainer daftar (container query `fl`), bukan viewport.
+function LocationStatTiles({ stockQty, stockValue, stats, dense = false, fluid = false }: { stockQty: number; stockValue: number; stats: LocationStats; dense?: boolean; fluid?: boolean }) {
   const selisih = stats.totalKirim - stats.totalRevenue;
   const pctLabel = stats.totalKirim > 0 ? `${((stats.totalRevenue / stats.totalKirim) * 100).toFixed(1)}%` : '–';
   const tileLabelCls = "text-[9px] font-semibold uppercase leading-tight whitespace-nowrap overflow-hidden text-ellipsis";
   const tileValueCls = "text-xs font-bold tabular leading-tight mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis";
   return (
-    <div className={dense ? "grid grid-cols-2 sm:grid-cols-3 gap-1.5" : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5"}>
+    <div className={fluid ? "grid grid-cols-2 @min-[560px]/fl:grid-cols-3 @min-[900px]/fl:grid-cols-6 gap-1.5" : dense ? "grid grid-cols-2 sm:grid-cols-3 gap-1.5" : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5"}>
       <div className="flex flex-col justify-between px-3 py-2 rounded-lg min-h-[52px] min-w-0" style={{ background: stockQty > 0 ? 'var(--success-bg)' : 'var(--surface-2)' }}>
         <p className={tileLabelCls} style={{ color: 'var(--text-muted)' }}>Stok Saat Ini</p>
         <div className="min-w-0">
@@ -3132,19 +3133,15 @@ _${storeHeader.name}_`.trim();
                 ) : finderLoc ? (
                   <FinderList label="Daftar lokasi mitra" style={finderLoc} rows={paginatedLocations} rowKey={l => l.id} columns={locColumns}
                     rowState={l => ({ selected: selectedLocations.has(l.id), dim: l.isActive === false })}
-                    detail={l => (expandedLocId === l.id || auditHistoryId === l.id) ? (
+                    detail={l => (
                       <>
-                        {expandedLocId === l.id && (
-                          <>
-                            <LocationDetail l={l} />
-                            <div className="px-4 pb-4" style={{ background: 'var(--surface-2)' }}>
-                              <LocationStatTiles stockQty={locationStockTotals(l.id).qty} stockValue={locationStockTotals(l.id).value} stats={locationStatsFor(l.id)} dense />
-                            </div>
-                          </>
-                        )}
+                        <div className="px-4 py-2.5" style={{ background: 'var(--surface-2)' }}>
+                          <LocationStatTiles fluid stockQty={locationStockTotals(l.id).qty} stockValue={locationStockTotals(l.id).value} stats={locationStatsFor(l.id)} />
+                        </div>
+                        {expandedLocId === l.id && <LocationDetail l={l} />}
                         {auditHistoryId === l.id && <RecordHistoryPanel creds={creds} entity="consignment" entityId={l.id} />}
                       </>
-                    ) : null} />
+                    )} />
                 ) : locationView === 'table' ? (
                   <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                     {paginatedLocations.map((l, i) => {

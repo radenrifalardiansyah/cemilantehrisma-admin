@@ -82,15 +82,18 @@ describe('Mitra > Lokasi: daftar Finder/Explorer', () => {
     await click(rowOf('Toko Sari').querySelector('[aria-label="Edit"]')!);
     expect(document.querySelector('.modal-title')?.textContent).toContain('Edit Lokasi');
   });
-  it('detail dibuka lewat chevron (kontak + stat tile) dan ditutup lagi', async () => {
+  it('stat tile selalu tampil di bawah baris; kontak muncul lewat chevron dan hilang lagi', async () => {
     await open('lokasi');
-    expect(document.querySelector('.fl-detail')).toBeNull();
+    const tiles = () => Array.from(document.querySelectorAll('.fl-detail')).filter(d => d.textContent!.includes('% Terealisasi'));
+    expect(tiles().length).toBe(3);                                         // satu per lokasi, tanpa membuka apa pun
+    const detailText = () => Array.from(document.querySelectorAll('.fl-detail')).map(d => d.textContent).join(' ');
+    expect(detailText()).not.toContain('Jl. Melati 5');
     await click(rowOf('Warung Bu Yanti').querySelector('[aria-label="Lihat detail"]')!);
-    const d = document.querySelector('.fl-detail')!;
-    expect(d.textContent).toContain('Jl. Melati 5');
-    expect(d.textContent).toContain('% Terealisasi');
+    expect(detailText()).toContain('Jl. Melati 5');
+    expect(tiles().length).toBe(3);
     await click(rowOf('Warung Bu Yanti').querySelector('[aria-label="Sembunyikan detail"]')!);
-    expect(document.querySelector('.fl-detail')).toBeNull();
+    expect(detailText()).not.toContain('Jl. Melati 5');
+    expect(tiles().length).toBe(3);
   });
   it('hapus per baris mengirim DELETE untuk lokasi itu saja', async () => {
     await open('lokasi');
