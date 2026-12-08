@@ -18,6 +18,8 @@ import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext
 import VouchersPanel from '@/components/VouchersPanel';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
+import { useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 
 const API = '';
 
@@ -48,11 +50,12 @@ interface MasterBank { id: string; code: string; name: string; bankCode?: string
 type BankForm = { code: string | null; name: string; bankCode: string; ewallet: boolean; logoUrl: string };
 const emptyBankForm = (): BankForm => ({ code: null, name: '', bankCode: '', ewallet: false, logoUrl: '' });
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -186,6 +189,7 @@ export default function SettingsTab({ creds }: { creds: string }) {
   const [banks,        setBanks]        = useState<MasterBank[] | null>(null);
   const [bankSearch,    setBankSearch]  = useState('');
   const [bankView, setBankView] = useViewMode('master-banks');
+  const finder = useFinderList(bankView);
   const [bankPage, setBankPage] = useState(1);
   const [bankPageSize, setBankPageSize] = useState(10);
   const [selectedBanks, setSelectedBanks] = useState<Set<string>>(new Set());
@@ -248,6 +252,9 @@ export default function SettingsTab({ creds }: { creds: string }) {
   const paginatedBanks = filteredBanks.slice((bankSafePage - 1) * bankPageSize, bankSafePage * bankPageSize);
   const goBankPage     = (p: number) => setBankPage(Math.max(1, Math.min(p, bankTotalPages)));
   const resetBankPage  = () => setBankPage(1);
+  // Aksi massal hanya untuk baris yang terlihat (seleksi ∩ terfilter): bank tersaring keluar tidak ikut terhapus permanen.
+  const selectedBankRows = filteredBanks.filter(b => selectedBanks.has(b.code));
+  const pickGroup = (id: string) => { setActiveGrp(id); setSelectedBanks(new Set()); };
 
   const toggleBankSelect = (code: string) =>
     setSelectedBanks(s => { const n = new Set(s); n.has(code) ? n.delete(code) : n.add(code); return n; });
@@ -264,12 +271,12 @@ export default function SettingsTab({ creds }: { creds: string }) {
   };
 
   const bulkDeleteBanks = async () => {
-    if (selectedBanks.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selectedBanks.size} bank yang dipilih dari master data? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedBankRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedBankRows.length} bank yang dipilih dari master data? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeletingBanks(true);
     const r = await fetch(`${API}/api/master-banks/bulk-delete`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ codes: [...selectedBanks] }),
+      body: JSON.stringify({ codes: selectedBankRows.map(b => b.code) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number };
@@ -410,10 +417,37 @@ export default function SettingsTab({ creds }: { creds: string }) {
   const sections = useWindowSections({
     label: 'Sub-menu Pengaturan',
     groups: [{ id: 'pengaturan', items: FIELD_GROUPS.map(g => ({ id: g.id, label: g.label, Icon: GROUP_ICONS[g.id] ?? Store })) }],
-    activeId: activeGrp, onSelect: setActiveGrp, title: FIELD_GROUPS.find(g => g.id === activeGrp)?.label,
+    activeId: activeGrp, onSelect: pickGroup, title: FIELD_GROUPS.find(g => g.id === activeGrp)?.label,
   });
 
   if (loading) return <PageLoader />;
+
+  // Kolom daftar Finder/Explorer master bank; total lebar minimum muat di 560px (kode kliring hilang di bawah 761px).
+  const bankColumns: FinderColumn<MasterBank>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: b => (
+      <Checkbox label={`Pilih bank ${b.name}`} checked={selectedBanks.has(b.code)} onChange={() => toggleBankSelect(b.code)} />
+    ) },
+    { key: 'bank', header: 'Bank', width: 'minmax(160px, 1fr)', cell: b => (
+      <span className="flex items-center gap-2.5 min-w-0">
+        <BankLogo bank={b} size={28} />
+        <span className="font-semibold truncate" title={b.name}>{b.name}</span>
+      </span>
+    ) },
+    { key: 'type', header: 'Jenis', width: '84px', cell: b => <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{b.ewallet ? 'E-Wallet' : 'Bank'}</span> },
+    { key: 'clearing', header: 'Kode', width: '96px', hideBelow: 'lg', cell: b => <span className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>{b.bankCode || '–'}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '64px', cell: b => (
+      <div className="flex items-center gap-0.5 justify-end">
+        <Tooltip label="Edit bank">
+          <button aria-label={`Edit bank ${b.name}`} onClick={() => openEditBank(b)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button>
+        </Tooltip>
+        <Tooltip label="Hapus bank">
+          <button aria-label={`Hapus bank ${b.name}`} onClick={() => deleteBank(b)} disabled={deletingBankCode === b.code} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}>
+            {deletingBankCode === b.code ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
 
   const activeGroup = FIELD_GROUPS.find(g => g.id === activeGrp)!;
 
@@ -429,7 +463,7 @@ export default function SettingsTab({ creds }: { creds: string }) {
         {FIELD_GROUPS.map(g => (
           <button
             key={g.id}
-            onClick={() => setActiveGrp(g.id)}
+            onClick={() => pickGroup(g.id)}
             className={`tab-chip${activeGrp === g.id ? ' active' : ''}`}
           >
             {g.icon}{g.label}
@@ -465,7 +499,7 @@ export default function SettingsTab({ creds }: { creds: string }) {
                     <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                     <input
                       value={bankSearch}
-                      onChange={e => { setBankSearch(e.target.value); resetBankPage(); }}
+                      onChange={e => { setBankSearch(e.target.value); setSelectedBanks(new Set()); resetBankPage(); }}
                       placeholder="Cari nama atau kode bank…"
                       className="input"
                       style={{ paddingLeft: 30, fontSize: 12.5, height: 34 }}
@@ -493,16 +527,20 @@ export default function SettingsTab({ creds }: { creds: string }) {
                   <>
                     <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ border: '1px solid var(--border-2)', background: 'var(--surface-2)' }}>
                       <Checkbox
+                        label={finder ? 'Pilih semua di halaman ini' : undefined}
                         checked={paginatedBanks.length > 0 && paginatedBanks.every(b => selectedBanks.has(b.code))}
                         indeterminate={paginatedBanks.some(b => selectedBanks.has(b.code)) && !paginatedBanks.every(b => selectedBanks.has(b.code))}
                         onChange={toggleBankPageAll}
                       />
                       <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                        {selectedBanks.size > 0 ? `${selectedBanks.size} dipilih` : `${paginatedBanks.length} bank di halaman ini`}
+                        {selectedBankRows.length > 0 ? `${selectedBankRows.length} dipilih` : `${paginatedBanks.length} bank di halaman ini`}
                       </span>
                     </div>
 
-                    {bankView === 'table' ? (
+                    {finder ? (
+                      <FinderList label="Daftar bank" style={finder} rows={paginatedBanks} rowKey={b => b.code} columns={bankColumns}
+                        rowState={b => ({ selected: selectedBanks.has(b.code) })} />
+                    ) : bankView === 'table' ? (
                       <div className="space-y-1.5">
                         {paginatedBanks.map(b => (
                           <div key={b.code} className="flex items-center gap-3 p-3 rounded-xl"
@@ -790,11 +828,11 @@ export default function SettingsTab({ creds }: { creds: string }) {
       </div>
 
       {/* Bulk action bar — master bank */}
-      {activeGrp === 'sync' && selectedBanks.size > 0 && (
+      {activeGrp === 'sync' && selectedBankRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedBanks.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedBankRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
             <button onClick={bulkDeleteBanks} disabled={bulkDeletingBanks}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"

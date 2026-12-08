@@ -15,6 +15,9 @@ import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
 import AdminFeeInvoicePDF, { type AdminFeeInvoiceData, type AdminFeePaymentInfo } from '@/lib/pdf/AdminFeeInvoicePDF';
 import PageLoader from '@/components/PageLoader';
+import Tooltip from '@/components/Tooltip';
+import { useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { DateInput } from '@/components/DateTimeInput';
 import { formatRp, formatDate } from '@/lib/format';
 import Modal from '@/components/Modal';
@@ -172,6 +175,7 @@ export default function AdminFeeTab({ creds }: { creds: string }) {
   const [dueDate, setDueDate] = useState(toISO(new Date(now.getTime() + 7 * 86400000)));
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [invoiceView, setInvoiceView] = useViewMode('adminfee-invoices');
+  const finder = useFinderList(invoiceView);
   const [channelView, setChannelView] = useViewMode('adminfee-channels');
 
   // ── Rekening Pembayaran (tujuan transfer Biaya Admin milik RMedia Solutions) ──
@@ -370,6 +374,68 @@ export default function AdminFeeTab({ creds }: { creds: string }) {
       )}
     </>
   );
+
+  // Varian ikon + Tooltip untuk daftar Finder (kolom sempit); logika sama dengan invoiceActions.
+  const invoiceIconActions = (inv: InvoiceRecord) => (
+    <div className="flex items-center gap-0.5 justify-end">
+      <Tooltip label="Unduh PDF">
+        <button aria-label={`Unduh PDF ${inv.invoiceNo}`} onClick={() => downloadInvoicePdf(inv)} className="btn-ghost p-1.5"><FileDown size={14} /></button>
+      </Tooltip>
+      {inv.status === 'draft' && (
+        <Tooltip label="Tagihkan">
+          <button aria-label={`Tagihkan ${inv.invoiceNo}`} onClick={() => sendInvoice(inv)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}><Send size={14} /></button>
+        </Tooltip>
+      )}
+      {inv.status === 'invoiced' && (
+        <Tooltip label="Tandai Lunas">
+          <button aria-label={`Tandai lunas ${inv.invoiceNo}`} onClick={() => markPaid(inv)} className="btn-ghost p-1.5" style={{ color: 'var(--success)' }}><CheckCircle2 size={14} /></button>
+        </Tooltip>
+      )}
+      {(inv.status === 'draft' || inv.status === 'invoiced') && (
+        <Tooltip label="Batalkan invoice">
+          <button aria-label={`Batalkan ${inv.invoiceNo}`} onClick={() => cancelInvoice(inv)} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}><XCircle size={14} /></button>
+        </Tooltip>
+      )}
+    </div>
+  );
+
+  const isOverdue = (inv: InvoiceRecord) => !!inv.dueDate && inv.status !== 'paid' && inv.status !== 'cancelled' && inv.dueDate < todayIso;
+  const longDate = (ts: { seconds: number }) => new Date(ts.seconds * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  const invoiceColumns: FinderColumn<InvoiceRecord>[] = [
+    { key: 'inv', header: 'Invoice', width: 'minmax(150px, 1fr)', cell: inv => (
+      <div className="min-w-0">
+        <p className="font-bold truncate" style={{ color: 'var(--text-primary)' }}>{inv.invoiceNo}</p>
+        <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>{inv.periodFrom} – {inv.periodTo}</p>
+      </div>
+    ) },
+    { key: 'ket', header: 'Keterangan', width: '170px', hideBelow: 'lg', cell: inv => (
+      <div className="min-w-0" style={{ color: 'var(--text-muted)' }}>
+        {inv.dueDate && inv.status !== 'paid' && inv.status !== 'cancelled' && (
+          <p className="text-xs font-semibold truncate" style={{ color: isOverdue(inv) ? 'var(--danger)' : 'var(--text-muted)' }}>
+            Jatuh tempo {fmtDate({ seconds: new Date(inv.dueDate).getTime() / 1000 })}
+          </p>
+        )}
+        {inv.status === 'paid' && inv.paidAt && (
+          <p className="text-xs truncate" style={{ color: 'var(--success)' }}>Dibayar {longDate(inv.paidAt)}{inv.paidBy ? ` oleh ${inv.paidBy}` : ''}</p>
+        )}
+        {inv.status === 'cancelled' && inv.cancelledAt && (
+          <p className="text-xs truncate" style={{ color: 'var(--danger)' }}>Dibatalkan {longDate(inv.cancelledAt)}{inv.cancelledBy ? ` oleh ${inv.cancelledBy}` : ''}</p>
+        )}
+        {inv.note && <p className="text-xs italic truncate" title={inv.note}>“{inv.note}”</p>}
+      </div>
+    ) },
+    { key: 'status', header: 'Status', width: '88px', cell: inv => (
+      <div className="min-w-0">
+        {statusBadge(inv.status)}
+        {isOverdue(inv) && <p className="text-[10px] font-semibold" style={{ color: 'var(--danger)' }}>Terlambat</p>}
+      </div>
+    ) },
+    { key: 'total', header: 'Total', width: '96px', align: 'right', cell: inv => (
+      <span className="tabular font-extrabold" style={{ color: 'var(--accent)' }}>{formatRp(inv.totalFee)}</span>
+    ) },
+    { key: 'actions', srLabel: 'Aksi', width: '112px', cell: inv => invoiceIconActions(inv) },
+  ];
 
   // Muatan awal: loader saja (tanpa tab Pengaturan/Laporan/Rekening & tombol aksi) sampai tarif dan
   // invoice selesai dimuat pertama kali. `booted` mencegah loader penuh muncul lagi saat refresh.
@@ -703,6 +769,9 @@ export default function AdminFeeTab({ creds }: { creds: string }) {
               loadingInvoices ? <PageLoader compact /> : (
                 <EmptyAddCard label="Belum ada invoice" hint="Invoice admin fee akan muncul di sini setelah dibuat." />
               )
+            ) : finder ? (
+              <FinderList label="Riwayat invoice" style={finder} rows={invoices} rowKey={inv => inv.id} columns={invoiceColumns}
+                rowState={inv => ({ dim: inv.status === 'cancelled' })} />
             ) : invoiceView === 'table' ? (
               <div className="card overflow-hidden">
                 <div className="overflow-x-auto">

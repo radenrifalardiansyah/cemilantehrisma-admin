@@ -75,6 +75,7 @@ import TopListChart from '@/components/dashboard/TopListChart';
 import type { BusinessAnalyticsData } from '@/components/dashboard/BusinessAnalyticsSection';
 // Sub-view Analitik dimuat saat dibuka saja (membawa recharts/PDF builder yang berat).
 const BusinessAnalyticsSection = dynamic(() => import('@/components/dashboard/BusinessAnalyticsSection'), { loading: () => <PageLoader compact /> });
+import DashboardSections from '@/components/dashboard/DashboardSections';
 import AnalyticsPdfButton from '@/components/dashboard/AnalyticsPdfButton';
 import { pdfDate, pdfNow } from '@/lib/pdf/analytics-format';
 import type { AnalyticsReportData } from '@/lib/pdf/AnalyticsReportPDF';
@@ -1210,7 +1211,16 @@ export default function AdminPage() {
   );
 
   // ─── Dashboard (Analytics) content ───────────────────────
-  const dashboardBody = (
+  // Sub-view Analitik: dipakai bar pill di konten dan grup sidebar jendela (DashboardSections).
+  const dashSubTabs = [
+    { id: 'ringkasan' as const, label: 'Ringkasan', Icon: LayoutDashboard },
+    { id: 'analitik-bisnis' as const, label: 'Analitik Bisnis', Icon: PieChart },
+    { id: 'analitik-mitra' as const, label: 'Analitik Mitra', Icon: Store },
+    ...(superAdmin || permissions['consign']?.view === true || permissions['stall-report']?.view === true ? [{ id: 'analitik-lapak' as const, label: 'Analitik Lapak', Icon: Store }] : []),
+    { id: 'analitik-web' as const, label: 'Analitik Web', Icon: Globe },
+  ];
+  // inSidebar: sub-view tampil di sidebar jendela, jadi bar pill di konten disembunyikan.
+  const renderDashboardBody = (inSidebar: boolean) => (
     <div className="p-4 lg:p-6 space-y-5">
 
       <TopbarPortal>
@@ -1229,14 +1239,9 @@ export default function AdminPage() {
       </TopbarPortal>
 
       {/* Sub-view — Ringkasan (harian) vs Analitik Bisnis (channel/keuangan/bahan baku) vs Analitik Web (pengunjung situs) */}
+      {!inSidebar && (
       <div className="inline-flex rounded-xl overflow-hidden border flex-wrap" style={{ borderColor: 'var(--border)' }}>
-        {([
-          { id: 'ringkasan' as const, label: 'Ringkasan', Icon: LayoutDashboard },
-          { id: 'analitik-bisnis' as const, label: 'Analitik Bisnis', Icon: PieChart },
-          { id: 'analitik-mitra' as const, label: 'Analitik Mitra', Icon: Store },
-          ...(superAdmin || permissions['consign']?.view === true || permissions['stall-report']?.view === true ? [{ id: 'analitik-lapak' as const, label: 'Analitik Lapak', Icon: Store }] : []),
-          { id: 'analitik-web' as const, label: 'Analitik Web', Icon: Globe },
-        ]).map(t => (
+        {dashSubTabs.map(t => (
           <button key={t.id} onClick={() => setDashSubView(t.id)}
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold transition-all"
             style={dashSubView === t.id ? { background: 'var(--accent)', color: 'white' } : { color: 'var(--text-muted)' }}>
@@ -1244,6 +1249,7 @@ export default function AdminPage() {
           </button>
         ))}
       </div>
+      )}
 
       {dashSubView === 'ringkasan' && (
       <div className="space-y-5">
@@ -1803,7 +1809,11 @@ export default function AdminPage() {
   // (tabId jendela). PosTab sengaja TIDAK di sini: ia selalu ter-mount di luar rantai ini (dirender AppShell lewat renderPos).
   const renderTab = (tab: TabId) => (
     <>
-      {tab === 'dashboard'  && (loading && !dashData ? <PageLoader /> : dashboardBody)}
+      {tab === 'dashboard'  && (
+        <DashboardSections items={dashSubTabs} active={dashSubView} onSelect={id => setDashSubView(id as typeof dashSubView)}>
+          {inSidebar => (loading && !dashData ? <PageLoader /> : renderDashboardBody(inSidebar))}
+        </DashboardSections>
+      )}
       {tab === 'products'   && <ProductsTab   creds={creds} can={(a: Action) => can('products', a)} />}
       {tab === 'categories' && <CategoriesTab creds={creds} />}
       {tab === 'orders'     && (

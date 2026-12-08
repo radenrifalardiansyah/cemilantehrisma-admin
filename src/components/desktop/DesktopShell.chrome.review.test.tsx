@@ -13,20 +13,20 @@ vi.mock('next/image', () => ({ default: () => null }));
 
 const groups: DesktopGroup[] = [{
   id: 'm1', label: 'Utama', items: [
-    { tab: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard, color: '#D4691E', windowed: true, badge: 0 },
+    { tab: 'modules', label: 'Modul', Icon: LayoutDashboard, color: '#D4691E', windowed: true, badge: 0 },
     { tab: 'orders', label: 'Pesanan', Icon: Receipt, color: '#D4691E', windowed: true, badge: 0 },
   ],
 }];
 
 function Harness({ onPick, nonce = 0 }: { onPick: (i: DesktopItem) => void; nonce?: number }) {
-  const { wm, dispatch } = useWindowManager({ enabled: true, skin: 'windows', activeTab: 'dashboard', navNonce: nonce });
+  const { wm, dispatch } = useWindowManager({ enabled: true, skin: 'windows', activeTab: 'modules', navNonce: nonce });
   const actions: DesktopActions = {
     open: t => dispatch({ type: 'open', tabId: t }), focus: t => dispatch({ type: 'focus', tabId: t }),
     minimize: t => dispatch({ type: 'minimize', tabId: t }), maximize: t => dispatch({ type: 'maximize', tabId: t }),
     close: t => dispatch({ type: 'close', tabId: t }), move: (t, x, y) => dispatch({ type: 'move', tabId: t, x, y }),
     resize: (t, r) => dispatch({ type: 'resize', tabId: t, ...r }), arrange: () => dispatch({ type: 'arrange' }), closeAll: () => dispatch({ type: 'closeAll' }),
   };
-  const content: Record<string, ReactNode> = { dashboard: <div>dash</div>, orders: <div>ord</div> };
+  const content: Record<string, ReactNode> = { modules: <div>mod</div>, orders: <div>ord</div> };
   return (
     <DesktopShell appearance={DEFAULT_APPEARANCE} skin="windows" layout="windows" wm={wm} groups={groups} content={content} username="rifal" avatar={null}
       roleLabel="Administrator" storeUrl="https://x" renderBell={() => <button aria-label="Notifikasi">bel</button>} actions={actions}
