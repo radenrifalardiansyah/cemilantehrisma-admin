@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Plus, Minus, Trash2, ShoppingCart, RefreshCw, History, Lock, Unlock, Printer, CheckCircle2, Loader2, Package, PackagePlus, ClipboardList, ScanLine, PauseCircle, MessageCircle, Tag, Banknote, User, Phone } from 'lucide-react';
+import { Search, Plus, Minus, Trash2, ShoppingCart, RefreshCw, History, Lock, Unlock, Printer, CheckCircle2, Loader2, Package, PackagePlus, LayoutGrid, ClipboardList, ScanLine, PauseCircle, MessageCircle, Tag, Banknote, User, Phone } from 'lucide-react';
 import Image from 'next/image';
 import SearchSelect from '@/components/SearchSelect';
 import NumberInput from '@/components/NumberInput';
@@ -28,6 +28,7 @@ import StallProductCard, { itemEmoji } from './kasir-lapak/ProductCard';
 import { PAY_LABEL, itemKey, type PosStall, type CatalogItem, type Sale, type PaymentMethod } from './kasir-lapak/types';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 import { useWindowVisible } from '@/components/desktop/window-visible';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
 
 type KindFilter = 'all' | 'consign' | 'own';
 const KIND_TABS: { id: KindFilter; label: string }[] = [
@@ -291,6 +292,14 @@ export default function KasirLapakTab({ creds, can }: { creds: string; can: (a: 
     setTimeout(() => window.print(), 0);
   };
 
+  // Sidebar jendela: filter jenis produk (state `kind` yang sama dengan toggle lama; tidak menyentuh keranjang). Dipanggil sebelum early return.
+  const kindCount = (k: KindFilter) => items ? items.filter(i => k === 'all' || i.kind === k).length : undefined;
+  const sections = useWindowSections({
+    label: 'Filter Kasir Lapak',
+    groups: [{ id: 'jenis', label: 'Jenis produk', items: KIND_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.id === 'consign' ? Tag : t.id === 'own' ? Package : LayoutGrid, count: kindCount(t.id) })) }],
+    activeId: kind, onSelect: id => setKind(id as KindFilter), title: KIND_TABS.find(t => t.id === kind)?.label,
+  });
+
   if (stalls === null) return <PageLoader />;
   if (stalls.length === 0) {
     return (
@@ -498,12 +507,14 @@ export default function KasirLapakTab({ creds, can }: { creds: string; can: (a: 
                 <button aria-label="Scan barcode / QR produk" onClick={() => setScanOpen(true)} disabled={!stall?.shift} className="btn-ghost p-0 flex items-center justify-center flex-shrink-0 disabled:opacity-40" style={{ height: 34, width: 34 }}><ScanLine size={15} /></button>
               </Tooltip>
             </div>
+            {!sections.inSidebar && (
             <div className="inline-flex rounded-xl overflow-x-auto no-scrollbar border self-start" style={{ borderColor: 'var(--border)' }}>
               {KIND_TABS.map(t => (
                 <button key={t.id} onClick={() => setKind(t.id)} className="px-3.5 py-2 text-xs font-bold whitespace-nowrap"
                   style={kind === t.id ? { background: 'linear-gradient(135deg,#E8821A,#C96018)', color: 'white' } : { color: 'var(--text-muted)' }}>{t.label}</button>
               ))}
             </div>
+            )}
           </div>
 
           {categories.length > 0 && (

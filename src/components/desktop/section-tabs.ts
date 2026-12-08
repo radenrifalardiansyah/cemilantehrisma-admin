@@ -6,7 +6,7 @@ export const SECTION_TAB_IDS: ReadonlySet<string> = new Set([
   'suppliers', 'consign', 'stall-own', 'consignment', 'mitra-report', 'income', 'expenses', 'finance-report',
   'wallets', 'settings', 'users', 'admin-fee', 'notifications', 'materials',
   'po-periods', 'capital', 'purchase-orders', 'goods-receipts', 'history',
-  'production', 'storefront-customers', 'roles', 'role-permissions', 'dashboard',
+  'production', 'storefront-customers', 'roles', 'role-permissions', 'dashboard', 'stall-pos',
 ]);
 /**
  * Tab yang hanya mendaftar bila penggunanya memang punya menu itu (page.tsx tidak merender isinya untuk peran lain, mis. Admin Fee hanya Super Admin).
