@@ -933,17 +933,20 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
     { key: 'category', header: 'Kategori', width: 'minmax(90px, 0.7fr)', hideBelow: 'lg', cell: p => (
       <span style={{ color: 'var(--text-secondary)' }}>{p.category ? `${catEmoji(p.category)} ${catName(p.category)}` : '–'}</span>
     ) },
-    { key: 'price', header: 'Harga', width: '96px', align: 'right', cell: p => <span className="tabular font-semibold" style={{ color: 'var(--accent)' }}>{formatRp(p.price)}</span> },
-    { key: 'stock', header: 'Stok', width: '128px', cell: p => {
+    // Harga dan Stok digabung dua baris (harga di atas, status stok di bawah) agar kolom Aksi (5 tombol) muat dalam anggaran lebar.
+    { key: 'pricestock', header: 'Harga / Stok', width: '128px', cell: p => {
       const stock = stockStatus(p);
       return (
-        <span className="inline-flex items-center gap-1">
-          <span className={`badge ${stock.cls} text-[10px]`}>{stock.label}{stock === STOCK_MAP.ready ? ` · ${p.stockQty ?? 0} pcs` : ''}</span>
-          {isLowStock(p) && <Tooltip label={`Batas minimum ${p.minStock} pcs`}><span className="badge badge-amber text-[10px]">Menipis</span></Tooltip>}
-        </span>
+        <div className="min-w-0 leading-tight">
+          <div className="tabular font-semibold truncate" style={{ color: 'var(--accent)' }}>{formatRp(p.price)}</div>
+          <span className="inline-flex items-center gap-1 mt-0.5">
+            <span className={`badge ${stock.cls} text-[10px]`}>{stock.label}{stock === STOCK_MAP.ready ? ` · ${p.stockQty ?? 0} pcs` : ''}</span>
+            {isLowStock(p) && <Tooltip label={`Batas minimum ${p.minStock} pcs`}><span className="badge badge-amber text-[10px]">Menipis</span></Tooltip>}
+          </span>
+        </div>
       );
     } },
-    { key: 'weight', header: 'Berat', width: '72px', hideBelow: 'lg', cell: p => <span style={{ color: 'var(--text-muted)' }}>{p.weight || '–'}</span> },
+    { key: 'weight', header: 'Berat', width: '64px', hideBelow: 'lg', cell: p => <span style={{ color: 'var(--text-muted)' }}>{p.weight || '–'}</span> },
     { key: 'actions', srLabel: 'Aksi', width: canCreate ? '160px' : '132px', cell: p => (
       <div className="flex items-center gap-0.5">
         <Tooltip label="QR Code"><button aria-label="QR Code" onClick={() => setQrProduct(p)} className="btn-ghost p-1.5" style={{ color: 'var(--text-secondary)' }}><QrCode size={13} /></button></Tooltip>

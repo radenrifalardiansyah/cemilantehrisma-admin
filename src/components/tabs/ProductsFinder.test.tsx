@@ -31,7 +31,7 @@ describe('Produk: daftar Finder/Explorer', () => {
   it('jendela chrome + Tabel: role=table dengan header kolom benar dan baris sesuai data', async () => {
     await kit.show(tab, L);
     expect(table()!.getAttribute('data-style')).toBe('finder');
-    expect(heads()).toEqual(['Pilih', 'No', 'Foto', 'Nama', 'Kategori', 'Harga', 'Stok', 'Berat', 'Aksi']);
+    expect(heads()).toEqual(['Pilih', 'No', 'Foto', 'Nama', 'Kategori', 'Harga / Stok', 'Berat', 'Aksi']);
     expect(rowTexts()).toHaveLength(3);
     expect(rowTexts()[0]).toContain('Produk Alfa');
   });

@@ -45,7 +45,12 @@ describe('desktop.css: garis pemisah baris vs detail yang dibuka (.fl-detail)', 
 // ── Anggaran lebar kolom: total lebar minimum set kolom yang aktif harus muat di batas bawah rentang kontainernya ──
 // <=560px: kolom tanpa hideBelow; 561-760px: tanpa hideBelow='lg'; >760px (mulai 761): semua kolom.
 type Col = { key: string; min: number; hide?: string };
-const minOf = (w: string) => Number((w.match(/minmax\((\d+)px/) ?? w.match(/^(\d+)px$/))?.[1] ?? NaN);
+const minOfOne = (w: string) => Number((w.match(/minmax\((\d+)px/) ?? w.match(/^(\d+)px$/))?.[1] ?? NaN);
+// Lebar boleh berupa ekspresi (mis. `canCreate ? '160px' : '132px'`): dihitung dari nilai terbesar agar anggaran aman untuk semua cabang.
+const minOf = (w: string) => {
+  const quoted = [...w.matchAll(/'([^']*)'/g)].map(m => minOfOne(m[1]));
+  return quoted.length ? Math.max(...quoted) : NaN;
+};
 function columnSets(src: string): Col[][] {
   const sets: Col[][] = [];
   for (const m of src.matchAll(/FinderColumn<.*?>\[\] = \[/g)) {
@@ -54,7 +59,7 @@ function columnSets(src: string): Col[][] {
       ? src.indexOf('\n  ];', start) : src.indexOf('\n    ];', start);
     const body = src.slice(start, end);
     const cols: Col[] = [];
-    for (const c of body.matchAll(/\{ key: '(\w+)'[^\n]*?width: '([^']+)'(?:[^\n]*?hideBelow: '(\w+)')?/g)) cols.push({ key: c[1], min: minOf(c[2]), hide: c[3] });
+    for (const c of body.matchAll(/\{ key: '(\w+)'[^\n]*?width: ((?:'[^']*'|[^,'])+)(?:[^\n]*?hideBelow: '(\w+)')?/g)) cols.push({ key: c[1], min: minOf(c[2]), hide: c[3] });
     sets.push(cols);
   }
   return sets;
