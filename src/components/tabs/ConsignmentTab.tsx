@@ -3129,13 +3129,13 @@ _${storeHeader.name}_`.trim();
                   <FinderList label="Daftar lokasi mitra" style={finderLoc} rows={paginatedLocations} rowKey={l => l.id} columns={locColumns}
                     rowState={l => ({ selected: selectedLocations.has(l.id), dim: l.isActive === false, edge: l.isActive === false ? 'var(--border)' : 'var(--success)' })}
                     detail={l => (
-                      <>
-                        <div data-fl-merge style={{ boxShadow: `inset 3px 0 0 ${l.isActive === false ? 'var(--border)' : 'var(--success)'}` }}>
+                      <div data-fl-edge style={{ '--fl-edge': l.isActive === false ? 'var(--border)' : 'var(--success)' } as React.CSSProperties}>
+                        <div data-fl-merge>
                           <LocationStatTiles fluid stockQty={locationStockTotals(l.id).qty} stockValue={locationStockTotals(l.id).value} stats={locationStatsFor(l.id)} />
                         </div>
                         {expandedLocId === l.id && <LocationDetail l={l} />}
                         {auditHistoryId === l.id && <RecordHistoryPanel creds={creds} entity="consignment" entityId={l.id} />}
-                      </>
+                      </div>
                     )} />
                 ) : locationView === 'table' ? (
                   <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>

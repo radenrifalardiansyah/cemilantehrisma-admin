@@ -483,6 +483,10 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 /* Detail yang menyatu dengan barisnya (mis. ringkasan angka Lokasi Mitra): tanpa garis pemisah dan tanpa latar sendiri, seperti kartu tampilan Klasik. */
 .dsk-win[data-chrome="sidebar"] .fl-detail:has([data-fl-merge]) { border-top: 0; }
 .dsk-win[data-chrome="sidebar"] .fl-detail [data-fl-merge] { padding: 0 10px 10px; }
+/* Garis kiri detail (ringkasan + detail lokasi) menyambung dengan barisnya: warna edge, atau aksen bila baris dipilih. Pseudo-element agar tidak tertutup latar anak. */
+.dsk-win[data-chrome="sidebar"] .fl-detail [data-fl-edge] { position: relative; }
+.dsk-win[data-chrome="sidebar"] .fl-detail [data-fl-edge]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--fl-edge); pointer-events: none; }
+.dsk-win[data-chrome="sidebar"] .fl-row[data-selected="true"] + .fl-detail [data-fl-edge]::before { background: var(--accent); }
 @container fl (min-width: 900px) { .dsk-win[data-chrome="sidebar"] .fl-detail [data-fl-merge] { padding: 0 18px 12px; } }
 /* Explorer: pemisah kolom pada header. Finder: header tanpa pemisah. */
 .dsk-win[data-chrome="sidebar"] .fl-list[data-style="explorer"] .fl-head .fl-cell + .fl-cell { border-left: 1px solid var(--border); padding-left: 8px; margin-left: -8px; }

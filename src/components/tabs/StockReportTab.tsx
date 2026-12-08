@@ -1,7 +1,7 @@
 'use client';
 
 import Pagination from '@/components/Pagination';
-import { useState, useEffect, useRef, useContext } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import Image from 'next/image';
 import ExcelJS from 'exceljs';
 import { pdf } from '@react-pdf/renderer';
@@ -65,6 +65,9 @@ function reportPeriodRange(period: ReportPeriodKey, customFrom: string, customTo
 // jadi hitung manual supaya baris pertama tetap index 0 saat seluruh data ditampilkan satu halaman.
 const pageStartIndex = (page: number, pageSize: number) =>
   Number.isFinite(pageSize) ? (page - 1) * pageSize : 0;
+
+// Definisi "Jenis Produk": ada stok ATAU open_po. Dipakai kartu Jenis Produk dan angka Kategori sidebar.
+const isJenisProduk = (r: { qty: number; status?: string }) => r.qty > 0 || r.status === 'open_po';
 
 interface WarehouseData {
   id: string;
@@ -603,9 +606,7 @@ export default function StockReportTab({
   const [reportTxPage, setReportTxPage]         = useState(1);
   const [reportTxPageSize, setReportTxPageSize] = useState(10);
   const [reportLedger, setReportLedger]         = useState<TxEntry[]>([]);
-  const [reportLedgerLoading, setReportLedgerLoading] = useState(true);
-  const [allWhStocks, setAllWhStocks]           = useState<WhStockRow[]>([]);
-  const [allWhStocksLoading, setAllWhStocksLoading] = useState(false);
+  const [allWhStocksRaw, setAllWhStocksRaw]     = useState<WhStockRow[]>([]);
   const [exportingReport, setExportingReport]   = useState(false);
   const [printingReportPdf, setPrintingReportPdf] = useState(false);
   const [printingCardId, setPrintingCardId]     = useState<string | null>(null);
@@ -629,55 +630,73 @@ export default function StockReportTab({
     logo:    logoDataUri,
   };
 
-  const loadWarehouses = async () => {
-    const r = await fetch(`${API}/api/warehouses`, { headers });
-    if (r.ok) {
-      const { warehouses: w } = await r.json() as { warehouses: WarehouseData[] };
-      setWarehouses(w);
-    }
-  };
-
   const { from: reportFrom, to: reportTo } = reportPeriodRange(reportPeriod, reportCustomFrom, reportCustomTo);
 
-  // Generasi request — cegah respons periode LAMA yang datang belakangan menimpa data periode BARU
-  // (mis. ganti "Tahun Ini" → "Hari Ini" dengan cepat; query setahun lebih lambat selesai), sama
-  // seperti loadIdRef di Laporan Keuangan. try/finally supaya indikator loading tidak macet kalau
-  // fetch gagal (mis. koneksi putus).
-  const ledgerLoadIdRef = useRef(0);
-  const loadReportLedger = async () => {
-    const myLoadId = ++ledgerLoadIdRef.current;
-    setReportLedgerLoading(true);
-    try {
-      const r = await fetch(`${API}/api/stock?from=${reportFrom}&to=${reportTo}`, { headers });
-      if (r.ok) {
-        const { entries } = await r.json() as { entries: TxEntry[] };
-        if (myLoadId === ledgerLoadIdRef.current) setReportLedger(entries);
+  // Pemuatan ledger + stok per gudang digerakkan oleh `loadKey` (periode + penghitung refresh). Status "sedang memuat"
+  // DITURUNKAN saat render (kunci yang sudah selesai != kunci sekarang), bukan setState sinkron di effect. Flag `cancelled`
+  // pada cleanup mencegah respons periode/daftar gudang LAMA menimpa data baru (pengganti loadIdRef), dan karena status
+  // loading diturunkan dari kunci, daftar gudang yang menjadi kosong saat request jalan tidak bisa meninggalkan loading = true.
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadKey = `${reportFrom}|${reportTo}|${reloadTick}`;
+  const [ledgerDoneKey, setLedgerDoneKey] = useState<string | null>(null);
+  const reportLedgerLoading = ledgerDoneKey !== loadKey;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch(`${API}/api/warehouses`, { headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' } });
+        if (r.ok && !cancelled) {
+          const { warehouses: w } = await r.json() as { warehouses: WarehouseData[] };
+          if (!cancelled) setWarehouses(w);
+        }
+      } catch (err) { console.error('Gagal memuat gudang', err); }
+    })();
+    return () => { cancelled = true; };
+  }, [creds]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch(`${API}/api/stock?from=${reportFrom}&to=${reportTo}`, { headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' } });
+        if (r.ok) {
+          const { entries } = await r.json() as { entries: TxEntry[] };
+          if (!cancelled) setReportLedger(entries);
+        }
+      } catch (err) {
+        console.error('Gagal memuat ledger stok', err);
+      } finally {
+        if (!cancelled) setLedgerDoneKey(loadKey);
       }
-    } finally {
-      if (myLoadId === ledgerLoadIdRef.current) setReportLedgerLoading(false);
-    }
-  };
+    })();
+    return () => { cancelled = true; };
+  }, [reportFrom, reportTo, loadKey, creds]);
 
-  const whLoadIdRef = useRef(0);
-  const loadAllWhStocks = async () => {
-    const myLoadId = ++whLoadIdRef.current;
-    if (warehouses.length === 0) { setAllWhStocks([]); return; }
-    setAllWhStocksLoading(true);
-    try {
-      const results = await Promise.all(warehouses.map(async w => {
-        const r = await fetch(`${API}/api/warehouses/${w.id}/stock`, { headers });
-        if (!r.ok) return [];
-        const { stocks: s } = await r.json() as { stocks: ProductStock[] };
-        return s.map(x => ({ warehouseId: w.id, warehouseName: w.name, ...x }));
-      }));
-      if (myLoadId === whLoadIdRef.current) setAllWhStocks(results.flat());
-    } finally {
-      if (myLoadId === whLoadIdRef.current) setAllWhStocksLoading(false);
-    }
-  };
+  const [whDone, setWhDone] = useState<{ wh: WarehouseData[]; key: string } | null>(null);
+  const allWhStocksLoading = warehouses.length > 0 && (whDone?.wh !== warehouses || whDone.key !== loadKey);
+  const allWhStocks = warehouses.length === 0 ? [] : allWhStocksRaw;
 
-  useEffect(() => { loadWarehouses(); }, []);
-  useEffect(() => { loadReportLedger(); loadAllWhStocks(); }, [reportFrom, reportTo, warehouses]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (warehouses.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const results = await Promise.all(warehouses.map(async w => {
+          const r = await fetch(`${API}/api/warehouses/${w.id}/stock`, { headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' } });
+          if (!r.ok) return [];
+          const { stocks: s } = await r.json() as { stocks: ProductStock[] };
+          return s.map(x => ({ warehouseId: w.id, warehouseName: w.name, ...x }));
+        }));
+        if (!cancelled) setAllWhStocksRaw(results.flat());
+      } catch (err) {
+        console.error('Gagal memuat stok per gudang', err);
+      } finally {
+        if (!cancelled) setWhDone({ wh: warehouses, key: loadKey });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [warehouses, loadKey, creds]);
 
   const wName = (id?: string) => warehouses.find(w => w.id === id)?.name ?? '';
 
@@ -746,19 +765,19 @@ export default function StockReportTab({
 
   const reportTotalNilai   = reportScopeRows.reduce((s, r) => s + r.nilai, 0);
   const reportTotalUnit    = reportScopeRows.reduce((s, r) => s + r.qty, 0);
-  const reportJenisProduk  = reportScopeRows.filter(r => r.qty > 0 || r.status === 'open_po').length;
+  const reportJenisProduk  = reportScopeRows.filter(isJenisProduk).length;
   const reportRendahCount  = reportScopeRows.filter(r => r.status === 'rendah').length;
   const reportHabisCount   = reportScopeRows.filter(r => r.status === 'habis').length;
 
   const totalReportPages = Math.max(1, Math.ceil(reportDisplayRows.length / reportPageSize));
   const safeReportPage   = Math.min(reportPage, totalReportPages);
-  const paginatedReportRows = reportDisplayRows.slice((safeReportPage - 1) * reportPageSize, safeReportPage * reportPageSize);
+  const paginatedReportRows = reportDisplayRows.slice(pageStartIndex(safeReportPage, reportPageSize), safeReportPage * reportPageSize);
   const goReportPage     = (p: number) => setReportPage(Math.max(1, Math.min(p, totalReportPages)));
 
   const reportLedgerSorted = [...reportLedgerScoped].sort((a, b) => entrySeconds(b) - entrySeconds(a));
   const totalReportTxPages = Math.max(1, Math.ceil(reportLedgerSorted.length / reportTxPageSize));
   const safeReportTxPage   = Math.min(reportTxPage, totalReportTxPages);
-  const paginatedReportTx  = reportLedgerSorted.slice((safeReportTxPage - 1) * reportTxPageSize, safeReportTxPage * reportTxPageSize);
+  const paginatedReportTx  = reportLedgerSorted.slice(pageStartIndex(safeReportTxPage, reportTxPageSize), safeReportTxPage * reportTxPageSize);
   const goReportTxPage     = (p: number) => setReportTxPage(Math.max(1, Math.min(p, totalReportTxPages)));
 
   const reportPeriodLabel = REPORT_PERIOD_OPTIONS.find(p => p.id === reportPeriod)?.label ?? '';
@@ -767,7 +786,7 @@ export default function StockReportTab({
   // Isi menu di sidebar jendela: Gudang dan Kategori (data yang sama dengan chip). Keduanya bisa digabung (AND), seperti chip: klik item
   // mengganti pilihan di grupnya saja, klik item aktif lagi melepasnya, 'Semua stok' mereset keduanya.
   // Jumlah kategori mengikuti filter gudang: tanpa gudang = jumlah produk kategori itu; dengan gudang = jenis produk yang ada stoknya di
-  // gudang itu (qty > 0, definisi sama dengan kartu "Jenis Produk"), kosong sampai stok per gudang selesai dimuat. Gudang tanpa angka (tak ada sumber hitung utuh).
+  // gudang itu (predikat isJenisProduk, sama persis dengan kartu "Jenis Produk": qty > 0 atau open_po), kosong sampai stok per gudang selesai dimuat. Gudang tanpa angka (tak ada sumber hitung utuh).
   const sectionIds = [...(reportWhFilter !== 'semua' ? [`wh:${reportWhFilter}`] : []), ...(reportCatFilter !== 'semua' ? [`cat:${reportCatFilter}`] : [])];
   const sectionLabel = [
     reportWhFilter !== 'semua' && (reportWhLabel || reportWhFilter),
@@ -777,7 +796,7 @@ export default function StockReportTab({
   if (warehouses.length > 0) sectionGroups.push({ id: 'wh', label: 'Gudang', items: warehouses.map(w => ({ id: `wh:${w.id}`, label: w.name, Icon: Warehouse })) });
   const catScopeCount = (id: string) => reportWhFilter === 'semua'
     ? products.filter(p => p.category === id).length
-    : (allWhStocksLoading ? undefined : reportRowsAll.filter(r => r.product.category === id && r.qty > 0).length);
+    : (allWhStocksLoading ? undefined : reportRowsAll.filter(r => r.product.category === id && isJenisProduk(r)).length);
   const sectionCats = categories.map(c => ({ ...c, total: products.filter(p => p.category === c.id).length })).filter(c => c.total > 0 || c.id === reportCatFilter);
   if (sectionCats.length > 0) sectionGroups.push({ id: 'cat', label: 'Kategori', items: sectionCats.map(c => ({ id: `cat:${c.id}`, label: c.label, Icon: Tag, count: catScopeCount(c.id) })) });
   const pickSection = (id: string) => {
@@ -998,7 +1017,7 @@ export default function StockReportTab({
   // Muatan awal: loader saja (tanpa filter periode/gudang & tombol export) sampai mutasi stok pertama
   // selesai dimuat. `booted` mencegah loader penuh menutup filter saat periode diganti.
   const [booted, setBooted] = useState(false);
-  useEffect(() => { if (!reportLedgerLoading) setBooted(true); }, [reportLedgerLoading]);
+  if (!booted && !reportLedgerLoading) setBooted(true); // turunkan saat render (bukan setState di effect)
   if (!booted) return <PageLoader />;
 
   return (
@@ -1010,7 +1029,7 @@ export default function StockReportTab({
         <button onClick={printReportPdf} disabled={printingReportPdf} className="btn-ghost h-9 w-9 p-0 flex items-center justify-center" title="Cetak PDF">
           {printingReportPdf ? <Loader2 size={14} className="animate-spin" /> : <PdfIcon size={14} />}
         </button>
-        <button onClick={() => { loadReportLedger(); loadAllWhStocks(); }}
+        <button onClick={() => setReloadTick(t => t + 1)}
           className="btn-ghost h-9 w-9 p-0 flex items-center justify-center" title="Refresh">
           <RefreshCw size={14} className={(reportLedgerLoading || allWhStocksLoading) ? 'animate-spin' : ''} />
         </button>

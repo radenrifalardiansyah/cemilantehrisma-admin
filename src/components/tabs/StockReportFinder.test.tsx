@@ -2,7 +2,8 @@
 // Laporan Stok: Riwayat Mutasi sebagai daftar Finder/Explorer di jendela berchrome (tampilan Tabel); Klasik/Kartu tetap markup lama.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StockReportTab from '@/components/tabs/StockReportTab';
-import { setupKit, rowTexts, type Kit } from '@/components/tabs/sectionTestKit';
+import { act } from 'react';
+import { setupKit, rowTexts, click, sec, secLabel, type Kit } from '@/components/tabs/sectionTestKit';
 
 vi.mock('@react-pdf/renderer', () => ({ pdf: vi.fn(), Document: () => null, Page: () => null, View: () => null, Text: () => null, Image: () => null, StyleSheet: { create: (s: unknown) => s }, Font: { register: () => {} } }));
 vi.mock('@/lib/pdf/StockReportPDF', () => ({ default: () => null }));
@@ -64,5 +65,24 @@ describe('Laporan Stok: Riwayat Mutasi sebagai daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     expect(hist()).toBeNull();
     expect(document.body.textContent).toContain('restok');
+  });
+});
+
+describe('Laporan Stok: status loading stok per gudang (turunan, tak bisa macet)', () => {
+  it('angka Kategori saat filter gudang kosong selama stok gudang dimuat, lalu terisi setelah selesai', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    kit = setupKit(ROUTES);
+    const base = globalThis.fetch as unknown as (u: string) => Promise<unknown>;
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => {
+      if (u.includes('/api/warehouses/g1/stock')) { await gate; return { ok: true, json: async () => ({ stocks: [{ productId: 'p1', stockQty: 3 }] }) }; }
+      return base(u);
+    }));
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    await kit.show(tab, L);
+    await click(sec('wh:g1'));
+    expect(secLabel('cat:teh')).toBe('Teh');          // masih memuat: tanpa angka
+    await act(async () => { release(); await new Promise(r => setTimeout(r, 20)); });
+    expect(secLabel('cat:teh')).toBe('Teh, 1');       // selesai: angka muncul (loading tidak tertinggal true)
   });
 });

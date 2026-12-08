@@ -98,6 +98,19 @@ function productionStatusBadge(b: ProductionBatch) {
   return { label: 'Stok Tersedia', cls: 'badge-green' };
 }
 
+// Filter status stok di toolbar. Sumbernya sama dengan lencana status (closed/mixed dari backend):
+// Habis = closed; Tercampur = mixed (sudah terjual sebagian, sisa stok bercampur dengan batch lain); Tersedia = sisanya.
+// Batch tanpa gudang tujuan (data lama) tidak punya lencana status, jadi hanya tampil di "Semua".
+type StockFilter = 'all' | 'available' | 'mixed' | 'closed';
+const STOCK_FILTERS: { key: StockFilter; label: string }[] = [
+  { key: 'all', label: 'Semua' }, { key: 'available', label: 'Stok Tersedia' },
+  { key: 'mixed', label: 'Tercampur' }, { key: 'closed', label: 'Habis' },
+];
+function batchStockStatus(b: ProductionBatch): Exclude<StockFilter, 'all'> | null {
+  if (!b.warehouseId) return null;
+  return b.closed ? 'closed' : b.mixed ? 'mixed' : 'available';
+}
+
 // Normalisasi batch lama & baru jadi satu bentuk "outputs" supaya tampilan riwayat konsisten
 function batchOutputs(b: ProductionBatch): { productName: string; yieldQty: number }[] {
   if (b.outputs && b.outputs.length > 0) return b.outputs.map(o => ({ productName: o.productName, yieldQty: o.yieldQty }));
@@ -286,7 +299,8 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const toggleHistory = (id: string) => setHistoryId(cur => cur === id ? null : id);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedRaw, setSelected] = useState<Set<string>>(new Set());
+  const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -585,12 +599,22 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
   };
 
   const resetPage = () => setPage(1);
-  const filteredBatches = batches.filter(b => {
+  const searchedBatches = batches.filter(b => {
     if (!search) return true;
     const q = search.toLowerCase();
     return batchOutputs(b).some(o => o.productName.toLowerCase().includes(q))
       || (b.note ?? '').toLowerCase().includes(q);
   });
+  const stockCounts: Record<StockFilter, number> = {
+    all: searchedBatches.length,
+    available: searchedBatches.filter(b => batchStockStatus(b) === 'available').length,
+    mixed: searchedBatches.filter(b => batchStockStatus(b) === 'mixed').length,
+    closed: searchedBatches.filter(b => batchStockStatus(b) === 'closed').length,
+  };
+  const filteredBatches = stockFilter === 'all' ? searchedBatches : searchedBatches.filter(b => batchStockStatus(b) === stockFilter);
+  // Aksi massal hanya untuk yang masih terlihat: seleksi ∩ terfilter.
+  const filteredIds = new Set(filteredBatches.map(b => b.id));
+  const selected = new Set([...selectedRaw].filter(id => filteredIds.has(id)));
   const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginatedBatches = filteredBatches.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -639,7 +663,7 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama produk / catatan…"
@@ -679,6 +703,22 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
           </button>
         </div>
       </div>
+
+      {batches.length > 0 && (
+        <div role="group" aria-label="Filter status stok" className="flex flex-wrap items-center gap-2 -mt-2">
+          {STOCK_FILTERS.map(f => {
+            const active = stockFilter === f.key;
+            return (
+              <button key={f.key} type="button" aria-pressed={active} data-stock-filter={f.key}
+                onClick={() => { setStockFilter(f.key); setSelected(new Set()); resetPage(); }}
+                className={`tab-chip min-h-[32px] ${active ? 'active' : ''}`}>
+                {f.label}
+                <span className="tabular-nums opacity-70 text-[11px]">{stockCounts[f.key]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {batchesLoading && batches.length === 0 ? (
         <PageLoader compact />
