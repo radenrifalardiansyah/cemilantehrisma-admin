@@ -97,9 +97,9 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
       if (ev.ok) setEvents((await ev.json()).events ?? []);
     } catch { /* gagal sesekali tidak mengganggu */ }
   }, [creds]);
-  useVisiblePolling(() => { loadLive(); loadLogs(); }, 10_000, [loadLive, loadLogs]);
+  useVisiblePolling(() => { loadLive(); loadLogs(); }, 30_000, [loadLive, loadLogs]);
 
-  // Worker menunggu scan: QR login ditarik tiap 3 detik (QR berganti ±20 dtk) dan digambar di browser.
+  // Worker menunggu scan: QR login ditarik tiap 5 detik (QR berganti ±20 dtk) dan digambar di browser.
   const qrActive = canEdit && !!data && data.worker.online && data.worker.state === 'qr';
   const loadQr = useCallback(async () => {
     try {
@@ -108,7 +108,7 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
       setQrImage(res.ok && d.qr ? await QRCode.toDataURL(d.qr, { width: 280, margin: 1 }) : null);
     } catch { /* coba lagi pada tarikan berikutnya */ }
   }, [creds]);
-  useVisiblePolling(() => { if (qrActive) loadQr(); }, 3_000, [qrActive, loadQr]);
+  useVisiblePolling(() => { if (qrActive) loadQr(); }, 5_000, [qrActive, loadQr]);
 
   const toggleWorker = async (on: boolean) => {
     setTogglingWorker(true);

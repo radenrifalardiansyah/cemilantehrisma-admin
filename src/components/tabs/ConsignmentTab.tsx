@@ -73,7 +73,7 @@ import {
 } from '@/lib/shipment-status';
 // Locations' load also re-fetches per-location stock (N+1, uncached) — longer than Kasir/
 // Pesanan's interval since this one is pricier per tick.
-const CONSIGNMENT_POLL_MS = 45_000;
+const CONSIGNMENT_POLL_MS = 90_000;
 
 function Checkbox({ checked, indeterminate, onChange, label }: {
   checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;

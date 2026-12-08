@@ -28,7 +28,7 @@ import { HEADER_BTN_H } from '@/lib/ui-constants';
 import { formatRp } from '@/lib/format';
 import type { Action } from '@/types/rbac';
 
-const POLL_MS = 45_000;
+const POLL_MS = 90_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const BASE = '/api/consignment/transfers';
 

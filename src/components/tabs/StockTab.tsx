@@ -34,7 +34,7 @@ import Field from '@/components/Field';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 // Warehouse list's active-count check also re-fetches per-warehouse stock (N+1, uncached) —
 // longer interval than Kasir/Pesanan since this one is pricier per tick.
-const STOCK_POLL_MS = 45_000;
+const STOCK_POLL_MS = 90_000;
 
 type SubTab = 'stok' | 'masuk' | 'keluar' | 'transfer' | 'opname';
 
