@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Loader2, Plus, Pencil, Trash2, X } from 'lucide-react';
 import NumberInput from '@/components/NumberInput';
 import Tooltip from '@/components/Tooltip';
@@ -12,6 +12,10 @@ import { DateInput } from '@/components/DateTimeInput';
 import { formatRp } from '@/lib/format';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
+import ViewToggle from '@/components/ViewToggle';
+import { useViewMode } from '@/lib/useViewMode';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 
 interface Voucher {
   code: string; description: string; type: 'percent' | 'nominal'; value: number;
@@ -24,6 +28,11 @@ interface Form {
 }
 
 const rp = formatRp;
+type StatusFilter = 'all' | 'active' | 'inactive' | 'exhausted';
+const FILTERS: { id: StatusFilter; label: string }[] = [
+  { id: 'all', label: 'Semua' }, { id: 'active', label: 'Aktif' }, { id: 'inactive', label: 'Nonaktif' }, { id: 'exhausted', label: 'Habis/Kedaluwarsa' },
+];
+const STATUS_FILTER: Record<string, StatusFilter> = { Aktif: 'active', Nonaktif: 'inactive', 'Kuota habis': 'exhausted', Kedaluwarsa: 'exhausted' };
 const emptyForm = (): Form => ({
   code: '', isNew: true, description: '', type: 'percent', value: '', minPurchase: '', maxDiscount: '',
   validFrom: '', validUntil: '', usageLimit: '', perCustomerLimit: '', isActive: true,
@@ -38,6 +47,11 @@ export default function VouchersPanel({ creds }: { creds: string }) {
   const [vouchers, setVouchers] = useState<Voucher[] | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useViewMode('vouchers');
+  // Hook harus dipanggil sebelum return awal (loader). Daftar Finder hanya di jendela Desktop bermode Tabel; Klasik/Kartu/mobile tetap daftar lama.
+  const finder = useFinderList(view);
+  const inChrome = useContext(ListChromeContext) !== null; // di luar jendela Finder/Explorer toggle tidak berefek: sembunyikan agar Klasik identik
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [today] = useState(() => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10));
 
   const load = async () => {
@@ -92,7 +106,47 @@ export default function VouchersPanel({ creds }: { creds: string }) {
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm(f => f ? { ...f, [k]: v } : f);
 
+  // Kolom daftar Finder/Explorer; total lebar minimum muat di 560px (periode berlaku hilang di bawah 761px).
+  const voucherColumns: FinderColumn<Voucher>[] = [
+    { key: 'code', header: 'Kode', width: 'minmax(150px, 1fr)', cell: v => (
+      <span className="block min-w-0">
+        <span className="block font-extrabold tabular truncate" title={v.code}>{v.code}</span>
+        {v.description && <span className="block text-[11px] truncate" title={v.description} style={{ color: 'var(--text-muted)' }}>{v.description}</span>}
+      </span>
+    ) },
+    { key: 'disc', header: 'Diskon', width: '120px', cell: v => {
+      const sub = [v.type === 'percent' && v.maxDiscount > 0 ? `maks ${rp(v.maxDiscount)}` : '', v.minPurchase > 0 ? `min ${rp(v.minPurchase)}` : ''].filter(Boolean).join(' · ');
+      return (
+        <span className="block min-w-0">
+          <span className="block font-semibold tabular truncate">{v.type === 'percent' ? `${v.value}%` : rp(v.value)}</span>
+          {sub && <span className="block text-[11px] truncate" title={sub} style={{ color: 'var(--text-muted)' }}>{sub}</span>}
+        </span>
+      );
+    } },
+    { key: 'status', header: 'Status', width: '92px', cell: v => { const s = status(v); return <span className={`${s.cls} whitespace-nowrap`}>{s.text}</span>; } },
+    { key: 'used', header: 'Dipakai', width: '76px', cell: v => <span className="tabular">{v.usedCount}{v.usageLimit > 0 ? `/${v.usageLimit}` : 'x'}</span> },
+    { key: 'valid', header: 'Berlaku', width: '130px', hideBelow: 'lg', cell: v => (
+      v.validFrom || v.validUntil ? (
+        <span className="block min-w-0 text-[11px] tabular" style={{ color: 'var(--text-secondary)' }}>
+          <span className="block truncate">{v.validFrom ? `dari ${v.validFrom}` : 'sejak awal'}</span>
+          <span className="block truncate">{v.validUntil ? `sampai ${v.validUntil}` : 'tanpa batas'}</span>
+        </span>
+      ) : <span style={{ color: 'var(--text-muted)' }}>Tanpa batas</span>
+    ) },
+    { key: 'actions', srLabel: 'Aksi', width: '64px', cell: v => (
+      <div className="flex items-center gap-0.5 justify-end">
+        <Tooltip label="Edit"><button aria-label={`Edit voucher ${v.code}`} onClick={() => edit(v)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button></Tooltip>
+        {/* Server menolak hapus voucher yang sudah dipakai (jejak pesanan merujuk kodenya). */}
+        <Tooltip label={v.usedCount > 0 ? 'Sudah dipakai — nonaktifkan saja' : 'Hapus'}>
+          <button aria-label={v.usedCount > 0 ? `Hapus voucher ${v.code} (sudah dipakai, nonaktifkan saja)` : `Hapus voucher ${v.code}`} disabled={v.usedCount > 0} onClick={() => remove(v)} className="btn-ghost p-1.5" style={{ color: 'var(--danger)', opacity: v.usedCount > 0 ? 0.4 : 1 }}><Trash2 size={13} /></button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
+
   if (vouchers === null) return <PageLoader compact />;
+
+  const shown = finder && statusFilter !== 'all' ? vouchers.filter(v => STATUS_FILTER[status(v).text] === statusFilter) : vouchers;
 
   return (
     <div className="space-y-3">
@@ -100,11 +154,27 @@ export default function VouchersPanel({ creds }: { creds: string }) {
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Voucher dipakai kasir dengan memasukkan kodenya di keranjang (menggantikan diskon manual).
         </p>
-        <button onClick={() => setForm(emptyForm())} className="btn-primary text-xs flex items-center gap-1.5"><Plus size={13} /> Voucher Baru</button>
+        <div className="flex items-center gap-2">
+          {inChrome && <ViewToggle mode={view} onChange={setView} height={34} />}
+          <button onClick={() => setForm(emptyForm())} className="btn-primary text-xs flex items-center gap-1.5"><Plus size={13} /> Voucher Baru</button>
+        </div>
       </div>
+
+      {finder && vouchers.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter status voucher">
+          {FILTERS.map(f => (
+            <button key={f.id} type="button" aria-pressed={statusFilter === f.id} onClick={() => setStatusFilter(f.id)}
+              className={`tab-chip min-h-[32px]${statusFilter === f.id ? ' active' : ''}`}>{f.label}</button>
+          ))}
+        </div>
+      )}
 
       {vouchers.length === 0 ? (
         <EmptyAddCard label="Tambah Voucher" onClick={() => setForm(emptyForm())} />
+      ) : finder ? (
+        shown.length === 0
+          ? <p className="text-xs text-center py-8" style={{ color: 'var(--text-muted)' }}>Tidak ada voucher dengan status ini.</p>
+          : <FinderList label="Daftar voucher" style={finder} rows={shown} rowKey={v => v.code} columns={voucherColumns} />
       ) : (
         <div className="divide-y divide-[var(--border-2)] rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-2)' }}>
           {vouchers.map(v => {

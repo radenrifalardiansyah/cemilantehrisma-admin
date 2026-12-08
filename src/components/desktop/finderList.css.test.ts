@@ -80,14 +80,18 @@ function need(cols: Col[], mode: 'md' | 'lg' | 'full', width: number) {
 // Sudah meluap SEBELUM perubahan padding (nilai rapat 8px/10px): masalah lama, dicatat agar tidak hilang. `it.fails` = harus gagal; bila diperbaiki, hapus dari daftar.
 const KNOWN_OVERFLOW = new Set<string>([]);
 
-const files = readdirSync(tabsDir).filter(f => /Tab\.tsx$/.test(f)).filter(f => readFileSync(join(tabsDir, f), 'utf8').includes('<FinderList') || /FinderColumn<.*\[\] = \[/.test(readFileSync(join(tabsDir, f), 'utf8')));
+// Selain tab di src/components/tabs, panel anak yang memakai FinderList sendiri (bukan tab) ikut dipindai.
+const PANEL_FILES = ['VouchersPanel.tsx'];
+const panelsDir = join(__dirname, '..');
+const dirOf = (f: string) => (PANEL_FILES.includes(f) ? panelsDir : tabsDir);
+const files = [...readdirSync(tabsDir).filter(f => /Tab\.tsx$/.test(f)), ...PANEL_FILES].filter(f => readFileSync(join(dirOf(f), f), 'utf8').includes('<FinderList') || /FinderColumn<.*\[\] = \[/.test(readFileSync(join(dirOf(f), f), 'utf8')));
 
 describe('FinderList: total lebar minimum kolom muat di batas bawah tiap rentang kontainer (gap/padding efektif dari desktop.css)', () => {
-  it('semua tab yang memakai FinderList terdeteksi (27 tab)', () => {
-    expect(files.sort()).toEqual(['AdminFeeTab.tsx', 'CapitalTab.tsx', 'CategoriesTab.tsx', 'ConsignmentTab.tsx', 'CustomersTab.tsx', 'ExpensesTab.tsx', 'HistoryTab.tsx', 'IncomeTab.tsx', 'MaterialsTab.tsx', 'MitraDailyReportTab.tsx', 'NotificationsTab.tsx', 'OrdersTab.tsx', 'PoPeriodsTab.tsx', 'ProcurementReportTab.tsx', 'ProductReportTab.tsx', 'ProductionTab.tsx', 'ProductsTab.tsx', 'ResellersTab.tsx', 'ReviewsTab.tsx', 'RolesTab.tsx', 'SettingsTab.tsx', 'StockReportTab.tsx', 'StockTab.tsx', 'StorefrontCustomersTab.tsx', 'SuppliersTab.tsx', 'UsersTab.tsx', 'WalletsTab.tsx']);
+  it('semua tab yang memakai FinderList terdeteksi (27 tab + panel anak VouchersPanel = 28 berkas)', () => {
+    expect(files.sort()).toEqual(['AdminFeeTab.tsx', 'CapitalTab.tsx', 'CategoriesTab.tsx', 'ConsignmentTab.tsx', 'CustomersTab.tsx', 'ExpensesTab.tsx', 'HistoryTab.tsx', 'IncomeTab.tsx', 'MaterialsTab.tsx', 'MitraDailyReportTab.tsx', 'NotificationsTab.tsx', 'OrdersTab.tsx', 'PoPeriodsTab.tsx', 'ProcurementReportTab.tsx', 'ProductReportTab.tsx', 'ProductionTab.tsx', 'ProductsTab.tsx', 'ResellersTab.tsx', 'ReviewsTab.tsx', 'RolesTab.tsx', 'SettingsTab.tsx', 'StockReportTab.tsx', 'StockTab.tsx', 'StorefrontCustomersTab.tsx', 'SuppliersTab.tsx', 'UsersTab.tsx', 'VouchersPanel.tsx', 'WalletsTab.tsx']);
   });
   for (const f of files) {
-    const sets = columnSets(readFileSync(join(tabsDir, f), 'utf8'));
+    const sets = columnSets(readFileSync(join(dirOf(f), f), 'utf8'));
     sets.forEach((cols, i) => {
       for (const [mode, w] of [['md', 560], ['lg', 561], ['full', 761]] as const) {
         const id = `${f.replace('.tsx', '')}#${i + 1}`;

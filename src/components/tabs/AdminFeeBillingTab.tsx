@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Loader2, RefreshCw, Receipt, FileDown, CheckCircle2, ListChecks, X, Landmark, History, Building2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useContext } from 'react';
+import { Loader2, RefreshCw, Receipt, FileDown, CheckCircle2, ListChecks, X, Landmark, History, Building2, LayoutGrid, Clock, CircleCheck } from 'lucide-react';
 import { pdf } from '@react-pdf/renderer';
 import TopbarPortal from '@/components/TopbarPortal';
 import { useToast } from '@/components/Toast';
@@ -10,6 +10,9 @@ import AdminFeeInvoicePDF, { type AdminFeeInvoiceData, type AdminFeePaymentInfo 
 import PageLoader from '@/components/PageLoader';
 import { formatRp, formatDate } from '@/lib/format';
 import Modal from '@/components/Modal';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 type Channel = 'online' | 'kasir' | 'consignment' | 'lapak';
 type FeeType = 'percent' | 'fixed' | 'monthly';
@@ -32,6 +35,9 @@ interface InvoiceRecord {
   note: string | null; dueDate: string | null;
 }
 
+
+type StatusFilter = 'all' | 'invoiced' | 'paid';
+const STATUS_LABEL: Record<StatusFilter, string> = { all: 'Semua tagihan', invoiced: 'Belum Dibayar', paid: 'Lunas' };
 
 const rateLabel = (rate: { type: FeeType; value: number } | null) => {
   if (!rate) return '–';
@@ -56,6 +62,9 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
   const [clientName, setClientName] = useState('Cemilan Teh Risma');
   const [paymentInfo, setPaymentInfo] = useState<AdminFeePaymentInfo | null>(null);
   const todayIso = new Date().toLocaleDateString('en-CA');
+  // Filter status hanya berlaku di jendela Desktop (chrome); Klasik/mobile selalu menampilkan kedua kartu.
+  const inChrome = useContext(ListChromeContext) !== null;
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
   useEffect(() => {
     fetch('/api/settings', { headers }).then(async r => {
@@ -140,6 +149,21 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
   const paid = invoices.filter(i => i.status === 'paid');
   const totalOutstanding = outstanding.reduce((s, i) => s + i.totalFee, 0);
 
+  // Isi menu di sidebar jendela: Semua / Belum Dibayar / Lunas. Jumlah dari data yang sudah dimuat; badge merah = tagihan terlambat.
+  const initialLoading = loading && invoices.length === 0;
+  const overdueCount = outstanding.filter(i => i.dueDate && i.dueDate < todayIso).length;
+  const sectionGroups: SectionGroup[] = [{ id: 'status', label: 'Status', items: (['all', 'invoiced', 'paid'] as const).map(st => ({
+    id: st, label: STATUS_LABEL[st], Icon: st === 'all' ? LayoutGrid : st === 'invoiced' ? Clock : CircleCheck,
+    count: initialLoading ? undefined : st === 'all' ? invoices.length : st === 'invoiced' ? outstanding.length : paid.length,
+    badge: st === 'invoiced' && overdueCount > 0 ? overdueCount : undefined,
+  })) }];
+  const sections = useWindowSections({
+    label: 'Filter Tagihan', groups: sectionGroups, activeId: inChrome ? statusFilter : null, onSelect: id => setStatusFilter(id as StatusFilter),
+    title: statusFilter === 'all' ? undefined : STATUS_LABEL[statusFilter],
+  });
+  const showActive = !inChrome || statusFilter !== 'paid';
+  const showHistory = !inChrome || statusFilter !== 'invoiced';
+
   // Muatan awal: loader saja, tombol refresh di bilah atas baru muncul setelah data ada.
   if (loading && invoices.length === 0) return <PageLoader />;
 
@@ -160,6 +184,10 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Tagihan biaya platform dari RMedia Solutions, berdasarkan omzet transaksi Anda.</p>
         </div>
       </div>
+
+      {/* Sidebar tersembunyi (jendela sempit): select pengganti; chip filter bila ada filter aktif. */}
+      <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={statusFilter} onSelect={id => setStatusFilter(id as StatusFilter)}
+        selectLabel="Filter status tagihan" activeLabel={STATUS_LABEL[statusFilter]} />
 
       {totalOutstanding > 0 && (
         <div className="card p-4 flex items-center justify-between flex-wrap gap-3" style={{ background: 'var(--accent-bg)', border: '1px solid var(--accent)' }}>
@@ -184,7 +212,7 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
         </div>
       )}
 
-      <div className="card overflow-hidden">
+      {showActive && <div className="card overflow-hidden">
         <div className="px-5 py-4 flex items-center gap-2" style={{ borderBottom: '1px solid var(--border-2)' }}>
           <Receipt size={15} style={{ color: 'var(--accent)' }} />
           <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Tagihan Aktif</p>
@@ -229,9 +257,9 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
-      <div className="card overflow-hidden">
+      {showHistory && <div className="card overflow-hidden">
         <div className="px-5 py-4 flex items-center gap-2" style={{ borderBottom: '1px solid var(--border-2)' }}>
           <History size={15} style={{ color: 'var(--accent)' }} />
           <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Riwayat Pembayaran</p>
@@ -264,7 +292,7 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
       {detail && (
         <Modal onClose={() => setDetail(null)} className="modal-lg">

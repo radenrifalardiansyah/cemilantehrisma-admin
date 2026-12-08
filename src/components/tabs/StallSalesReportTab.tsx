@@ -9,7 +9,10 @@ import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { useToast } from '@/components/Toast';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { periodRange, type PeriodKey } from '@/lib/period';
+import { DateInput } from '@/components/DateTimeInput';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
 import PeriodBar from './titip-jual/PeriodBar';
+import { periodSectionGroups, periodTitle } from './periodSections';
 import { exportExcel, exportPdf, type ExportCol } from './titip-jual/exporters';
 import { HEADER_BTN_H, Badge, StatCard, rupiah, qtyText } from './titip-jual/shared';
 import { useDataRevision } from '@/lib/data-sync';
@@ -77,6 +80,11 @@ export default function StallSalesReportTab({ creds }: { creds: string }) {
     setBusy('');
   };
 
+  // Sidebar jendela: preset periode (state `period` yang sama dengan PeriodBar). Dipanggil sebelum early return.
+  const sections = useWindowSections({
+    label: 'Periode Laporan Lapak', groups: periodSectionGroups(), activeId: period, onSelect: id => setPeriod(id as PeriodKey), title: periodTitle(period),
+  });
+
   if (report === null) return <PageLoader />;
   const s = report.summary;
   const maxDaily = Math.max(1, ...report.daily.map(d => d.revenue));
@@ -106,7 +114,16 @@ export default function StallSalesReportTab({ creds }: { creds: string }) {
   return (
     <div className="p-4 lg:p-6 space-y-4 animate-fade-up">
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-        <div className="flex-1 min-w-0"><PeriodBar period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} /></div>
+        <div className="flex-1 min-w-0">
+          {!sections.inSidebar ? <PeriodBar period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />
+            : period === 'custom' && (
+              <div className="flex items-center gap-2 w-full min-w-0">
+                <DateInput value={customFrom} onChange={setCustomFrom} height={36} className="flex-1 min-w-0" />
+                <span className="text-xs whitespace-nowrap shrink-0" style={{ color: 'var(--text-muted)' }}>s/d</span>
+                <DateInput value={customTo} onChange={setCustomTo} height={36} className="flex-1 min-w-0" />
+              </div>
+            )}
+        </div>
         <div className="w-full sm:w-52">
           <FilterSelect value={stallId} onChange={setStallId} searchPlaceholder="Cari lapak…"
             options={[{ value: '', label: 'Semua lapak' }, ...report.stallOptions.map(x => ({ value: x.id, label: x.name }))]} />

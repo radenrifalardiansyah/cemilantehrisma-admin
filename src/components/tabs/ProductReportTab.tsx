@@ -26,6 +26,8 @@ import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { toDataUri } from '@/lib/pdf/logo';
 import PageLoader from '@/components/PageLoader';
 import { DateInput } from '@/components/DateTimeInput';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
+import { periodSectionGroups, periodTitle } from '@/components/tabs/periodSections';
 import ClosingPanel from '@/components/tabs/ClosingPanel';
 import type { Action } from '@/types/rbac';
 
@@ -466,6 +468,11 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
     }
   };
 
+  // Sidebar jendela: preset periode (setPeriod + reset halaman, persis seperti pill lama). Dipanggil sebelum early return.
+  const sections = useWindowSections({
+    label: 'Periode Laporan Produk', groups: periodSectionGroups(), activeId: period, onSelect: id => { setPeriod(id as PeriodKey); setPage(1); }, title: periodTitle(period),
+  });
+
   // Muatan awal: loader saja (tanpa filter periode & tombol export) sampai data pertama selesai dimuat.
   // `booted` mencegah loader penuh menutup filter saat periode diganti (itu cukup loader di area konten).
   const [booted, setBooted] = useState(false);
@@ -523,8 +530,8 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
       </TopbarPortal>
 
       {/* Pemilih periode */}
-      <div className="flex flex-wrap items-center gap-2">
-        {PERIOD_OPTIONS.map(p => (
+      {(!sections.inSidebar || period === 'custom') && <div className="flex flex-wrap items-center gap-2">
+        {!sections.inSidebar && PERIOD_OPTIONS.map(p => (
           <button key={p.id} onClick={() => { setPeriod(p.id); setPage(1); }}
             className="px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
             style={period === p.id ? { background: 'linear-gradient(135deg,#E8821A,#C96018)', color: 'white' } : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
@@ -538,7 +545,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
             <DateInput value={customTo} onChange={v => { setCustomTo(v); setPage(1); }} height={36} />
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Closing HPP — di atas, bisa di-collapse; di luar blok loading supaya tidak ikut ter-unmount tiap ganti periode */}
       <ClosingPanel creds={creds} can={can} canWallet={canWallet} isSuperAdmin={isSuperAdmin} onChanged={() => load(true)} refreshKey={closingRefresh} />
