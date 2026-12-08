@@ -960,7 +960,8 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
       || (l.code ?? '').toLowerCase().includes(q);
   }).sort((a, b) => Number(a.isActive === false) - Number(b.isActive === false)); // aktif di atas, nonaktif di bawah
   // Seleksi ∩ terfilter: lokasi yang tersembunyi filter/pencarian tidak ikut aksi massal (hapus/WA/export terpilih).
-  const selectedLocations = new Set([...selectedLocationsRaw].filter(id => filteredLocations.some(l => l.id === id)));
+  const filteredLocationsIds = new Set(filteredLocations.map(x => x.id));
+  const selectedLocations = new Set([...selectedLocationsRaw].filter(id => filteredLocationsIds.has(id)));
   const totalLocationPages   = Math.max(1, Math.ceil(filteredLocations.length / locationPageSize));
   const safeLocationPage     = Math.min(locationPage, totalLocationPages);
   const paginatedLocations   = filteredLocations.slice((safeLocationPage - 1) * locationPageSize, safeLocationPage * locationPageSize);
@@ -1690,7 +1691,8 @@ _${storeHeader.name}_`.trim();
       || (s.note ?? '').toLowerCase().includes(q);
   });
   // Seleksi ∩ terfilter: pengiriman yang tersembunyi filter/pencarian tidak ikut hapus/approve/WA massal.
-  const selectedShipments = new Set([...selectedShipmentsRaw].filter(id => filteredShipments.some(s => s.id === id)));
+  const filteredShipmentsIds = new Set(filteredShipments.map(x => x.id));
+  const selectedShipments = new Set([...selectedShipmentsRaw].filter(id => filteredShipmentsIds.has(id)));
   const totalShipmentPages = Math.max(1, Math.ceil(filteredShipments.length / shipmentPageSize));
   const safeShipmentPage   = Math.min(shipmentPage, totalShipmentPages);
   const paginatedShipments = filteredShipments.slice((safeShipmentPage - 1) * shipmentPageSize, safeShipmentPage * shipmentPageSize);

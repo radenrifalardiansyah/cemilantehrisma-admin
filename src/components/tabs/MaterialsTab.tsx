@@ -21,6 +21,8 @@ import NumberInput from '@/components/NumberInput';
 import Tooltip from '@/components/Tooltip';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -43,11 +45,12 @@ import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -253,7 +256,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
   const [materialPage,     setMaterialPage]     = useState(1);
   const [materialPageSize, setMaterialPageSize] = useState(10);
   const [materialView, setMaterialView] = useViewMode('materials');
-  const [selectedMaterials, setSelectedMaterials] = useState<Set<string>>(new Set());
+  const [selectedMaterialsRaw, setSelectedMaterials] = useState<Set<string>>(new Set());
   const [bulkDeletingMaterials, setBulkDeletingMaterials] = useState(false);
   const [exportingMaterials, setExportingMaterials] = useState(false);
   const [exportingMaterialsPdf, setExportingMaterialsPdf] = useState(false);
@@ -668,6 +671,9 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
   const paginatedMaterials = filteredMaterials.slice((materialSafePage - 1) * materialPageSize, materialSafePage * materialPageSize);
   const goMaterialPage    = (p: number) => setMaterialPage(Math.max(1, Math.min(p, materialTotalPages)));
   const resetMaterialPage = () => setMaterialPage(1);
+  // Aksi massal = seleksi ∩ terfilter: centang yang tersembunyi oleh pencarian/filter tidak ikut terhapus.
+  const filteredMaterialsIds = new Set(filteredMaterials.map(x => x.id));
+  const selectedMaterials = new Set([...selectedMaterialsRaw].filter(id => filteredMaterialsIds.has(id)));
 
   // Datang dari klik "Lihat" di modal detail notifikasi (stock_low) — buka & sorot bahan baku itu.
   useEffect(() => {
@@ -793,13 +799,15 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
   const afterPay = async () => { await loadPurchases(); refetchBalances(); bumpData('procurement', 'materials-tab'); bumpData('wallets', 'materials-tab'); setPayablesKey(k => k + 1); };
 
   // Baris info hutang (sisa + jatuh tempo) di riwayat pembelian; hanya untuk pembelian belum lunas yang tidak dibatalkan.
-  const debtInfo = (p: Purchase, center = false) => {
+  const debtText = (p: Purchase) => {
     if (p.voided || p.paymentStatus !== 'belum_lunas') return null;
+    return `Sisa ${formatRp(p.remaining ?? p.total)}${(p.paidAmount ?? 0) > 0 ? ` · dibayar ${formatRp(p.paidAmount ?? 0)}` : ''}${p.dueDate ? ` · jatuh tempo ${formatDueDate(p.dueDate)}` : ''}`;
+  };
+  const debtInfo = (p: Purchase, center = false) => {
+    const text = debtText(p);
+    if (!text) return null;
     return (
-      <p className={`text-xs mt-0.5 ${center ? 'text-center' : ''}`} style={{ color: 'var(--text-secondary)' }}>
-        Sisa {formatRp(p.remaining ?? p.total)}{(p.paidAmount ?? 0) > 0 ? ` · dibayar ${formatRp(p.paidAmount ?? 0)}` : ''}
-        {p.dueDate ? ` · jatuh tempo ${formatDueDate(p.dueDate)}` : ''}
-      </p>
+      <p className={`text-xs mt-0.5 ${center ? 'text-center' : ''}`} style={{ color: 'var(--text-secondary)' }}>{text}</p>
     );
   };
 
@@ -915,7 +923,7 @@ ${pdfUrl}`.trim();
   const [purchasePage,     setPurchasePage]     = useState(1);
   const [purchasePageSize, setPurchasePageSize] = useState(10);
   const [purchaseView, setPurchaseView] = useViewMode('material-purchases');
-  const [selectedPurchases, setSelectedPurchases] = useState<Set<string>>(new Set());
+  const [selectedPurchasesRaw, setSelectedPurchases] = useState<Set<string>>(new Set());
   const [bulkDeletingPurchases, setBulkDeletingPurchases] = useState(false);
   const [exportingPurchases, setExportingPurchases] = useState(false);
   const [exportingPurchasesPdf, setExportingPurchasesPdf] = useState(false);
@@ -1268,6 +1276,8 @@ ${pdfUrl}`.trim();
   const paginatedPurchases = filteredPurchases.slice((purchaseSafePage - 1) * purchasePageSize, purchaseSafePage * purchasePageSize);
   const goPurchasePage    = (p: number) => setPurchasePage(Math.max(1, Math.min(p, purchaseTotalPages)));
   const resetPurchasePage = () => setPurchasePage(1);
+  const filteredPurchasesIds = new Set(filteredPurchases.map(x => x.id));
+  const selectedPurchases = new Set([...selectedPurchasesRaw].filter(id => filteredPurchasesIds.has(id)));
 
   const togglePurchasePageAll = () => {
     const pageIds     = paginatedPurchases.map(p => p.id);
@@ -1295,6 +1305,8 @@ ${pdfUrl}`.trim();
   }, [materialsLoading, purchasesLoading]);
   // Sidebar jendela: 4 sub-tab, tanpa badge hutang (tak ada sumber andal tanpa fetch tambahan: panel Hutang memuat datanya sendiri).
   // onSelect = setSubTab seperti pill. Dipanggil sebelum early return. openSubTab dari luar tetap lewat state subTab.
+  const finderMat = useFinderList(materialView);
+  const finderPur = useFinderList(purchaseView);
   const sections = useWindowSections({
     label: 'Sub-menu Bahan Baku',
     groups: [{ id: 'bahan', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon as SectionIcon })) }],
@@ -1302,6 +1314,147 @@ ${pdfUrl}`.trim();
   });
 
   if (!booted) return <PageLoader />;
+
+  // ── Kolom daftar Finder/Explorer (hanya dipakai bila finderMat/finderPur aktif: jendela berchrome + tampilan Tabel). Handler/aksi sama dengan markup lama. ──
+  // Bahan baku: info penting (nama, badge Stok Menipis, stok, rata-rata) ada di sel Bahan Baku, tak ada kolom yang disembunyikan.
+  // Lebar minimum (semua set sama): 24+28+160+100+96 + 4*8 gap + 20 padding = 460px (<560). Tombol aksi terbanyak per baris: 3 (3*28+2*4=92 <= 96).
+  const materialColumns: FinderColumn<RawMaterial>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: m => <Checkbox checked={selectedMaterials.has(m.id)} onChange={() => toggleSelectMaterial(m.id)} label={`Pilih bahan baku ${m.name}`} /> },
+    { key: 'no', header: 'No', width: '28px', cell: (_m, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(materialSafePage - 1) * (Number.isFinite(materialPageSize) ? materialPageSize : 0) + i + 1}</span> },
+    { key: 'name', header: 'Bahan Baku', width: 'minmax(160px, 1fr)', cell: m => (
+      <div className="min-w-0" ref={el => { materialRowRefs.current[m.id] = el; }}>
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="font-semibold truncate min-w-0" title={m.name}>{m.name}</span>
+          {isLowStock(m) && (
+            <span className="flex-shrink-0 inline-flex">
+              <Tooltip label={`Batas minimum ${m.minStock} ${m.unit}`}>
+                <span className="badge badge-amber text-[10px]">Stok Menipis</span>
+              </Tooltip>
+            </span>
+          )}
+        </div>
+        <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Stok ${formatQty(m.stockQty)} ${m.unit} · Rata-rata ${formatRp(m.avgCost)}/${m.unit}`}>
+          Stok {formatQty(m.stockQty)} {m.unit} · Rata-rata {formatRp(m.avgCost)}/{m.unit}
+        </div>
+      </div>
+    ) },
+    { key: 'value', header: 'Nilai Stok', width: '100px', align: 'right', cell: m => <span className="font-bold tabular" style={{ color: 'var(--accent-dark)' }}>{formatRp(roundQty(m.stockQty) * m.avgCost)}</span> },
+    { key: 'act', srLabel: 'Aksi', width: '96px', cell: m => (
+      <div className="flex items-center gap-1">
+        <Tooltip label="Koreksi Stok/Harga">
+          <button aria-label="Koreksi Stok/Harga" onClick={() => openAdjust(m)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            <Wrench size={12} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Edit">
+          <button aria-label="Edit" onClick={() => openEditM(m)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            <Pencil size={12} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button aria-label="Hapus" onClick={() => deleteMaterial(m)} disabled={deletingMId === m.id} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+            {deletingMId === m.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
+
+  // Pembelian: supplier + badge status (Dibatalkan/Belum lunas/Sebagian), tanggal + badge GR, sisa hutang, barang, alasan batal semuanya di sel Pembelian; Total terpisah dan selalu tampil.
+  // Kolom Aksi membungkus (flex-wrap) ke 2 baris: tombol terbanyak 9 (Bayar, Tandai Lunas, Riwayat/PDF/WA/Edit/Hapus/Batalkan, Riwayat perubahan, Detail) = ~372px > 200px.
+  // Lebar minimum (semua set sama): 24+28+150+96+200 + 4*8 gap + 20 padding = 550px (<560).
+  const purchaseColumns: FinderColumn<Purchase>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: p => <Checkbox checked={selectedPurchases.has(p.id)} onChange={() => toggleSelectPurchase(p.id)} label={`Pilih pembelian ${p.supplierName || 'Tanpa nama'} ${p.date ? formatDateDisplay(p.date) : formatDate(p.createdAt?.seconds)}`} /> },
+    { key: 'no', header: 'No', width: '28px', cell: (_p, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(purchaseSafePage - 1) * (Number.isFinite(purchasePageSize) ? purchasePageSize : 0) + i + 1}</span> },
+    { key: 'main', header: 'Pembelian', width: 'minmax(150px, 1fr)', cell: p => {
+      const debt = debtText(p);
+      const itemsText = p.items.map(it => `${it.materialName} (${it.qty} ${it.unit})`).join(', ');
+      const dateText = p.date ? formatDateDisplay(p.date) : formatDate(p.createdAt?.seconds);
+      return (
+        <div className="min-w-0 py-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={p.supplierName || 'Tanpa nama'} style={{ textDecoration: p.voided ? 'line-through' : undefined }}>{p.supplierName || 'Tanpa nama'}</span>
+            {p.voided && <span className="badge badge-gray text-[10px] flex-shrink-0">Dibatalkan</span>}
+            {!p.voided && p.paymentStatus === 'belum_lunas' && <span className={`badge ${p.paymentState === 'sebagian' ? 'badge-blue' : 'badge-amber'} text-[10px] flex-shrink-0`}>{PAYMENT_STATE_LABEL[p.paymentState ?? 'belum_lunas']}</span>}
+          </div>
+          <div className="flex items-center gap-1 min-w-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            <span className="truncate min-w-0">{dateText}</span>
+            {p.grId && <span className="badge badge-blue text-[10px] flex-shrink-0" title="Pembelian ini dibuat dari Penerimaan Barang — ubah/batalkan lewat menu Penerimaan (GR)">dari {p.poNumber ?? 'PO'} · {p.grNumber ?? 'GR'}</span>}
+          </div>
+          {debt && <div className="truncate text-[11px]" style={{ color: 'var(--text-secondary)' }} title={debt}>{debt}</div>}
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-secondary)' }} title={itemsText}>{itemsText}</div>
+          {p.voided && p.voidNote && <div className="truncate text-[11px] italic" style={{ color: 'var(--text-muted)' }} title={`Alasan batal: ${p.voidNote}`}>Alasan batal: {p.voidNote}</div>}
+        </div>
+      );
+    } },
+    { key: 'total', header: 'Total', width: '96px', align: 'right', cell: p => <span className="font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(p.total)}</span> },
+    { key: 'act', srLabel: 'Aksi', width: '200px', cell: p => (
+      <div className="flex flex-wrap items-center justify-end gap-1 py-1 max-w-full">
+        {!p.voided && (
+          <>
+            {p.paymentStatus === 'belum_lunas' && canEdit && (
+              <button onClick={() => openPay(p)} className="btn-ghost px-2.5 py-1 text-xs font-semibold" style={{ color: 'var(--accent)' }}>Bayar</button>
+            )}
+            {p.paymentStatus === 'belum_lunas' && (
+              <button onClick={() => markPurchaseLunas(p.id)} disabled={markingPurchaseId === p.id}
+                className="btn-ghost px-2.5 py-1 text-xs font-semibold" style={{ color: 'var(--success)' }}>
+                {markingPurchaseId === p.id ? <Loader2 size={12} className="animate-spin" /> : 'Tandai Lunas'}
+              </button>
+            )}
+            {p.paymentStatus === 'lunas' && (p.paidAmount ?? 0) > 0 && (
+              <Tooltip label="Riwayat pembayaran">
+                <button onClick={() => openPay(p)} aria-label="Riwayat pembayaran"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}>
+                  <History size={12} />
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip label="Download PDF nota">
+              <button aria-label="Download PDF nota" onClick={() => printPurchasePdf(p)} disabled={printingPurchasePdfId === p.id}
+                className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+                {printingPurchasePdfId === p.id ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
+              </button>
+            </Tooltip>
+            <Tooltip label="Kirim nota via WhatsApp">
+              <button aria-label="Kirim nota via WhatsApp" onClick={() => sendPurchaseWhatsApp(p)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--success)' }}>
+                <MessageCircle size={12} />
+              </button>
+            </Tooltip>
+            {!p.grId && (
+              <Tooltip label="Edit">
+                <button aria-label="Edit" onClick={() => openEditPurchase(p)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}>
+                  <Pencil size={12} />
+                </button>
+              </Tooltip>
+            )}
+            {!p.grId && (
+              <Tooltip label="Hapus">
+                <button aria-label="Hapus" onClick={() => deletePurchase(p)} disabled={deletingPurchaseId === p.id}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+                  {deletingPurchaseId === p.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                </button>
+              </Tooltip>
+            )}
+            {!p.grId && (
+              <Tooltip label="Batalkan pembelian">
+                <button aria-label="Batalkan pembelian" onClick={() => voidPurchase(p)} disabled={voidingPurchaseId === p.id}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+                  {voidingPurchaseId === p.id ? <Loader2 size={12} className="animate-spin" /> : <Ban size={12} />}
+                </button>
+              </Tooltip>
+            )}
+          </>
+        )}
+        <RecordHistoryButton open={purchaseHistoryId === p.id} onToggle={() => togglePurchaseHistory(p.id)} />
+        <Tooltip label="Lihat Detail">
+          <button aria-label="Lihat Detail" aria-expanded={expandedPurchaseId === p.id} onClick={() => setExpandedPurchaseId(c => c === p.id ? null : p.id)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            <ChevronRight size={12} style={{ transform: expandedPurchaseId === p.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
 
   return (
     <div className="flex flex-col h-full">
@@ -1340,7 +1493,7 @@ ${pdfUrl}`.trim();
                   <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
                   <input
                     value={materialSearch}
-                    onChange={e => { setMaterialSearch(e.target.value); resetMaterialPage(); }}
+                    onChange={e => { setMaterialSearch(e.target.value); resetMaterialPage(); setSelectedMaterials(new Set()); }}
                     className="input text-sm w-full"
                     style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                     placeholder="Cari nama bahan baku…"
@@ -1349,7 +1502,7 @@ ${pdfUrl}`.trim();
               )}
               {materials.length > 0 && (
                 <button aria-pressed={materialOnlyInStock} aria-label="Hanya yang ada stok"
-                  onClick={() => { setMaterialOnlyInStock(v => !v); resetMaterialPage(); }}
+                  onClick={() => { setMaterialOnlyInStock(v => !v); resetMaterialPage(); setSelectedMaterials(new Set()); }}
                   className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
                   style={{
                     height: HEADER_BTN_H,
@@ -1408,6 +1561,7 @@ ${pdfUrl}`.trim();
                       checked={paginatedMaterials.every(m => selectedMaterials.has(m.id))}
                       indeterminate={paginatedMaterials.some(m => selectedMaterials.has(m.id)) && !paginatedMaterials.every(m => selectedMaterials.has(m.id))}
                       onChange={toggleMaterialPageAll}
+                      label={finderMat ? 'Pilih semua di halaman ini' : undefined}
                     />
                     <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                       {selectedMaterials.size > 0 ? `${selectedMaterials.size} dipilih` : `${paginatedMaterials.length} bahan baku di halaman ini`}
@@ -1419,6 +1573,9 @@ ${pdfUrl}`.trim();
                   <div className="card py-12 text-center">
                     <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada bahan baku yang cocok.</p>
                   </div>
+                ) : finderMat ? (
+                  <FinderList label="Daftar bahan baku" style={finderMat} rows={paginatedMaterials} rowKey={m => m.id} columns={materialColumns}
+                    rowState={m => ({ selected: selectedMaterials.has(m.id) || highlightedMaterialId === m.id })} />
                 ) : materialView === 'table' ? (
                   <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                     {paginatedMaterials.map((m, idx) => {
@@ -1615,7 +1772,7 @@ ${pdfUrl}`.trim();
                       <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
                       <input
                         value={purchaseSearch}
-                        onChange={e => { setPurchaseSearch(e.target.value); resetPurchasePage(); }}
+                        onChange={e => { setPurchaseSearch(e.target.value); resetPurchasePage(); setSelectedPurchases(new Set()); }}
                         className="input text-sm w-full"
                         style={{ paddingLeft: 38, height: HEADER_BTN_H }}
                         placeholder="Cari nama supplier…"
@@ -1671,6 +1828,7 @@ ${pdfUrl}`.trim();
                         checked={paginatedPurchases.every(p => selectedPurchases.has(p.id))}
                         indeterminate={paginatedPurchases.some(p => selectedPurchases.has(p.id)) && !paginatedPurchases.every(p => selectedPurchases.has(p.id))}
                         onChange={togglePurchasePageAll}
+                        label={finderPur ? 'Pilih semua di halaman ini' : undefined}
                       />
                       <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                         {selectedPurchases.size > 0 ? `${selectedPurchases.size} dipilih` : `${paginatedPurchases.length} pembelian di halaman ini`}
@@ -1682,6 +1840,15 @@ ${pdfUrl}`.trim();
                     <div className="card py-10 text-center">
                       <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada pembelian yang cocok.</p>
                     </div>
+                  ) : finderPur ? (
+                    <FinderList label="Daftar pembelian bahan baku" style={finderPur} rows={paginatedPurchases} rowKey={p => p.id} columns={purchaseColumns}
+                      rowState={p => ({ selected: selectedPurchases.has(p.id), dim: !!p.voided })}
+                      detail={p => (expandedPurchaseId === p.id || purchaseHistoryId === p.id) ? (
+                        <>
+                          {expandedPurchaseId === p.id && <PurchaseDetail p={p} />}
+                          {purchaseHistoryId === p.id && <RecordHistoryPanel creds={creds} entity="material-purchases" entityId={p.id} />}
+                        </>
+                      ) : null} />
                   ) : purchaseView === 'table' ? (
                     <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                       {paginatedPurchases.map((p, idx) => {

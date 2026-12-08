@@ -9,6 +9,8 @@ import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import ViewToggle from '@/components/ViewToggle';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useViewMode } from '@/lib/useViewMode';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import { exportSheet, downloadPoTemplate, parsePoExcel } from '@/components/tabs/purchase-flow-io';
 import PurchaseDocPDF, { PurchaseDocBundle } from '@/lib/pdf/PurchaseDocPDF';
 import { poToDocData, grToDocData } from '@/lib/pdf/purchase-doc-data';
@@ -83,9 +85,10 @@ const normalizePhone = (raw: string) => {
 };
 const MAX_PRINT = 50; // batas dokumen per cetak gabungan — PDF dirender di browser
 
-function Checkbox({ checked, indeterminate, onChange }: { checked: boolean; indeterminate?: boolean; onChange: () => void }) {
+function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{ background: checked || indeterminate ? 'var(--accent)' : 'transparent', borderColor: checked || indeterminate ? 'var(--accent)' : 'var(--border)' }}
@@ -497,6 +500,8 @@ ${pdfUrl}`.trim();
   const [grView, setGrView] = useViewMode('goods-receipts');
   const mode = view === 'po' ? poView : grView;
   const setMode = view === 'po' ? setPoView : setGrView;
+  // Daftar Finder/Explorer: jendela desktop berchrome + tampilan Tabel (PO dan GR memakai toggle masing-masing; keduanya ikut mode aktif). Selain itu null = markup lama.
+  const finder = useFinderList(mode);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selPo, setSelPo] = useState<Set<string>>(new Set());
@@ -663,30 +668,34 @@ ${pdfUrl}`.trim();
   const Spin = () => <Loader2 size={12} className="animate-spin" />;
 
   // Tombol aksi per baris — dipakai bersama oleh tampilan Tabel dan Kartu.
-  const poActions = (p: Po) => {
+  // compact (daftar Finder): tombol bertulisan (Buat GR, Approve, Edit) jadi tombol ikon berlabel aria agar kolom Aksi muat; kelas/gaya lama dipertahankan saat tidak compact.
+  const txtBtn = 'btn-ghost px-2.5 py-1 text-xs font-semibold flex items-center gap-1';
+  const poActions = (p: Po, compact = false) => {
     const canGr = p.status === 'disetujui' || p.status === 'terkirim' || p.status === 'diterima_sebagian';
     return (
       <>
         {canGr && (
-          <button onClick={() => createGr(p)} disabled={busyId === `gr-${p.id}`} className="btn-ghost px-2.5 py-1 text-xs font-semibold flex items-center gap-1" style={{ color: 'var(--accent)' }}>
-            {busyId === `gr-${p.id}` ? <Spin /> : <PackageCheck size={12} />} Buat GR
+          <button onClick={() => createGr(p)} disabled={busyId === `gr-${p.id}`} aria-label={compact ? 'Buat GR' : undefined} title={compact ? 'Buat GR' : undefined}
+            className={compact ? iconBtn : txtBtn} style={compact ? { background: 'var(--surface-2)', color: 'var(--accent)' } : { color: 'var(--accent)' }}>
+            {busyId === `gr-${p.id}` ? <Spin /> : <PackageCheck size={12} />}{compact ? null : ' Buat GR'}
           </button>
         )}
         {p.status !== 'batal' && (
           <Tooltip label="Download PDF PO">
-            <button onClick={() => poPdf(p)} disabled={busyId === `po-${p.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            <button onClick={() => poPdf(p)} aria-label={compact ? 'Download PDF PO' : undefined} disabled={busyId === `po-${p.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
               {busyId === `po-${p.id}` ? <Spin /> : <PdfIcon size={12} />}
             </button>
           </Tooltip>
         )}
         {p.status === 'draft' && canApprovePo && (
-          <button onClick={() => approvePo(p)} disabled={busyId === `apr-${p.id}`} className="btn-ghost px-2.5 py-1 text-xs font-semibold flex items-center gap-1" style={{ color: 'var(--success)' }}>
-            {busyId === `apr-${p.id}` ? <Spin /> : <Check size={12} />} Approve
+          <button onClick={() => approvePo(p)} disabled={busyId === `apr-${p.id}`} aria-label={compact ? 'Approve PO' : undefined} title={compact ? 'Approve PO' : undefined}
+            className={compact ? iconBtn : txtBtn} style={compact ? { background: 'var(--surface-2)', color: 'var(--success)' } : { color: 'var(--success)' }}>
+            {busyId === `apr-${p.id}` ? <Spin /> : <Check size={12} />}{compact ? null : ' Approve'}
           </button>
         )}
         {p.status !== 'batal' && p.status !== 'draft' && (
           <Tooltip label="Kirim PO ke supplier via WhatsApp">
-            <button onClick={() => sendPoWhatsApp(p)} disabled={busyId === `wa-${p.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--success)' }}>
+            <button onClick={() => sendPoWhatsApp(p)} aria-label={compact ? 'Kirim PO ke supplier via WhatsApp' : undefined} disabled={busyId === `wa-${p.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--success)' }}>
               {busyId === `wa-${p.id}` ? <Spin /> : <MessageCircle size={12} />}
             </button>
           </Tooltip>
@@ -698,7 +707,7 @@ ${pdfUrl}`.trim();
         )}
         {p.status === 'draft' && (
           <Tooltip label="Hapus PO">
-            <button onClick={() => deletePo(p)} disabled={busyId === `del-${p.id}`} className={iconBtn} style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+            <button onClick={() => deletePo(p)} aria-label={compact ? 'Hapus PO' : undefined} disabled={busyId === `del-${p.id}`} className={iconBtn} style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
               {busyId === `del-${p.id}` ? <Spin /> : <Trash2 size={12} />}
             </button>
           </Tooltip>
@@ -722,26 +731,27 @@ ${pdfUrl}`.trim();
       </>
     );
   };
-  const grActions = (g: Gr) => (
+  const grActions = (g: Gr, compact = false) => (
     <>
       {g.status === 'draft' && (
-        <button onClick={() => openEditGr(g)} className="btn-ghost px-2.5 py-1 text-xs font-semibold flex items-center gap-1" style={{ color: 'var(--accent)' }}>
-          <Pencil size={12} /> {canApprove ? 'Periksa & Approve' : 'Edit'}
+        <button onClick={() => openEditGr(g)} aria-label={compact ? (canApprove ? 'Periksa & Approve' : 'Edit GR') : undefined} title={compact ? (canApprove ? 'Periksa & Approve' : 'Edit GR') : undefined}
+          className={compact ? iconBtn : txtBtn} style={compact ? { background: 'var(--surface-2)', color: 'var(--accent)' } : { color: 'var(--accent)' }}>
+          <Pencil size={12} />{compact ? null : <> {canApprove ? 'Periksa & Approve' : 'Edit'}</>}
         </button>
       )}
       <Tooltip label="Download PDF GR">
-        <button onClick={() => grPdf(g, 'gr')} disabled={busyId === `gr-${g.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+        <button onClick={() => grPdf(g, 'gr')} aria-label={compact ? 'Download PDF GR' : undefined} disabled={busyId === `gr-${g.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
           {busyId === `gr-${g.id}` ? <Spin /> : <PdfIcon size={12} />}
         </button>
       </Tooltip>
       <Tooltip label="Download PDF DO (surat penerimaan)">
-        <button onClick={() => grPdf(g, 'do')} disabled={busyId === `do-${g.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+        <button onClick={() => grPdf(g, 'do')} aria-label={compact ? 'Download PDF DO' : undefined} disabled={busyId === `do-${g.id}`} className={iconBtn} style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
           {busyId === `do-${g.id}` ? <Spin /> : <PdfIcon size={12} />}
         </button>
       </Tooltip>
       {g.status === 'draft' && (
         <Tooltip label="Hapus GR draft">
-          <button onClick={() => deleteGr(g)} disabled={busyId === `del-${g.id}`} className={iconBtn} style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+          <button onClick={() => deleteGr(g)} aria-label={compact ? 'Hapus GR draft' : undefined} disabled={busyId === `del-${g.id}`} className={iconBtn} style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
             {busyId === `del-${g.id}` ? <Spin /> : <Trash2 size={12} />}
           </button>
         </Tooltip>
@@ -788,6 +798,49 @@ ${pdfUrl}`.trim();
   if (!loaded[view]) return <PageLoader />;
 
   const isEmpty = view === 'po' ? pos.length === 0 : grs.length === 0;
+
+  // Kolom daftar Finder/Explorer. Handler/aksi sama dengan baris lama (poActions/grActions compact). Info penting (nomor, status, supplier, tanggal)
+  // ada di sel utama sebagai baris kedua, bukan kolom yang disembunyikan; hanya 'Barang' (ada juga di detail) yang hilang di lebar sempit.
+  const docSub = { color: 'var(--text-muted)' } as const;
+  const poColumns: FinderColumn<Po>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: p => <Checkbox checked={selPo.has(p.id)} onChange={() => toggleSel(p.id)} label={`Pilih PO ${p.poNumber}`} /> },
+    { key: 'doc', header: 'Purchase Order', width: 'minmax(150px, 2fr)', cell: p => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold truncate min-w-0" title={p.poNumber} style={{ color: 'var(--text-primary)' }}>{p.poNumber}</span>
+          <span className={`badge ${PO_BADGE[p.status].cls} flex-shrink-0`}>{PO_BADGE[p.status].label}</span>
+        </div>
+        <span className="text-[11px] truncate block" style={docSub}
+          title={`${p.supplierName} · ${formatDateDisplay(p.date)}${p.expectedDate ? ` · tiba ${formatDateDisplay(p.expectedDate)}` : ''}`}>
+          {p.supplierName} · {formatDateDisplay(p.date)}{p.expectedDate ? ` · tiba ${formatDateDisplay(p.expectedDate)}` : ''}
+        </span>
+        {p.status === 'batal' && p.cancelNote && <span className="text-[11px] truncate block italic" style={docSub} title={p.cancelNote}>Alasan batal: {p.cancelNote}</span>}
+      </div>
+    ) },
+    { key: 'items', header: 'Barang', width: 'minmax(130px, 1.6fr)', hideBelow: 'lg', cell: p => <span className="truncate block" title={poItemsText(p)} style={{ color: 'var(--text-secondary)' }}>{poItemsText(p)}</span> },
+    { key: 'total', header: 'Total', width: '104px', align: 'right', cell: p => <span className="font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(p.total)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '220px', cell: p => <div className="flex items-center justify-end gap-1">{poActions(p, true)}</div> },
+  ];
+  const grColumns: FinderColumn<Gr>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: g => <Checkbox checked={selGr.has(g.id)} onChange={() => toggleSel(g.id)} label={`Pilih GR ${g.grNumber}`} /> },
+    { key: 'doc', header: 'Penerimaan Barang', width: 'minmax(150px, 2fr)', cell: g => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold truncate min-w-0" title={g.grNumber} style={{ color: 'var(--text-primary)' }}>{g.grNumber}</span>
+          <span className="text-[11px] truncate min-w-0 font-semibold" title={g.doNumber} style={docSub}>/ {g.doNumber}</span>
+          <span className={`badge ${GR_BADGE[g.status].cls} flex-shrink-0`}>{GR_BADGE[g.status].label}</span>
+        </div>
+        <span className="text-[11px] truncate block" style={docSub} title={`${g.supplierName} · dari ${g.poNumber} · ${formatDateDisplay(g.receivedDate)}`}>
+          {g.supplierName} · dari {g.poNumber} · {formatDateDisplay(g.receivedDate)}
+        </span>
+        <div className="max-w-full overflow-hidden"><GrDebtBadge g={g} /></div>
+        {g.status === 'dibatalkan' && g.cancelNote && <span className="text-[11px] truncate block italic" style={docSub} title={g.cancelNote}>Alasan batal: {g.cancelNote}</span>}
+      </div>
+    ) },
+    { key: 'items', header: 'Barang', width: 'minmax(130px, 1.6fr)', hideBelow: 'lg', cell: g => <span className="truncate block" title={grItemsText(g)} style={{ color: 'var(--text-secondary)' }}>{grItemsText(g)}</span> },
+    { key: 'total', header: 'Total', width: '104px', align: 'right', cell: g => <span className="font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(g.total)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '220px', cell: g => <div className="flex items-center justify-end gap-1">{grActions(g, true)}</div> },
+  ];
 
   // Modal dirender di LUAR pembungkus animate-fade-up: elemen ber-`transform` menjadi acuan posisi
   // `fixed`, sehingga overlay modal di dalamnya terkurung di kotak panel (bukan menutupi layar).
@@ -859,6 +912,7 @@ ${pdfUrl}`.trim();
                 checked={pageIds.length > 0 && pageIds.every(id => selected.has(id))}
                 indeterminate={pageIds.some(id => selected.has(id)) && !pageIds.every(id => selected.has(id))}
                 onChange={togglePageAll}
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {selCount > 0 ? `${selCount} dipilih` : `${pageIds.length} ${view === 'po' ? 'PO' : 'GR'} di halaman ini`}
@@ -879,6 +933,26 @@ ${pdfUrl}`.trim();
         <div className="card py-10 text-center">
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{view === 'po' ? 'Tidak ada PO yang cocok.' : 'Tidak ada GR yang cocok.'}</p>
         </div>
+      ) : finder ? (
+        view === 'po' ? (
+          <FinderList label="Daftar Purchase Order" style={finder} rows={pagedPos} rowKey={p => p.id} columns={poColumns}
+            rowState={p => ({ selected: selPo.has(p.id), dim: p.status === 'batal' })}
+            detail={p => (expandedId === p.id || historyId === p.id) ? (
+              <>
+                {expandedId === p.id && <PoDetail p={p} />}
+                {historyId === p.id && <RecordHistoryPanel creds={creds} entity="purchase-orders" entityId={p.id} />}
+              </>
+            ) : null} />
+        ) : (
+          <FinderList label="Daftar Penerimaan Barang" style={finder} rows={pagedGrs} rowKey={g => g.id} columns={grColumns}
+            rowState={g => ({ selected: selGr.has(g.id), dim: g.status === 'dibatalkan' })}
+            detail={g => (expandedId === g.id || historyId === g.id) ? (
+              <>
+                {expandedId === g.id && <GrDetail g={g} walletLabel={walletOptions.find(w => w.value === g.walletId)?.label} />}
+                {historyId === g.id && <RecordHistoryPanel creds={creds} entity="goods-receipts" entityId={g.id} />}
+              </>
+            ) : null} />
+        )
       ) : mode === 'table' ? (
         <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
           {view === 'po' ? pagedPos.map((p, idx) => (

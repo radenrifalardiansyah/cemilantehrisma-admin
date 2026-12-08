@@ -78,8 +78,8 @@ const KNOWN_OVERFLOW = new Set<string>([]);
 const files = readdirSync(tabsDir).filter(f => /Tab\.tsx$/.test(f)).filter(f => readFileSync(join(tabsDir, f), 'utf8').includes('<FinderList') || /FinderColumn<.*\[\] = \[/.test(readFileSync(join(tabsDir, f), 'utf8')));
 
 describe('FinderList: total lebar minimum kolom muat di batas bawah tiap rentang kontainer (gap/padding efektif dari desktop.css)', () => {
-  it('semua tab yang memakai FinderList terdeteksi (14 tab)', () => {
-    expect(files.sort()).toEqual(['CategoriesTab.tsx', 'ConsignmentTab.tsx', 'CustomersTab.tsx', 'ExpensesTab.tsx', 'IncomeTab.tsx', 'NotificationsTab.tsx', 'OrdersTab.tsx', 'ProductsTab.tsx', 'ResellersTab.tsx', 'ReviewsTab.tsx', 'StockTab.tsx', 'SuppliersTab.tsx', 'UsersTab.tsx', 'WalletsTab.tsx']);
+  it('semua tab yang memakai FinderList terdeteksi (16 tab)', () => {
+    expect(files.sort()).toEqual(['CategoriesTab.tsx', 'ConsignmentTab.tsx', 'CustomersTab.tsx', 'ExpensesTab.tsx', 'HistoryTab.tsx', 'IncomeTab.tsx', 'MaterialsTab.tsx', 'NotificationsTab.tsx', 'OrdersTab.tsx', 'ProductsTab.tsx', 'ResellersTab.tsx', 'ReviewsTab.tsx', 'StockTab.tsx', 'SuppliersTab.tsx', 'UsersTab.tsx', 'WalletsTab.tsx']);
   });
   for (const f of files) {
     const sets = columnSets(readFileSync(join(tabsDir, f), 'utf8'));

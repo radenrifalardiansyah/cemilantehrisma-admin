@@ -8,6 +8,8 @@ import PageSizeSelect from '@/components/PageSizeSelect';
 import Tooltip from '@/components/Tooltip';
 import ViewToggle from '@/components/ViewToggle';
 import { useViewMode } from '@/lib/useViewMode';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import { HISTORY_ENTITIES, historyEntityLabel } from '@/lib/history-entities';
 import PageLoader from '@/components/PageLoader';
 import {
@@ -60,6 +62,7 @@ export default function HistoryTab({ creds }: { creds: string }) {
   const [pageSize, setPageSize] = useState(20);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [view, setView] = useViewMode('history');
+  const finder = useFinderList(view); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
 
   const [period, setPeriod] = useState<PeriodKey>('7d');
   const [customFrom, setCustomFrom] = useState('');
@@ -145,6 +148,31 @@ export default function HistoryTab({ creds }: { creds: string }) {
 
   if (loading) return <PageLoader />;
 
+  // Kolom daftar Finder/Explorer. Semua info (nama data, aksi, modul, pengguna, waktu) tampil di semua lebar: tak ada kolom hideBelow.
+  const historyColumns: FinderColumn<AuditEntry>[] = [
+    { key: 'doc', header: 'Data', width: 'minmax(170px, 2fr)', cell: e => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold truncate min-w-0" title={e.entityLabel} style={{ color: 'var(--text-primary)' }}>{e.entityLabel}</span>
+          <span className={`badge ${ACTION_META[e.action].badge} text-[10px] flex-shrink-0`}>{ACTION_META[e.action].label}</span>
+        </div>
+        <span className="text-[11px] truncate block" title={`${e.actorUsername} (${e.actorRole})`} style={{ color: 'var(--text-muted)' }}>{e.actorUsername} ({e.actorRole})</span>
+      </div>
+    ) },
+    { key: 'modul', header: 'Modul', width: '140px', cell: e => <span className="truncate block" title={historyEntityLabel(e.entity)} style={{ color: 'var(--text-secondary)' }}>{historyEntityLabel(e.entity)}</span> },
+    { key: 'time', header: 'Waktu', width: '150px', cell: e => <span className="truncate block" title={formatDateTime(e)} style={{ color: 'var(--text-muted)' }}>{formatDateTime(e)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '28px', cell: e => {
+      const expanded = expandedId === e.id;
+      return (
+        <Tooltip label={expanded ? 'Tutup detail' : 'Lihat detail'}>
+          <button aria-label={expanded ? 'Tutup detail' : 'Lihat detail'} onClick={() => toggleExpanded(e.id)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            <ChevronRight size={12} style={{ transform: expanded ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+        </Tooltip>
+      );
+    } },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-5">
 
@@ -203,6 +231,9 @@ export default function HistoryTab({ creds }: { creds: string }) {
         <div className="card py-12 text-center">
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada riwayat yang cocok.</p>
         </div>
+      ) : finder ? (
+        <FinderList label="Daftar riwayat" style={finder} rows={paginated} rowKey={e => e.id} columns={historyColumns}
+          detail={e => expandedId === e.id ? <HistoryEntryDetail entry={e} /> : null} />
       ) : view === 'table' ? (
         <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
           {paginated.map((e, idx) => {

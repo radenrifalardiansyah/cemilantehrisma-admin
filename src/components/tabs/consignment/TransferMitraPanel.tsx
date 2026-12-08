@@ -187,7 +187,8 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
       || t.items.some(it => it.productName.toLowerCase().includes(q));
   });
   // Seleksi ∩ terfilter: transfer yang tersembunyi filter/pencarian tidak ikut approve/hapus massal.
-  const selected = new Set([...selectedRaw].filter(id => filtered.some(t => t.id === id)));
+  const filteredIds = new Set(filtered.map(x => x.id));
+  const selected = new Set([...selectedRaw].filter(id => filteredIds.has(id)));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
