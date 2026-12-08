@@ -1,11 +1,11 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   IdCard, Plus, Pencil, Trash2, X, Check, Loader2, Lock, Search,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, LayoutGrid, UserCog,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -20,11 +20,18 @@ import Tooltip from '@/components/Tooltip';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import type { Role, Action } from '@/types/rbac';
 import PageLoader from '@/components/PageLoader';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 import { HEADER_BTN_H } from '@/lib/ui-constants';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData } from '@/lib/data-sync';
+
+type KindFilter = 'all' | 'custom' | 'system';
+const KIND_LABEL: Record<KindFilter, string> = { all: 'Semua', custom: 'Kustom', system: 'Sistem' };
 
 interface EditState { id: string; name: string; description: string }
 const EMPTY: EditState = { id: '', name: '', description: '' };
@@ -39,11 +46,12 @@ function formatDate(r: Role) {
   return '–';
 }
 
-function Checkbox({ checked, indeterminate, disabled, onChange }: {
-  checked: boolean; indeterminate?: boolean; disabled?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, disabled, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; disabled?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); if (!disabled) onChange(); }}
       disabled={disabled}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors disabled:opacity-30"
@@ -76,6 +84,9 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('roles');
+  const [kind, setKind] = useState<KindFilter>('all');
+  const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting,   setExporting]   = useState(false);
@@ -141,12 +152,12 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} role yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} role yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
     const r = await fetch('/api/roles/bulk-delete', {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: selectedRows.map(r => r.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skippedSystem: number; skippedInUse: number };
@@ -316,10 +327,14 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
     }
   };
 
-  const filtered = roles.filter(r => !search
-    || r.name.toLowerCase().includes(search.toLowerCase())
-    || r.id.toLowerCase().includes(search.toLowerCase())
-    || (r.description ?? '').toLowerCase().includes(search.toLowerCase()));
+  const filtered = roles
+    .filter(r => kind === 'all' || (kind === 'system' ? !!r.isSystem : !r.isSystem))
+    .filter(r => !search
+      || r.name.toLowerCase().includes(search.toLowerCase())
+      || r.id.toLowerCase().includes(search.toLowerCase())
+      || (r.description ?? '').toLowerCase().includes(search.toLowerCase()));
+  // Aksi massal/export "terpilih" hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(r => selected.has(r.id));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -338,6 +353,64 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
     });
   };
 
+  // Isi menu di sidebar jendela: Jenis (Semua / Kustom / Sistem). Hook sebelum return loader (load() menyalakan loading lagi).
+  const systemCount = roles.filter(r => r.isSystem).length;
+  const sectionGroups: SectionGroup[] = [{ id: 'kind', label: 'Jenis', items: (['all', 'custom', 'system'] as const).map(k => ({
+    id: k, label: k === 'all' ? 'Semua role' : KIND_LABEL[k], Icon: k === 'all' ? LayoutGrid : k === 'custom' ? UserCog : Lock,
+    count: loading ? undefined : k === 'all' ? roles.length : k === 'system' ? systemCount : roles.length - systemCount,
+  })) }];
+  const pickSection = (id: string) => { setKind(id as KindFilter); setSelected(new Set()); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Role', groups: sectionGroups, activeId: inChrome ? kind : null, onSelect: pickSection,
+    title: kind === 'all' ? undefined : KIND_LABEL[kind],
+    statusText: loading ? undefined : `${filtered.length} dari ${roles.length} role${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+
+  // Kolom daftar Finder/Explorer. Role (ikon + nama, deskripsi/id) dan aksi tidak pernah disembunyikan; no, tipe, dan tanggal dibuat
+  // hilang bertahap di jendela sempit. Kolom pilih hanya ada bila boleh hapus; role sistem = checkbox nonaktif.
+  const allRoleColumns: FinderColumn<Role>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => (
+      <Tooltip label={r.isSystem ? 'Role sistem tidak dapat dihapus' : (selected.has(r.id) ? 'Batalkan pilihan' : 'Pilih')}>
+        <span><Checkbox label={`Pilih role ${r.name}`} checked={selected.has(r.id)} disabled={!!r.isSystem} onChange={() => toggleSelect(r.id)} /></span>
+      </Tooltip>
+    ) },
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_r, i) => (
+      <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span>
+    ) },
+    { key: 'role', header: 'Role', width: 'minmax(150px, 1fr)', cell: r => (
+      <span className="flex items-center gap-2 min-w-0">
+        <span className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+          {r.isSystem ? <Lock size={13} /> : <IdCard size={13} />}
+        </span>
+        <span className="block min-w-0">
+          <span className="block font-semibold truncate" title={r.name}>{r.name}</span>
+          <span className="block text-[11px] truncate" title={r.description || r.id} style={{ color: 'var(--text-muted)' }}>{r.description || r.id}</span>
+        </span>
+      </span>
+    ) },
+    { key: 'type', header: 'Tipe', width: '64px', hideBelow: 'lg', cell: r => r.isSystem ? <span className="badge badge-gray">Sistem</span> : null },
+    { key: 'created', header: 'Dibuat', width: '92px', hideBelow: 'lg', cell: r => <span className="whitespace-nowrap">{formatDate(r)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '64px', cell: r => (
+      <div className="flex items-center gap-0.5 justify-end">
+        {can('edit') && (
+          <Tooltip label={r.isSystem ? 'Role sistem tidak dapat diubah' : 'Edit'}>
+            <button aria-label={r.isSystem ? `Role sistem ${r.name} tidak dapat diubah` : `Edit role ${r.name}`} onClick={() => openEdit(r)} disabled={!!r.isSystem} className="btn-ghost p-1.5 disabled:opacity-30" style={{ color: 'var(--accent)' }}>
+              <Pencil size={13} />
+            </button>
+          </Tooltip>
+        )}
+        {can('delete') && (
+          <Tooltip label={r.isSystem ? 'Role sistem tidak dapat dihapus' : 'Hapus'}>
+            <button aria-label={r.isSystem ? `Role sistem ${r.name} tidak dapat dihapus` : `Hapus role ${r.name}`} onClick={() => del(r)} disabled={deletingId === r.id || !!r.isSystem} className="btn-ghost p-1.5 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+              {deletingId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+            </button>
+          </Tooltip>
+        )}
+      </div>
+    ) },
+  ];
+  const roleColumns = allRoleColumns.filter(c => c.key !== 'sel' || can('delete'));
+
   if (loading) return <PageLoader />;
 
   return (
@@ -350,7 +423,7 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama, ID, atau deskripsi…"
@@ -383,6 +456,11 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
         </div>
       </div>
 
+      {roles.length > 0 && (
+        <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={kind} onSelect={pickSection}
+          selectLabel="Filter jenis role" activeLabel={KIND_LABEL[kind]} />
+      )}
+
       {roles.length === 0 ? (
         <EmptyAddCard label="Tambah Role" onClick={can('create') ? openNew : undefined} />
       ) : (
@@ -391,13 +469,14 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
           {can('delete') && paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
               <Checkbox
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
                 checked={selectablePage.length > 0 && selectablePage.every(r => selected.has(r.id))}
                 indeterminate={selectablePage.some(r => selected.has(r.id)) && !selectablePage.every(r => selected.has(r.id))}
                 disabled={selectablePage.length === 0}
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} role di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} role di halaman ini`}
               </span>
             </div>
           )}
@@ -406,6 +485,9 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada role yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar role" style={finder} rows={paginated} rowKey={r => r.id} columns={roleColumns}
+              rowState={r => ({ selected: selected.has(r.id) })} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((r, idx) => {
@@ -545,9 +627,9 @@ export default function RolesTab({ creds, can }: RolesTabProps) {
       )}
 
       {/* Bulk action bar */}
-      {can('delete') && selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(roles.filter(r => selected.has(r.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(roles.filter(r => selected.has(r.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {can('delete') && selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 

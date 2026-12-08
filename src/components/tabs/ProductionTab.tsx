@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import ExcelJS from 'exceljs';
 import { cellText, cellNumber } from '@/lib/excel-cell';
 import {
   Factory, Plus, Pencil, Trash2, X, Check, Loader2, RefreshCw, AlertTriangle,
-  Search, ChevronLeft, ChevronRight, Upload,
+  Search, ChevronLeft, ChevronRight, Upload, LayoutGrid, CircleCheck, Shuffle, PackageX,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { pdf } from '@react-pdf/renderer';
@@ -26,6 +26,10 @@ import type { PosProduct } from '@/lib/pos-types';
 import PageLoader from '@/components/PageLoader';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import { DateInput } from '@/components/DateTimeInput';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 const API = '';
 import { HEADER_BTN_H } from '@/lib/ui-constants';
@@ -33,11 +37,12 @@ import { formatRp } from '@/lib/format';
 import Modal from '@/components/Modal';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -296,6 +301,8 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
   const [page,     setPage]     = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [view, setView] = useViewMode('production');
+  const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const toggleHistory = (id: string) => setHistoryId(cur => cur === id ? null : id);
@@ -641,6 +648,83 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
     .map(m => ({ value: m.id, label: m.name, sublabel: `Stok ${formatQty(m.stockQty)} ${m.unit}` }));
   const fieldLabel: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 5, display: 'block' };
 
+  // Isi menu di sidebar jendela: status stok. Angka dari hasil pencarian (sama dengan chip), disembunyikan saat muatan awal.
+  // Hook ini WAJIB dipanggil sebelum return loader di bawah.
+  const initialLoading = batchesLoading && batches.length === 0;
+  const SECTION_ICON: Record<StockFilter, typeof LayoutGrid> = { all: LayoutGrid, available: CircleCheck, mixed: Shuffle, closed: PackageX };
+  const sectionGroups: SectionGroup[] = [{ id: 'stock', label: 'Status stok', items: STOCK_FILTERS.map(f => ({
+    id: f.key, label: f.label, Icon: SECTION_ICON[f.key], count: initialLoading ? undefined : stockCounts[f.key],
+  })) }];
+  const activeFilterLabel = STOCK_FILTERS.find(f => f.key === stockFilter)!.label;
+  const pickSection = (id: string) => { setStockFilter(id as StockFilter); setSelected(new Set()); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Produksi', groups: sectionGroups, activeId: inChrome ? stockFilter : null, onSelect: pickSection,
+    title: stockFilter === 'all' ? undefined : activeFilterLabel,
+    statusText: initialLoading ? undefined : `${filteredBatches.length} dari ${batches.length} batch${selected.size > 0 ? ` · ${selected.size} dipilih` : ''}`,
+  });
+
+  // Kolom daftar Finder/Explorer. Sel 24px: batch yang stoknya habis tidak bisa dipilih, jadi diberi spacer selebar checkbox.
+  // Anggaran (tes finderList.css): <=560 dan 561-760 = 24+150+112+72+124 (+gap/padding) = 534; >760 = +32 (No) +130 (Biaya) = 712.
+  // Status 'Tercampur Produksi Lain' tetap penuh di title/aria-label; teks dipotong (ellipsis) di lebar sempit.
+  const productionColumns: FinderColumn<ProductionBatch>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: b => b.closed
+      ? <span className="block w-[18px] h-[18px]" aria-hidden="true" />
+      : <Checkbox label={`Pilih batch ${batchOutputs(b).map(o => o.productName).join(' & ')}`} checked={selected.has(b.id)} onChange={() => toggleSelect(b.id)} /> },
+    { key: 'no', header: 'No', width: '32px', align: 'right', hideBelow: 'lg', cell: (_b, i) => (
+      <span className="tabular" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span>
+    ) },
+    { key: 'product', header: 'Produk', width: 'minmax(150px, 1fr)', cell: b => {
+      const name = batchOutputs(b).map(o => o.productName).join(' & ');
+      const lock = isEditableBatch(b) && !b.closed ? null : b.closed ? 'Stok sudah habis' : 'Data lama';
+      return (
+        <span className="block min-w-0 leading-tight">
+          <span className="block font-semibold truncate" title={name}>{name}</span>
+          <span className="block text-[11px] truncate" style={{ color: 'var(--text-muted)' }}
+            title={lock ? `${lock} — tidak bisa diedit/dihapus.` : undefined}>
+            {formatDateDisplay(b.date)}{lock ? ` · ${lock}` : ''}
+          </span>
+        </span>
+      );
+    } },
+    { key: 'status', header: 'Status', width: '112px', cell: b => {
+      if (!b.warehouseId) return <span style={{ color: 'var(--text-muted)' }}>–</span>;
+      const st = productionStatusBadge(b);
+      return <span className={`badge ${st.cls} max-w-full truncate`} style={{ display: 'inline-block', fontSize: 10 }} title={st.label}>{st.label}</span>;
+    } },
+    { key: 'yield', header: 'Hasil', width: '72px', align: 'right', cell: b => (
+      <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>+{batchTotalYield(b)} pcs</span>
+    ) },
+    { key: 'cost', header: 'Biaya', width: '130px', align: 'right', hideBelow: 'lg', cell: b => (
+      <span className="block leading-tight tabular">
+        <span className="block font-semibold truncate">{formatRp(b.totalCost)}</span>
+        <span className="block text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>HPP {formatRp(b.costPerPcs)}/pcs</span>
+      </span>
+    ) },
+    { key: 'actions', srLabel: 'Aksi', width: '124px', cell: b => {
+      const manageable = isEditableBatch(b) && !b.closed;
+      return (
+        <div className="flex items-center gap-0.5 justify-end">
+          {manageable && (
+            <>
+              <Tooltip label="Edit"><button aria-label="Edit" onClick={() => openEdit(b)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}><Pencil size={13} /></button></Tooltip>
+              <Tooltip label="Hapus">
+                <button aria-label="Hapus" onClick={() => deleteBatch(b)} disabled={deletingId === b.id} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}>
+                  {deletingId === b.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                </button>
+              </Tooltip>
+            </>
+          )}
+          <RecordHistoryButton open={historyId === b.id} onToggle={() => toggleHistory(b.id)} />
+          <Tooltip label="Lihat detail">
+            <button aria-label="Lihat detail" onClick={() => setExpandedId(expandedId === b.id ? null : b.id)} className="btn-ghost p-1.5">
+              <ChevronRight size={13} style={{ transform: expandedId === b.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+            </button>
+          </Tooltip>
+        </div>
+      );
+    } },
+  ];
+
   // Muatan awal: tampilkan loader saja — tombol Catat Produksi/Export (di TopbarPortal) baru muncul
   // setelah datanya ada.
   if (batchesLoading && batches.length === 0) return <PageLoader />;
@@ -704,13 +788,13 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
         </div>
       </div>
 
-      {batches.length > 0 && (
+      {batches.length > 0 && !(inChrome && sections.inSidebar) && (
         <div role="group" aria-label="Filter status stok" className="flex flex-wrap items-center gap-2 -mt-2">
           {STOCK_FILTERS.map(f => {
             const active = stockFilter === f.key;
             return (
               <button key={f.key} type="button" aria-pressed={active} data-stock-filter={f.key}
-                onClick={() => { setStockFilter(f.key); setSelected(new Set()); resetPage(); }}
+                onClick={() => pickSection(f.key)}
                 className={`tab-chip min-h-[32px] ${active ? 'active' : ''}`}>
                 {f.label}
                 <span className="tabular-nums opacity-70 text-[11px]">{stockCounts[f.key]}</span>
@@ -718,6 +802,12 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
             );
           })}
         </div>
+      )}
+
+      {/* Sidebar tersembunyi: chip status tampil lagi, jadi cukup chip "Filter: …"; select pengganti tak diperlukan. */}
+      {batches.length > 0 && (
+        <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={stockFilter} onSelect={pickSection}
+          selectLabel="Filter status stok" activeLabel={activeFilterLabel} />
       )}
 
       {batchesLoading && batches.length === 0 ? (
@@ -731,6 +821,7 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
             return (
               <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
                 <Checkbox
+                  label={finder ? 'Pilih semua di halaman ini' : undefined}
                   checked={selectableIds.length > 0 && selectableIds.every(id => selected.has(id))}
                   indeterminate={selectableIds.some(id => selected.has(id)) && !selectableIds.every(id => selected.has(id))}
                   onChange={togglePageAll}
@@ -746,6 +837,15 @@ export default function ProductionTab({ creds, products }: { creds: string; prod
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada riwayat produksi yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar produksi" style={finder} rows={paginatedBatches} rowKey={b => b.id} columns={productionColumns}
+              rowState={b => ({ selected: selected.has(b.id), dim: !!b.closed })}
+              detail={b => expandedId === b.id || historyId === b.id ? (
+                <>
+                  {expandedId === b.id && <ProductionDetail b={b} />}
+                  {historyId === b.id && <RecordHistoryPanel creds={creds} entity="production" entityId={b.id} />}
+                </>
+              ) : null} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
               {paginatedBatches.map((b, i) => {

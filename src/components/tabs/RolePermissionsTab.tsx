@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Lock, Check, Loader2, ShieldAlert, ChevronDown, CornerDownRight, CheckCheck } from 'lucide-react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { Lock, IdCard, Check, Loader2, ShieldAlert, ChevronDown, CornerDownRight, CheckCheck } from 'lucide-react';
 import { useToast } from '@/components/Toast';
+import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
 import { FEATURE_KEYS, getFeatureKeyDef } from '@/lib/permissions';
 import { resolveIcon } from '@/lib/icon-registry';
 import type { Role, Action, ModuleDoc, MenuDoc } from '@/types/rbac';
 import PageLoader from '@/components/PageLoader';
 import { useOnDataRevision } from '@/lib/data-sync';
+import { ListChromeContext } from '@/lib/ListChromeContext';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 
 type Matrix = Record<string, Partial<Record<Action, boolean>>>;
 
@@ -21,10 +24,18 @@ const SELECT_COL_W = 32;
 const ACTION_COL_W = 54;
 const MATRIX_MIN_WIDTH = 648;
 
+// Dua matriks dianggap sama bila setiap izin bernilai sama (kunci hilang = false), terlepas dari urutan/kunci kosong.
+function sameMatrix(a: Matrix, b: Matrix): boolean {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k =>
+    ACTIONS.every(act => !!a[k]?.[act] === !!b[k]?.[act]));
+}
+
 interface RolePermissionsTabProps { creds: string; can: (action: Action) => boolean }
 
 export default function RolePermissionsTab({ creds, can }: RolePermissionsTabProps) {
   const toast   = useToast();
+  const confirm = useConfirm();
+  const inChrome = useContext(ListChromeContext) !== null;
   const headers = { 'x-admin-auth': creds };
 
   const [roles, setRoles] = useState<Role[]>([]);
@@ -62,9 +73,24 @@ export default function RolePermissionsTab({ creds, can }: RolePermissionsTabPro
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selectRole = (roleId: string) => {
+  // Pindah role menimpa matriks. Bila ada perubahan yang belum disimpan, minta konfirmasi dulu (berlaku untuk penyeleksi
+  // Klasik maupun sidebar). Pindah ke role yang sama bukan perpindahan. Role terpilih sudah hilang = tak ada yang perlu dijaga.
+  const dirty = !!selectedRoleId && selectedRoleId !== 'super-admin' && !sameMatrix(matrix, allPermissions[selectedRoleId] ?? {});
+  const switching = useRef(false);
+  const selectRole = async (roleId: string) => {
+    if (roleId === selectedRoleId || switching.current) return;
+    if (dirty) {
+      switching.current = true;
+      let ok = false;
+      try {
+        ok = await confirm({ message: 'Ada perubahan hak akses yang belum disimpan. Pindah role akan membuang perubahan itu. Lanjutkan?', title: 'Perubahan Belum Disimpan', confirmLabel: 'Buang & Pindah', danger: true });
+      } finally { switching.current = false; }
+      if (!ok) return;
+      // Role tujuan bisa dihapus di jendela lain selagi dialog terbuka: batalkan pindah, perubahan di role asal tetap utuh.
+      if (!rolesRef.current.some(r => r.id === roleId)) return;
+    }
     setSelectedRoleId(roleId);
-    setMatrix(allPermissions[roleId] ?? {});
+    setMatrix(allPermsRef.current[roleId] ?? {});
   };
 
   const isSuperAdmin = selectedRoleId === 'super-admin';
@@ -160,7 +186,8 @@ export default function RolePermissionsTab({ creds, can }: RolePermissionsTabPro
   const rolesSyncSeq = useRef(0);
   const selectedRoleRef = useRef('');
   const allPermsRef = useRef<Record<string, Matrix>>({});
-  useEffect(() => { selectedRoleRef.current = selectedRoleId; allPermsRef.current = allPermissions; });
+  const rolesRef = useRef<Role[]>([]);
+  useEffect(() => { selectedRoleRef.current = selectedRoleId; allPermsRef.current = allPermissions; rolesRef.current = roles; });
   useOnDataRevision('roles', () => {
     const seq = ++rolesSyncSeq.current;
     fetch('/api/roles', { headers })
@@ -198,6 +225,10 @@ export default function RolePermissionsTab({ creds, can }: RolePermissionsTabPro
       })
       .catch(() => {});
   });
+
+  // Isi menu di sidebar jendela: penyeleksi role. Hook sebelum return loader.
+  const sectionGroups: SectionGroup[] = roles.length === 0 ? [] : [{ id: 'roles', label: 'Role', items: roles.map(r => ({ id: r.id, label: r.name, Icon: r.isSystem ? Lock : IdCard })) }];
+  const sections = useWindowSections({ label: 'Pilih Role', groups: sectionGroups, activeId: inChrome ? selectedRoleId : null, onSelect: selectRole });
 
   if (loading) return <PageLoader />;
 
@@ -257,8 +288,8 @@ export default function RolePermissionsTab({ creds, can }: RolePermissionsTabPro
 
   return (
     <div className="p-4 lg:p-6 space-y-5">
-      {/* Role selector */}
-      <div className="flex items-center gap-2 flex-wrap">
+      {/* Role selector (disembunyikan bila sudah ada di sidebar jendela) */}
+      {!sections.inSidebar && <div className="flex items-center gap-2 flex-wrap">
         {roles.map(r => (
           <button
             key={r.id}
@@ -271,7 +302,7 @@ export default function RolePermissionsTab({ creds, can }: RolePermissionsTabPro
             {r.name}
           </button>
         ))}
-      </div>
+      </div>}
 
       {isSuperAdmin && (
         <div className="rounded-2xl px-4 py-3.5 flex items-start gap-3" style={{ background: 'var(--accent-bg)', border: '1px solid var(--accent-light)' }}>

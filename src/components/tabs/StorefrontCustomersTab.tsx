@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useContext } from 'react';
 import EmptyAddCard from '../EmptyAddCard';
-import { Search, Trash2, Smartphone, Globe, RefreshCw, Check, Loader2 } from 'lucide-react';
+import { Search, Trash2, Smartphone, Globe, RefreshCw, Check, Loader2, LayoutGrid } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -11,6 +11,10 @@ import ViewToggle from '@/components/ViewToggle';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useViewMode } from '@/lib/useViewMode';
 import PageLoader from '@/components/PageLoader';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 interface StorefrontCustomer {
   id: string;
@@ -21,17 +25,21 @@ interface StorefrontCustomer {
   createdAt?: { seconds: number };
 }
 
+type MethodFilter = 'all' | 'google' | 'phone';
+const METHOD_LABEL: Record<MethodFilter, string> = { all: 'Semua', google: 'Google', phone: 'HP + Password' };
+
 function formatDate(c: StorefrontCustomer) {
   if (c.createdAt?.seconds)
     return new Date(c.createdAt.seconds * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   return '-';
 }
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -60,6 +68,9 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
   const [view, setView] = useViewMode('storefront-customers');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [method, setMethod] = useState<MethodFilter>('all');
+  const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -87,12 +98,17 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
     }
   };
 
-  const filtered = customers.filter(c =>
-    !search
-    || c.name?.toLowerCase().includes(search.toLowerCase())
-    || c.phone?.includes(search)
-    || c.email?.toLowerCase().includes(search.toLowerCase())
-  );
+  const isGoogle = (c: StorefrontCustomer) => c.authProvider === 'google';
+  const filtered = customers
+    .filter(c => method === 'all' || (method === 'google' ? isGoogle(c) : !isGoogle(c)))
+    .filter(c =>
+      !search
+      || c.name?.toLowerCase().includes(search.toLowerCase())
+      || c.phone?.includes(search)
+      || c.email?.toLowerCase().includes(search.toLowerCase())
+    );
+  // Aksi massal hanya untuk akun yang terlihat (seleksi ∩ terfilter): akun tersembunyi tidak boleh ikut terhapus.
+  const selectedRows = filtered.filter(c => selected.has(c.id));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -113,11 +129,11 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} akun yang dipilih? Pemilik akun tidak akan bisa login lagi.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} akun yang dipilih? Pemilik akun tidak akan bisa login lagi.`, danger: true })) return;
     setBulkDeleting(true);
-    const count = selected.size;
-    const results = await Promise.all([...selected].map(id =>
+    const count = selectedRows.length;
+    const results = await Promise.all(selectedRows.map(c => c.id).map(id =>
       fetch(`/api/storefront-customers/${id}`, { method: 'DELETE', headers: { 'x-admin-auth': creds } })
     ));
     const failed = results.filter(r => !r.ok).length;
@@ -127,6 +143,67 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
     if (failed === 0) toast.success(`${count} akun berhasil dihapus.`);
     else toast.error(`${count - failed} akun terhapus, ${failed} gagal.`);
   };
+
+  // Isi menu di sidebar jendela: Metode daftar (Semua / Google / HP + Password). Jumlah dari data yang sudah dimuat.
+  const initialLoading = loading && customers.length === 0;
+  const googleCount = customers.filter(isGoogle).length;
+  const sectionGroups: SectionGroup[] = [{ id: 'method', label: 'Metode daftar', items: (['all', 'google', 'phone'] as const).map(m => ({
+    id: m, label: m === 'all' ? 'Semua akun' : METHOD_LABEL[m], Icon: m === 'all' ? LayoutGrid : m === 'google' ? Globe : Smartphone,
+    count: initialLoading ? undefined : m === 'all' ? customers.length : m === 'google' ? googleCount : customers.length - googleCount,
+  })) }];
+  const pickSection = (id: string) => { setMethod(id as MethodFilter); setSelected(new Set()); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Akun Storefront', groups: sectionGroups, activeId: inChrome ? method : null, onSelect: pickSection,
+    title: method === 'all' ? undefined : METHOD_LABEL[method],
+    statusText: initialLoading ? undefined : `${filtered.length} dari ${customers.length} akun${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+
+  const selectAllBar = (
+    <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
+      <Checkbox
+        label={finder ? 'Pilih semua di halaman ini' : undefined}
+        checked={paginated.every(c => selected.has(c.id))}
+        indeterminate={paginated.some(c => selected.has(c.id)) && !paginated.every(c => selected.has(c.id))}
+        onChange={togglePageAll}
+      />
+      <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+        {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} akun di halaman ini`}
+      </span>
+    </div>
+  );
+
+  // Kolom daftar Finder/Explorer. Akun (avatar + nama + HP/email) dan aksi hapus tidak pernah disembunyikan; no, metode, dan tanggal
+  // daftar hilang bertahap di jendela sempit (min total di 560px: 24 + 170 + 40 + 2 celah + padding).
+  const customerColumns: FinderColumn<StorefrontCustomer>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: c => (
+      <Checkbox label={`Pilih akun ${c.name || c.phone || '(tanpa nama)'}`} checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} />
+    ) },
+    { key: 'no', header: 'No', width: '32px', hideBelow: 'lg', cell: (_c, i) => (
+      <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span>
+    ) },
+    { key: 'account', header: 'Akun', width: 'minmax(170px, 1fr)', cell: c => (
+      <span className="flex items-center gap-2 min-w-0">
+        <span className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}>
+          {isGoogle(c) ? <Globe size={13} /> : <Smartphone size={13} />}
+        </span>
+        <span className="block min-w-0">
+          <span className="block font-semibold truncate" title={c.name || undefined}>{c.name || '(tanpa nama)'}</span>
+          <span className="block text-[11px] truncate" title={[c.phone, c.email].filter(Boolean).join(' · ') || undefined} style={{ color: 'var(--text-secondary)' }}>{c.phone}{c.email ? ` · ${c.email}` : ''}</span>
+        </span>
+      </span>
+    ) },
+    { key: 'method', header: 'Metode', width: '110px', hideBelow: 'lg', cell: c => <span className="truncate">{isGoogle(c) ? 'Google' : 'HP + Password'}</span> },
+    { key: 'joined', header: 'Daftar', width: '92px', hideBelow: 'lg', cell: c => <span className="whitespace-nowrap">{formatDate(c)}</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '40px', cell: c => (
+      <div className="flex items-center justify-end">
+        <Tooltip label="Hapus akun">
+          <button aria-label={`Hapus akun ${c.name || c.phone || '(tanpa nama)'}`} onClick={() => handleDelete(c)} className="btn-ghost p-1.5" style={{ color: 'var(--danger)' }}>
+            <Trash2 size={13} />
+          </button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
 
   // Muatan awal: loader saja — pencarian/filter/tombol baru tampil setelah datanya ada.
   if (loading && customers.length === 0) return <PageLoader />;
@@ -152,7 +229,7 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
               <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
               <input
                 value={search}
-                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
                 className="input text-sm w-full"
                 style={{ paddingLeft: 38, height: 34 }}
                 placeholder="Cari nama, nomor HP, atau email…"
@@ -160,6 +237,9 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
             </div>
             <ViewToggle mode={view} onChange={setView} height={34} />
           </div>
+
+          <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={method} onSelect={pickSection}
+            selectLabel="Filter metode daftar" activeLabel={METHOD_LABEL[method]} />
 
           {loading ? (
             <PageLoader label="Memuat akun" />
@@ -171,18 +251,15 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada akun yang cocok.</p>
               </div>
             )
+          ) : finder ? (
+            <div className="space-y-2">
+              {selectAllBar}
+              <FinderList label="Daftar akun storefront" style={finder} rows={paginated} rowKey={c => c.id} columns={customerColumns}
+                rowState={c => ({ selected: selected.has(c.id) })} />
+            </div>
           ) : view === 'table' ? (
             <div className="space-y-2">
-              <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
-                <Checkbox
-                  checked={paginated.every(c => selected.has(c.id))}
-                  indeterminate={paginated.some(c => selected.has(c.id)) && !paginated.every(c => selected.has(c.id))}
-                  onChange={togglePageAll}
-                />
-                <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} akun di halaman ini`}
-                </span>
-              </div>
+              {selectAllBar}
               <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                 {paginated.map((c, idx) => {
                   const isSelected = selected.has(c.id);
@@ -252,11 +329,11 @@ export default function StorefrontCustomersTab({ creds }: { creds: string }) {
         </div>
       </div>
 
-      {selected.size > 0 && (
+      {selectedRows.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
           <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
             style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
-            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selected.size} dipilih</span>
+            <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedRows.length} dipilih</span>
             <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
             <button onClick={bulkDelete} disabled={bulkDeleting}
               className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import ToastProvider from '@/components/Toast';
+import ConfirmProvider from '@/components/Confirm';
 import { DataSyncProvider, useBumpData } from '@/lib/data-sync';
 import RolePermissionsTab from './RolePermissionsTab';
 
@@ -30,7 +31,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerH
 
 function Other() { const bump = useBumpData(); return <button id="roles" onClick={() => bump('roles', 'roles-tab')}>b</button>; }
 const ui = (): ReactNode => (
-  <ToastProvider><DataSyncProvider enabled><Other /><RolePermissionsTab creds="x" can={() => true} /></DataSyncProvider></ToastProvider>
+  <ToastProvider><ConfirmProvider><DataSyncProvider enabled><Other /><RolePermissionsTab creds="x" can={() => true} /></DataSyncProvider></ConfirmProvider></ToastProvider>
 );
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 300)); });
 const click = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
