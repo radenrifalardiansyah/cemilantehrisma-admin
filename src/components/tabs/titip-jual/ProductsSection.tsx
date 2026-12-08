@@ -9,7 +9,7 @@ import NumberInput, { formatThousands } from '@/components/NumberInput';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { schemeText, type ShareScheme } from '@/lib/consign';
-import DataList, { RowActions, DetailPanel, initials, type ExportCol } from './DataList';
+import DataList, { RowActions, DetailPanel, FinderMain, initials, type ExportCol } from './DataList';
 import { downloadTemplate, readRows, type ImportCol } from './importers';
 import {
   API, Badge, Field, ModalShell, ModalFooter, ErrorBox, SchemeFields, deleteMany, reportImport, uploadImage, rupiah, qtyText, effectiveFor,
@@ -274,6 +274,33 @@ export default function ProductsSection({ creds, data, reload, can }: SectionPro
         actions={p => <RowActions onEdit={can('edit') ? () => openEdit(p) : undefined}
           onDelete={can('delete') ? () => del(p) : undefined} deleting={deletingId === p.id} />}
         onBulkDelete={can('delete') ? bulkDelete : undefined} importer={importer}
+        finder={{
+          rowLabel: p => p.name, actionsWidth: '96px',
+          columns: [
+            { key: 'name', header: 'Produk', width: 'minmax(200px, 1fr)', cell: p => {
+              const c = consignorById.get(p.consignorId);
+              const base = effectiveFor(p, c, undefined);
+              return <FinderMain title={p.name} badges={<><Badge>{p.code}</Badge>{!p.isActive && <Badge tone="danger">Nonaktif</Badge>}</>}
+                lines={[{ text: `${c?.name ?? '—'} · ${rupiah(base.price)}/${p.unit} · ${schemeText(base.spec)}`, tone: base.spec ? undefined : 'danger' }]} />;
+            } },
+            { key: 'cat', header: 'Kategori', width: '110px', hideBelow: 'lg', cell: p => (
+              <FinderMain title={categoryName(p.category) || '–'} lines={[p.weight]} />
+            ) },
+            { key: 'stock', header: 'Stok', width: '100px', align: 'right', cell: p => {
+              const c = consignorById.get(p.consignorId);
+              const its = itemsByProduct.get(p.id) ?? [];
+              const total = its.reduce((a, i) => a + i.stockQty, 0);
+              const low = its.some(i => p.minStock > 0 && i.stockQty <= p.minStock);
+              const perStall = its.map(i => `${stallById.get(i.stallId)?.name ?? '?'}: ${qtyText(i.stockQty)} · ${rupiah(effectiveFor(p, c, i).price)}`).join('\n');
+              return (
+                <div className="min-w-0" title={perStall || undefined}>
+                  <div className="font-semibold truncate" style={{ color: low ? 'var(--danger)' : its.length > 0 && total === 0 ? 'var(--text-muted)' : undefined }}>{qtyText(total)}</div>
+                  <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{its.length === 0 ? 'Belum ada lapak' : `di ${its.length} lapak`}</div>
+                </div>
+              );
+            } },
+          ],
+        }}
         exportCols={cols} exportTitle="DAFTAR PRODUK TITIP JUAL" exportFile="produk-titip-jual"
       />
 

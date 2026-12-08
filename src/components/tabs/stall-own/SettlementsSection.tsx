@@ -10,7 +10,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { periodRange, type PeriodKey } from '@/lib/period';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
-import DataList, { DetailPanel, type ExportCol } from '../titip-jual/DataList';
+import DataList, { DetailPanel, FinderMain, type ExportCol } from '../titip-jual/DataList';
 import PeriodBar from '../titip-jual/PeriodBar';
 import { API, Badge, Field, ModalShell, ModalFooter, ErrorBox, StatCard, rupiah, qtyText } from '../titip-jual/shared';
 import { dt, todayKey, type OwnSectionProps, type OwnSettlement, type OwnSettlementItem, type Wallet } from './types';
@@ -147,13 +147,24 @@ export default function SettlementsSection({ creds, stalls, can }: OwnSectionPro
             )}
             {s.status === 'unpaid' && can('delete') && (
               <Tooltip label="Batalkan setoran">
-                <button onClick={() => cancel(s)} disabled={busyId === s.id} className="btn-ghost p-2" style={{ color: 'var(--danger)' }}>
+                <button aria-label="Batalkan setoran" onClick={() => cancel(s)} disabled={busyId === s.id} className="btn-ghost p-2" style={{ color: 'var(--danger)' }}>
                   {busyId === s.id ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
                 </button>
               </Tooltip>
             )}
           </>
         )}
+        finder={{
+          rowLabel: s => s.docNumber, actionsWidth: '96px',
+          columns: [
+            { key: 'doc', header: 'Setoran', width: 'minmax(170px, 1fr)', cell: s => (
+              <FinderMain title={s.docNumber} mono badges={<Badge tone={s.status === 'paid' ? 'ok' : 'danger'}>{s.status === 'paid' ? 'Dibayar' : 'Belum dibayar'}</Badge>}
+                lines={[s.stallName, s.periodFrom === s.periodTo ? s.periodFrom : `${s.periodFrom} s/d ${s.periodTo}`]} />
+            ) },
+            { key: 'total', header: 'Total', width: '110px', align: 'right', cell: s => <span className="font-bold">{rupiah(s.totalAmount)}</span> },
+            { key: 'lines', header: 'Transaksi', width: '80px', align: 'right', hideBelow: 'lg', cell: s => s.linesCount },
+          ],
+        }}
         exportCols={cols} exportTitle="DAFTAR SETORAN PRODUK TOKO DI LAPAK" exportFile="setoran-lapak"
       />
 

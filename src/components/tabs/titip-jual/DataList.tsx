@@ -8,6 +8,8 @@ import Tooltip from '@/components/Tooltip';
 import ViewToggle from '@/components/ViewToggle';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import { useViewMode } from '@/lib/useViewMode';
+import { useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
@@ -18,9 +20,9 @@ import { HEADER_BTN_H } from './shared';
 
 export type { ExportCol };
 
-function Checkbox({ checked, indeterminate, onChange }: { checked: boolean; indeterminate?: boolean; onChange: () => void }) {
+function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string }) {
   return (
-    <button onClick={e => { e.stopPropagation(); onChange(); }}
+    <button aria-label={label} onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{ background: checked || indeterminate ? 'var(--accent)' : 'transparent', borderColor: checked || indeterminate ? 'var(--accent)' : 'var(--border)' }}>
       {indeterminate && !checked
@@ -60,12 +62,45 @@ export function RowActions({ onEdit, onDelete, deleting, size = 13 }: { onEdit?:
       {onEdit && <Tooltip label="Edit"><button onClick={onEdit} aria-label="Edit" className="btn-ghost p-2" style={{ color: 'var(--accent)' }}><Pencil size={size} /></button></Tooltip>}
       {onDelete && (
         <Tooltip label="Hapus">
-          <button onClick={onDelete} disabled={deleting} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+          <button onClick={onDelete} disabled={deleting} aria-label="Hapus" className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
             {deleting ? <Loader2 size={size} className="animate-spin" /> : <Trash2 size={size} />}
           </button>
         </Tooltip>
       )}
     </>
+  );
+}
+
+// Kolom daftar Finder/Explorer (jendela desktop berchrome + tampilan Tabel). Kolom pilih (24px) dan kolom aksi (aksi baris + panah detail)
+// ditambahkan DataList; section hanya mendefinisikan kolom data. Tanpa `finder` / di luar jendela itu: markup lama utuh.
+export interface FinderSpec<T> {
+  /** Nama baris untuk label checkbox ('Pilih <nama>'), harus unik per baris. */
+  rowLabel: (t: T) => string;
+  columns: FinderColumn<T>[];
+  /** Lebar kolom aksi: tiap tombol ~28px + jarak 4px (mis. 3 tombol = '96px'). Wajib bila ada actions/renderDetail. */
+  actionsWidth?: string;
+}
+
+// Sel utama daftar Finder: judul (terpotong titik-titik) + badge penting (tidak menyusut) + baris kecil di bawahnya. Info penting
+// ditaruh di sini (bukan di kolom yang disembunyikan di lebar sempit).
+export function FinderMain({ title, mono, badges, lines }: {
+  title: string; mono?: boolean; badges?: React.ReactNode;
+  lines?: (string | { text: string; tone?: 'danger' | 'strong' } | false | null | undefined)[];
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-1 min-w-0">
+        <span className={`font-semibold truncate min-w-0${mono ? ' font-mono' : ''}`} title={title}>{title}</span>
+        {badges && <span className="inline-flex items-center gap-1 flex-shrink-0">{badges}</span>}
+      </div>
+      {lines?.map((raw, i) => {
+        const l = typeof raw === 'string' ? { text: raw } as { text: string; tone?: 'danger' | 'strong' } : raw;
+        return l && l.text && (
+          <div key={i} className="truncate text-[11px]" title={l.text}
+            style={{ color: l.tone === 'danger' ? 'var(--danger)' : l.tone === 'strong' ? 'var(--text-secondary)' : 'var(--text-muted)', fontWeight: l.tone === 'danger' ? 600 : undefined }}>{l.text}</div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -93,6 +128,7 @@ interface Props<T> {
   // Impor Excel (opsional): unduh template + unggah file. `onFile` menangani baca file & kirim ke server.
   importer?: { onTemplate: () => void; onFile: (file: File) => Promise<void> };
   exportCols: ExportCol<T>[]; exportTitle: string; exportFile: string;
+  finder?: FinderSpec<T>;
 }
 
 // Daftar standar Titip Jual — meniru pola Supplier/Mitra: cari, export Excel/PDF, toggle
@@ -102,6 +138,8 @@ export default function DataList<T>(p: Props<T>) {
   const confirm = useConfirm();
   const storeHeader = useStoreHeader(p.creds);
   const [view, setView] = useViewMode(p.viewKey);
+  const finderStyle = useFinderList(view);
+  const finder = p.finder ? finderStyle : null;
   const [search, setSearch] = useState('');
   const [pageState, setPageState] = useState({ page: 1, key: '' });
   const [pageSize, setPageSize] = useState(10);
@@ -123,7 +161,7 @@ export default function DataList<T>(p: Props<T>) {
   const paginated = Number.isFinite(pageSize) ? filtered.slice((safePage - 1) * pageSize, safePage * pageSize) : filtered;
   const goPage = (n: number) => setPageState({ page: Math.max(1, Math.min(n, totalPages)), key: resetKey });
 
-  const liveIds = new Set(p.items.map(p.getId));
+  const liveIds = new Set(filtered.map(p.getId));   // seleksi ∩ terfilter: baris yang tersembunyi pencarian/filter tidak ikut aksi massal
   const selectedIds = [...selected].filter(id => liveIds.has(id));
   const toggle = (id: string) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const pageIds = paginated.map(p.getId);
@@ -148,7 +186,7 @@ export default function DataList<T>(p: Props<T>) {
     catch { toast.error('Gagal membuat file PDF.'); }
     finally { setExportingPdf(false); }
   };
-  const selectedItems = p.items.filter(t => selected.has(p.getId(t)));
+  const selectedItems = filtered.filter(t => selected.has(p.getId(t)));
 
   const bulkDelete = async () => {
     if (!p.onBulkDelete || selectedIds.length === 0) return;
@@ -191,6 +229,29 @@ export default function DataList<T>(p: Props<T>) {
     );
   }
 
+  const finderColumns = (f: FinderSpec<T>): FinderColumn<T>[] => {
+    const cols: FinderColumn<T>[] = [
+      { key: 'sel', srLabel: 'Pilih', width: '24px', cell: t => <Checkbox checked={selected.has(p.getId(t))} onChange={() => toggle(p.getId(t))} label={`Pilih ${f.rowLabel(t)}`} /> },
+      ...f.columns,
+    ];
+    if (p.actions || p.renderDetail) {
+      cols.push({ key: 'act', srLabel: 'Aksi', width: f.actionsWidth ?? '96px', cell: t => (
+        <div className="flex items-center gap-1">
+          {p.actions?.(t)}
+          {p.renderDetail && (
+            <Tooltip label={expandedId === p.getId(t) ? 'Sembunyikan detail' : 'Lihat detail'}>
+              <button aria-label={expandedId === p.getId(t) ? 'Sembunyikan detail' : 'Lihat detail'} aria-expanded={expandedId === p.getId(t)}
+                onClick={() => setExpandedId(expandedId === p.getId(t) ? null : p.getId(t))} className="btn-ghost">
+                <ChevronRight size={13} style={{ transform: expandedId === p.getId(t) ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ) });
+    }
+    return cols;
+  };
+
   const avatarBox = (t: T, big?: boolean) => p.avatar && (
     <div className={`${big ? 'w-12 h-12 rounded-2xl text-sm' : 'w-10 h-10 rounded-xl text-xs'} flex-shrink-0 flex items-center justify-center font-bold overflow-hidden`}
       style={{ background: p.avatarImage?.(t) ? 'var(--surface)' : 'var(--accent-bg)', color: 'var(--accent)' }}>
@@ -207,7 +268,7 @@ export default function DataList<T>(p: Props<T>) {
       <div className="grid gap-2 sm:gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <div className="relative min-w-0 order-1">
           <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
-          <input value={search} onChange={e => setSearch(e.target.value)} className="input text-sm w-full"
+          <input value={search} onChange={e => { setSearch(e.target.value); setSelected(new Set()); }} className="input text-sm w-full"
             style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder={p.searchPlaceholder} />
         </div>
         {p.filters && (
@@ -239,7 +300,8 @@ export default function DataList<T>(p: Props<T>) {
 
       {paginated.length > 0 && (
         <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
-          <Checkbox checked={allPageSelected} indeterminate={pageIds.some(id => selected.has(id)) && !allPageSelected} onChange={togglePage} />
+          <Checkbox checked={allPageSelected} indeterminate={pageIds.some(id => selected.has(id)) && !allPageSelected} onChange={togglePage}
+            label={finder ? 'Pilih semua di halaman ini' : undefined} />
           <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
             {selectedIds.length > 0 ? `${selectedIds.length} dipilih` : `${paginated.length} ${p.noun} di halaman ini`}
           </span>
@@ -248,6 +310,10 @@ export default function DataList<T>(p: Props<T>) {
 
       {paginated.length === 0 ? (
         <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada {p.noun} yang cocok.</p></div>
+      ) : finder && p.finder ? (
+        <FinderList label={`Daftar ${p.noun}`} style={finder} rows={paginated} rowKey={p.getId} columns={finderColumns(p.finder)}
+          rowState={t => ({ selected: selected.has(p.getId(t)) })}
+          detail={p.renderDetail ? (t => expandedId === p.getId(t) ? p.renderDetail!(t) : null) : undefined} />
       ) : view === 'table' ? (
         <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
           {paginated.map((t, idx) => {

@@ -13,6 +13,8 @@ import SearchSelect from '@/components/SearchSelect';
 import DateTimeInput from '@/components/DateTimeInput';
 import FilterSelect from '@/components/FilterSelect';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import Tooltip from '@/components/Tooltip';
 import PageLoader from '@/components/PageLoader';
 import EmptyAddCard from '@/components/EmptyAddCard';
@@ -128,11 +130,12 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useViewMode('consignment-transfers', 'table');
+  const finder = useFinderList(view);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'semua' | TransferStatus>('semua');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedRaw, setSelected] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState<'approve' | 'delete' | null>(null);
 
@@ -183,6 +186,8 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
       || t.fromLocationName.toLowerCase().includes(q) || t.toLocationName.toLowerCase().includes(q)
       || t.items.some(it => it.productName.toLowerCase().includes(q));
   });
+  // Seleksi ∩ terfilter: transfer yang tersembunyi filter/pencarian tidak ikut approve/hapus massal.
+  const selected = new Set([...selectedRaw].filter(id => filtered.some(t => t.id === id)));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -456,6 +461,14 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
     return <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Draft — belum mengubah stok; menunggu approval.</p>;
   };
 
+  // Versi teks polos renderExtra (untuk baris daftar Finder yang satu baris/truncate); isi sama.
+  const renderExtraText = (t: Transfer) => {
+    if (t.status === 'ditolak') return `Ditolak${t.rejectedBy ? ` oleh ${t.rejectedBy}` : ''}${t.rejectedAt?.seconds ? ` · ${formatDate(t.rejectedAt.seconds)}` : ''}${t.rejectReason ? ` — ${t.rejectReason}` : ''}`;
+    if (t.status === 'dibatalkan') return `Dibatalkan${t.cancelledBy ? ` oleh ${t.cancelledBy}` : ''}${t.cancelledAt?.seconds ? ` · ${formatDate(t.cancelledAt.seconds)}` : ''}; stok dikembalikan ke mitra asal.`;
+    if (t.status === 'approved') return t.approvedAt?.seconds ? `Approved${t.approvedBy ? ` oleh ${t.approvedBy}` : ''} · ${formatDate(t.approvedAt.seconds)}` : '';
+    return 'Draft — belum mengubah stok; menunggu approval.';
+  };
+
   const renderActions = (t: Transfer) => {
     const busy = rowBusy(t);
     return (
@@ -503,6 +516,30 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
       </>
     );
   };
+
+  // Kolom daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Handler/aksi sama dengan baris lama.
+  // Semua info (no. dokumen, rute, status, tanggal, produk, catatan, keterangan status) di sel Transfer; Qty dan Aksi selalu tampil.
+  // Lebar minimum: 24+200+80+92 + 3*8 gap + 20 padding = 440px (<560), semua kolom tanpa hideBelow.
+  const rowColumns: FinderColumn<Transfer>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: t => <Checkbox label={`Pilih ${t.docNumber}`} checked={selected.has(t.id)} onChange={() => toggleSelect(t.id)} /> },
+    { key: 'main', header: 'Transfer', width: 'minmax(200px, 1fr)', cell: t => {
+      const route = `${t.fromLocationName} → ${t.toLocationName}`;
+      const meta = `${t.docNumber} · ${formatDate(t.docDate?.seconds ?? t.createdAt?.seconds)} · ${itemsSummary(t)}`;
+      return (
+        <div className="min-w-0" ref={el => { rowRefs.current[t.id] = el; }}>
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={route}>{route}</span>
+            <span className="flex-shrink-0">{renderBadge(t)}</span>
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }} title={meta}>{meta}</div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{renderExtraText(t)}</div>
+          {t.note && <div className="truncate text-[11px] italic" style={{ color: 'var(--text-muted)' }} title={t.note}>&ldquo;{t.note}&rdquo;</div>}
+        </div>
+      );
+    } },
+    { key: 'qty', header: 'Qty', width: '80px', align: 'right', cell: t => <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{totalQty(t)} pcs</span> },
+    { key: 'act', srLabel: 'Aksi', width: '124px', cell: t => <div className="flex items-center gap-1">{renderActions(t)}</div> },
+  ];
 
   const itemsSummary = (t: Transfer) => t.items.map(it => `${it.productName} (${it.qty} pcs)`).join(', ');
   const count = (s: TransferStatus) => transfers.filter(x => x.status === s).length;
@@ -567,6 +604,9 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
               <div className="card py-12 text-center">
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada transfer yang cocok.</p>
               </div>
+            ) : finder ? (
+              <FinderList label="Daftar transfer mitra" style={finder} rows={paginated} rowKey={t => t.id} columns={rowColumns}
+                rowState={t => ({ selected: selected.has(t.id) || flashId === t.id })} />
             ) : view === 'table' ? (
               <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                 {paginated.map((t, i) => {

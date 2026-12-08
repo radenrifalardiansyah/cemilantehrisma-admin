@@ -13,7 +13,7 @@ import { useConfirm } from '@/components/Confirm';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { periodRange, type PeriodKey } from '@/lib/period';
 import { useOnDataRevision } from '@/lib/data-sync';
-import DataList, { DetailPanel, type ExportCol } from './DataList';
+import DataList, { DetailPanel, FinderMain, type ExportCol } from './DataList';
 import PeriodBar from './PeriodBar';
 import { waLink, settlementMessage } from '@/lib/stall-whatsapp';
 import { downloadSettlementPdf, type Settlement, type SettlementItem, type SettlementConsignor } from './settlementPdf';
@@ -232,7 +232,7 @@ export default function SettlementsSection({ creds, data, reload, can, openJourn
         actions={s => (
           <>
             <Tooltip label="Unduh PDF">
-              <button onClick={() => downloadPdf(s)} disabled={busyId === s.id} className="btn-ghost p-2">
+              <button aria-label="Unduh PDF" onClick={() => downloadPdf(s)} disabled={busyId === s.id} className="btn-ghost p-2">
                 {busyId === s.id ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}
               </button>
             </Tooltip>
@@ -275,6 +275,17 @@ export default function SettlementsSection({ creds, data, reload, can, openJourn
             )}
           </>
         )}
+        finder={{
+          rowLabel: s => s.docNumber, actionsWidth: '192px',
+          columns: [
+            { key: 'doc', header: 'Rekap', width: 'minmax(170px, 1fr)', cell: s => (
+              <FinderMain title={s.docNumber} mono badges={<Badge tone={s.status === 'paid' ? 'ok' : 'danger'}>{s.status === 'paid' ? 'Dibayar' : 'Belum dibayar'}</Badge>}
+                lines={[`${s.consignorName} · ${s.stallName}`, s.periodFrom === s.periodTo ? s.periodFrom : `${s.periodFrom} s/d ${s.periodTo}`]} />
+            ) },
+            { key: 'total', header: 'Total', width: '110px', align: 'right', cell: s => <span className="font-bold">{rupiah(s.totalAmount)}</span> },
+            { key: 'lines', header: 'Penjualan', width: '80px', align: 'right', hideBelow: 'lg', cell: s => s.linesCount },
+          ],
+        }}
         exportCols={cols} exportTitle="DAFTAR REKAP BAGI HASIL PENITIP" exportFile="rekap-penitip"
       />
 

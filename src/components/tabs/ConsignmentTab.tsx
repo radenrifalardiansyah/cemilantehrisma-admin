@@ -27,6 +27,8 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import Tooltip from '@/components/Tooltip';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import type { PosProduct } from '@/lib/pos-types';
@@ -73,11 +75,12 @@ import {
 // Pesanan's interval since this one is pricier per tick.
 const CONSIGNMENT_POLL_MS = 45_000;
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -476,7 +479,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const [locationCustomTo,   setLocationCustomTo]   = useState('');
   const [locationPage,     setLocationPage]     = useState(1);
   const [locationPageSize, setLocationPageSize] = useState(10);
-  const [selectedLocations, setSelectedLocations] = useState<Set<string>>(new Set());
+  const [selectedLocationsRaw, setSelectedLocations] = useState<Set<string>>(new Set());
   const [bulkDeletingLocations, setBulkDeletingLocations] = useState(false);
   const [exportingLocations, setExportingLocations] = useState(false);
   const [exportingLocationsPdf, setExportingLocationsPdf] = useState(false);
@@ -956,6 +959,8 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
       || l.address.toLowerCase().includes(q)
       || (l.code ?? '').toLowerCase().includes(q);
   }).sort((a, b) => Number(a.isActive === false) - Number(b.isActive === false)); // aktif di atas, nonaktif di bawah
+  // Seleksi ∩ terfilter: lokasi yang tersembunyi filter/pencarian tidak ikut aksi massal (hapus/WA/export terpilih).
+  const selectedLocations = new Set([...selectedLocationsRaw].filter(id => filteredLocations.some(l => l.id === id)));
   const totalLocationPages   = Math.max(1, Math.ceil(filteredLocations.length / locationPageSize));
   const safeLocationPage     = Math.min(locationPage, totalLocationPages);
   const paginatedLocations   = filteredLocations.slice((safeLocationPage - 1) * locationPageSize, safeLocationPage * locationPageSize);
@@ -993,7 +998,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const [shipmentCustomTo,   setShipmentCustomTo]   = useState('');
   const [shipmentPage,     setShipmentPage]     = useState(1);
   const [shipmentPageSize, setShipmentPageSize] = useState(10);
-  const [selectedShipments, setSelectedShipments] = useState<Set<string>>(new Set());
+  const [selectedShipmentsRaw, setSelectedShipments] = useState<Set<string>>(new Set());
   const [exportingShipments, setExportingShipments] = useState(false);
   const [exportingShipmentsPdf, setExportingShipmentsPdf] = useState(false);
   const [importingShipments, setImportingShipments] = useState(false);
@@ -1622,8 +1627,10 @@ _${storeHeader.name}_`.trim();
     return null;
   };
 
-  const renderShipmentActions = (s: Shipment) => {
+  // labelled: aria-label pada tombol ikon, hanya diisi di daftar Finder (markup Klasik/Kartu tidak berubah).
+  const renderShipmentActions = (s: Shipment, labelled = false) => {
     const st = shipmentStatusOf(s);
+    const aria = (l: string) => (labelled ? { 'aria-label': l } : {});
     const iconBtn = { background: 'var(--surface-2)', color: 'var(--text-secondary)' } as const;
     return (
       <>
@@ -1646,12 +1653,12 @@ _${storeHeader.name}_`.trim();
         {st === 'approved' && (
           <>
             <Tooltip label="Kirim Nota via WhatsApp">
-              <button onClick={() => sendShipmentWhatsApp(s)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn} title="Kirim Nota via WhatsApp">
+              <button onClick={() => sendShipmentWhatsApp(s)} {...aria('Kirim Nota via WhatsApp')} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn} title="Kirim Nota via WhatsApp">
                 <MessageCircle size={12} />
               </button>
             </Tooltip>
             <Tooltip label="Cetak Nota PDF">
-              <button onClick={() => printShipmentNota(s)} disabled={printingShipmentId === s.id} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn} title="Cetak Nota PDF">
+              <button onClick={() => printShipmentNota(s)} disabled={printingShipmentId === s.id} {...aria('Cetak Nota PDF')} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn} title="Cetak Nota PDF">
                 {printingShipmentId === s.id ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
               </button>
             </Tooltip>
@@ -1660,13 +1667,13 @@ _${storeHeader.name}_`.trim();
         <RecordHistoryButton open={auditHistoryId === s.id} onToggle={() => toggleAuditHistory(s.id)} />
         {st !== 'ditolak' && (
           <Tooltip label="Edit">
-            <button onClick={() => openEditSend(s)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn} title="Edit">
+            <button onClick={() => openEditSend(s)} {...aria('Edit')} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn} title="Edit">
               <Pencil size={12} />
             </button>
           </Tooltip>
         )}
         <Tooltip label="Hapus">
-          <button onClick={() => deleteShipment(s)} disabled={deletingShipmentId === s.id} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }} title="Hapus">
+          <button onClick={() => deleteShipment(s)} disabled={deletingShipmentId === s.id} {...aria('Hapus')} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }} title="Hapus">
             {deletingShipmentId === s.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
           </button>
         </Tooltip>
@@ -1682,6 +1689,8 @@ _${storeHeader.name}_`.trim();
       || s.items.some(it => it.productName.toLowerCase().includes(q))
       || (s.note ?? '').toLowerCase().includes(q);
   });
+  // Seleksi ∩ terfilter: pengiriman yang tersembunyi filter/pencarian tidak ikut hapus/approve/WA massal.
+  const selectedShipments = new Set([...selectedShipmentsRaw].filter(id => filteredShipments.some(s => s.id === id)));
   const totalShipmentPages = Math.max(1, Math.ceil(filteredShipments.length / shipmentPageSize));
   const safeShipmentPage   = Math.min(shipmentPage, totalShipmentPages);
   const paginatedShipments = filteredShipments.slice((safeShipmentPage - 1) * shipmentPageSize, safeShipmentPage * shipmentPageSize);
@@ -2754,7 +2763,168 @@ _${storeHeader.name}_`.trim();
     groups: [{ id: 'konsinyasi', label: 'Konsinyasi', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon })) }],
     activeId: subTab, onSelect: id => setSubTab(id as SubTab), title: SUB_TABS.find(t => t.id === subTab)?.label,
   });
+  // Daftar Finder/Explorer (jendela desktop berchrome + tampilan Tabel); null = markup lama (Klasik/mobile/Kartu). Tiap sub-tab punya toggle sendiri.
+  const finderLoc = useFinderList(locationView);
+  const finderShip = useFinderList(shipmentView);
+  const finderRecap = useFinderList(recapView);
   if (!booted) return <PageLoader />;
+
+  // ── Kolom daftar Finder/Explorer (hanya dipakai bila finderLoc/finderShip/finderRecap aktif). Handler/aksi sama dengan markup lama. ──
+  // Lokasi: info penting (nama, kode, status, WA, stok, dikirim, pendapatan) di sel Lokasi; Kontak (juga ada di detail) hilang di <760px; selisih/%/jual-retur-reject ada di detail (chevron).
+  // Lebar minimum: md = 24+200+252 + 2*8 gap + 20 padding = 512px (<560); lg = md; penuh = 24+200+130+252 + 3*8 + 20 = 650px (<761).
+  const locColumns: FinderColumn<ConsignmentLocation>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: l => <Checkbox checked={selectedLocations.has(l.id)} onChange={() => toggleSelectLocation(l.id)} label={`Pilih lokasi ${l.name}`} /> },
+    { key: 'name', header: 'Lokasi', width: 'minmax(200px, 1fr)', cell: l => {
+      const { qty, value } = locationStockTotals(l.id);
+      const st = locationStatsFor(l.id);
+      return (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={l.name}>{l.name}</span>
+            {l.code && <span className="text-[10px] font-mono font-semibold px-1 rounded flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>{l.code}</span>}
+            {l.isActive === false
+              ? <span className="badge badge-gray text-[10px] flex-shrink-0">Nonaktif</span>
+              : <span className="badge badge-green text-[10px] flex-shrink-0">Aktif</span>}
+            {l.waGroup && <span className="badge badge-green text-[10px] flex-shrink-0" title={`Grup WA: ${l.waGroup}`} style={{ gap: 3 }}><MessageCircle size={10} /> Grup WA</span>}
+          </div>
+          <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Stok ${qty} pcs (${formatRp(value)}) · Dikirim ${formatRp(st.totalKirim)} · Pendapatan ${formatRp(st.totalRevenue)}`}>
+            Stok {qty} pcs · Dikirim {formatRp(st.totalKirim)} · Pendapatan {formatRp(st.totalRevenue)}
+          </div>
+        </div>
+      );
+    } },
+    { key: 'contact', header: 'Kontak', width: 'minmax(130px, 1fr)', hideBelow: 'lg', cell: l => (
+      <div className="min-w-0">
+        <div className="truncate" title={l.contactName || undefined}>{l.contactName || '–'}</div>
+        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }} title={[l.contactPhone, l.address].filter(Boolean).join(' · ') || undefined}>{[l.contactPhone, l.address].filter(Boolean).join(' · ') || '–'}</div>
+      </div>
+    ) },
+    { key: 'act', srLabel: 'Aksi', width: '252px', cell: l => {
+      const off = l.isActive === false;
+      const iconBtn = { background: 'var(--surface-2)', color: 'var(--text-secondary)' } as const;
+      const expanded = expandedLocId === l.id;
+      return (
+        <div className="flex items-center gap-1">
+          <Tooltip label={off ? 'Kirim Stok — mitra nonaktif' : 'Kirim Stok'}>
+            <button onClick={() => openSendForLocation(l)} disabled={off} aria-label="Kirim Stok" className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed" style={iconBtn}><Send size={12} /></button>
+          </Tooltip>
+          {can('create') && (
+            <Tooltip label={off ? 'Transfer stok — mitra nonaktif' : 'Transfer stok dari mitra ini'}>
+              <button onClick={() => openTransferForLocation(l)} disabled={off} aria-label="Transfer stok dari mitra ini" className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed" style={iconBtn}><ArrowRightLeft size={12} /></button>
+            </Tooltip>
+          )}
+          <Tooltip label={off ? 'Rekap Harian — mitra nonaktif' : 'Rekap Harian'}>
+            <button onClick={() => openRecapForLocation(l)} disabled={off} aria-label="Rekap Harian" className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed" style={iconBtn}><ClipboardList size={12} /></button>
+          </Tooltip>
+          <Tooltip label="Riwayat">
+            <button onClick={() => openLocationHistory(l)} aria-label="Riwayat" className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn}><History size={12} /></button>
+          </Tooltip>
+          <RecordHistoryButton open={auditHistoryId === l.id} onToggle={() => toggleAuditHistory(l.id)} />
+          <Tooltip label="Edit">
+            <button onClick={() => openEditL(l)} aria-label="Edit" className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn}><Pencil size={12} /></button>
+          </Tooltip>
+          <Tooltip label="Hapus">
+            <button onClick={() => deleteLocation(l)} disabled={deletingLId === l.id} aria-label="Hapus" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+              {deletingLId === l.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+            </button>
+          </Tooltip>
+          <Tooltip label={expanded ? 'Sembunyikan detail' : 'Lihat detail'}>
+            <button onClick={() => setExpandedLocId(expanded ? null : l.id)} aria-label={expanded ? 'Sembunyikan detail' : 'Lihat detail'} aria-expanded={expanded} className="w-7 h-7 rounded-lg flex items-center justify-center" style={iconBtn}>
+              <ChevronRight size={13} style={{ transform: expanded ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+            </button>
+          </Tooltip>
+        </div>
+      );
+    } },
+  ];
+
+  // Kirim: nama, status, urutan, kode, tanggal, jumlah pcs, produk, catatan/alasan tolak/draft semua di sel Pengiriman; Nilai (total) selalu tampil.
+  // Lebar minimum: 24+200+110+156 + 3*8 gap + 20 padding = 534px (<560), semua kolom tanpa hideBelow.
+  const shipColumns: FinderColumn<Shipment>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selectedShipments.has(s.id)} onChange={() => toggleSelectShipment(s.id)} label={`Pilih pengiriman ${s.locationName}`} /> },
+    { key: 'main', header: 'Pengiriman', width: 'minmax(200px, 1fr)', cell: s => {
+      const code = locations.find(l => l.id === s.locationId)?.code;
+      const extra = shipmentStatusOf(s);
+      const extraText = extra === 'ditolak'
+        ? `Ditolak${s.rejectedBy ? ` oleh ${s.rejectedBy}` : ''}${s.rejectedAt?.seconds ? ` · ${formatDate(s.rejectedAt.seconds)}` : ''}${s.rejectReason ? ` — ${s.rejectReason}` : ''}`
+        : extra === 'draft' ? 'Draft — belum mengubah stok; menunggu approval.' : '';
+      const itemsText = s.items.map(it => `${it.productName} (${it.qty} pcs)`).join(', ');
+      return (
+        <div className="min-w-0" ref={el => { shipmentRowRefs.current[s.id] = el; }}>
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={s.locationName}>{s.locationName}</span>
+            {code && <span className="text-[10px] font-mono font-semibold px-1 rounded flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>{code}</span>}
+            <span className="flex items-center gap-1 flex-shrink-0">{renderShipmentStatusBadge(s)}</span>
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }} title={`${formatDate(s.createdAt?.seconds)} · ${s.items.reduce((sum, it) => sum + it.qty, 0)} pcs · ${itemsText}`}>
+            {formatDate(s.createdAt?.seconds)} · {s.items.reduce((sum, it) => sum + it.qty, 0)} pcs · {itemsText}
+          </div>
+          {extraText && <div className="truncate text-[11px]" style={{ color: extra === 'ditolak' ? 'var(--danger)' : 'var(--text-muted)' }} title={extraText}>{extraText}</div>}
+          {s.note && <div className="truncate text-[11px] italic" style={{ color: 'var(--text-muted)' }} title={s.note}>&ldquo;{s.note}&rdquo;</div>}
+        </div>
+      );
+    } },
+    { key: 'total', header: 'Nilai', width: '110px', align: 'right', cell: s => <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(s.items.reduce((sum, it) => sum + it.subtotal, 0))}</span> },
+    { key: 'act', srLabel: 'Aksi', width: '156px', cell: s => <div className="flex items-center gap-1">{renderShipmentActions(s, true)}</div> },
+  ];
+
+  // Rekap: nama, kode, badge bayar/reject, tanggal, pcs terjual/retur/reject, gudang, produk, catatan, cicilan di sel Rekap; kolom Jumlah memuat nominal + tombol Bayar.
+  // Lebar minimum: 24+190+110+188 + 3*8 gap + 20 padding = 556px (<560), semua kolom tanpa hideBelow.
+  const recapColumns: FinderColumn<Recap>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => <Checkbox checked={selectedRecaps.has(r.id)} onChange={() => toggleSelectRecap(r.id)} label={`Pilih rekap ${r.locationName}`} /> },
+    { key: 'main', header: 'Rekap Harian', width: 'minmax(190px, 1fr)', cell: r => {
+      const code = locations.find(l => l.id === r.locationId)?.code;
+      const metaText = `${formatDate(r.createdAt?.seconds)} · ${r.totalSold} pcs terjual${r.totalRetur > 0 ? ` · ${r.totalRetur} pcs retur` : ''}${r.totalReject > 0 ? ` · ${r.totalReject} pcs reject` : ''}${r.warehouseName ? ` · ke ${r.warehouseName}` : ''}`;
+      const itemsText = r.items.map(it => `${it.productName} (jual ${it.qtySold}${it.qtyRetur > 0 ? `, retur ${it.qtyRetur}` : ''}${it.qtyReject > 0 ? `, reject ${it.qtyReject}` : ''})`).join(', ');
+      return (
+        <div className="min-w-0" ref={el => { recapRowRefs.current[r.id] = el; }}>
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={r.locationName}>{r.locationName}</span>
+            {code && <span className="text-[10px] font-mono font-semibold px-1 rounded flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>{code}</span>}
+            {recapStatusBadge(r, 'flex-shrink-0 text-[10px]')}
+            {r.totalReject > 0 && <span className="badge badge-red text-[10px] flex-shrink-0" style={{ gap: 4 }}><Ban size={9} /> {r.totalReject} pcs reject</span>}
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }} title={metaText}>{metaText}</div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-secondary)' }} title={itemsText}>{itemsText}{r.note ? ` · “${r.note}”` : ''}</div>
+          {r.paymentState === 'sebagian' && (
+            <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>dibayar {formatRp(r.paidAmount ?? 0)} dari {formatRp(r.totalRevenue)} · sisa piutang</div>
+          )}
+        </div>
+      );
+    } },
+    { key: 'amount', header: 'Jumlah', width: '110px', align: 'right', cell: r => (
+      <div className="flex flex-col items-end min-w-0">
+        <span className="font-bold tabular" style={{ color: r.paymentState === 'sebagian' ? 'var(--warning, #D97706)' : 'var(--success)' }}>{formatRp(r.paymentStatus === 'belum_lunas' && r.remaining !== undefined ? r.remaining : r.totalRevenue)}</span>
+        {r.paymentStatus === 'belum_lunas' && can('edit') && (
+          <button onClick={() => setPayRecap(r)} aria-label={`Bayar rekap ${r.locationName}`} className="text-[11px] font-semibold rounded px-1.5 leading-5 hover:underline" style={{ color: 'var(--success)' }}>Bayar</button>
+        )}
+      </div>
+    ) },
+    { key: 'act', srLabel: 'Aksi', width: '188px', cell: r => (
+      <div className="flex items-center gap-1">
+        <Tooltip label="Cetak Rekap PDF">
+          <button onClick={() => printRecapNota(r)} disabled={printingRecapId === r.id} aria-label="Cetak Rekap PDF" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+            {printingRecapId === r.id ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
+          </button>
+        </Tooltip>
+        {r.paymentStatus === 'belum_lunas' && (
+          <Tooltip label="Kirim Reminder via WhatsApp">
+            <button onClick={() => sendRecapWhatsApp(r)} aria-label="Kirim Reminder via WhatsApp" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}><MessageCircle size={12} /></button>
+          </Tooltip>
+        )}
+        <RecordHistoryButton open={auditHistoryId === r.id} onToggle={() => toggleAuditHistory(r.id)} />
+        <Tooltip label="Edit">
+          <button onClick={() => openEditRecap(r)} aria-label="Edit" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}><Pencil size={12} /></button>
+        </Tooltip>
+        <Tooltip label="Hapus">
+          <button onClick={() => deleteRecap(r)} disabled={deletingRecapId === r.id} aria-label="Hapus" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+            {deletingRecapId === r.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+          </button>
+        </Tooltip>
+        {recapDetailButton(r)}
+      </div>
+    ) },
+  ];
 
   return (
     <div className="flex flex-col h-full">
@@ -2930,6 +3100,7 @@ _${storeHeader.name}_`.trim();
                       checked={paginatedLocations.every(l => selectedLocations.has(l.id))}
                       indeterminate={paginatedLocations.some(l => selectedLocations.has(l.id)) && !paginatedLocations.every(l => selectedLocations.has(l.id))}
                       onChange={togglePageAllLocations}
+                      label={finderLoc ? 'Pilih semua di halaman ini' : undefined}
                     />
                     <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                       {selectedLocations.size > 0 ? `${selectedLocations.size} dipilih` : `${paginatedLocations.length} lokasi di halaman ini`}
@@ -2941,6 +3112,22 @@ _${storeHeader.name}_`.trim();
                   <div className="card py-12 text-center">
                     <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada lokasi yang cocok.</p>
                   </div>
+                ) : finderLoc ? (
+                  <FinderList label="Daftar lokasi mitra" style={finderLoc} rows={paginatedLocations} rowKey={l => l.id} columns={locColumns}
+                    rowState={l => ({ selected: selectedLocations.has(l.id), dim: l.isActive === false })}
+                    detail={l => (expandedLocId === l.id || auditHistoryId === l.id) ? (
+                      <>
+                        {expandedLocId === l.id && (
+                          <>
+                            <LocationDetail l={l} />
+                            <div className="px-4 pb-4" style={{ background: 'var(--surface-2)' }}>
+                              <LocationStatTiles stockQty={locationStockTotals(l.id).qty} stockValue={locationStockTotals(l.id).value} stats={locationStatsFor(l.id)} dense />
+                            </div>
+                          </>
+                        )}
+                        {auditHistoryId === l.id && <RecordHistoryPanel creds={creds} entity="consignment" entityId={l.id} />}
+                      </>
+                    ) : null} />
                 ) : locationView === 'table' ? (
                   <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                     {paginatedLocations.map((l, i) => {
@@ -3250,6 +3437,7 @@ _${storeHeader.name}_`.trim();
                         checked={paginatedShipments.every(s => selectedShipments.has(s.id))}
                         indeterminate={paginatedShipments.some(s => selectedShipments.has(s.id)) && !paginatedShipments.every(s => selectedShipments.has(s.id))}
                         onChange={togglePageAllShipments}
+                        label={finderShip ? 'Pilih semua di halaman ini' : undefined}
                       />
                       <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                         {selectedShipments.size > 0 ? `${selectedShipments.size} dipilih` : `${paginatedShipments.length} pengiriman di halaman ini`}
@@ -3261,6 +3449,10 @@ _${storeHeader.name}_`.trim();
                     <div className="card py-12 text-center">
                       <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada riwayat yang cocok.</p>
                     </div>
+                  ) : finderShip ? (
+                    <FinderList label="Daftar pengiriman stok titip" style={finderShip} rows={paginatedShipments} rowKey={s => s.id} columns={shipColumns}
+                      rowState={s => ({ selected: selectedShipments.has(s.id) || highlightedShipmentId === s.id })}
+                      detail={s => auditHistoryId === s.id ? <RecordHistoryPanel creds={creds} entity="consignment" entityId={s.id} /> : null} />
                   ) : shipmentView === 'table' ? (
                     <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                       {paginatedShipments.map((s, i) => {
@@ -3463,6 +3655,7 @@ _${storeHeader.name}_`.trim();
                         checked={paginatedRecaps.every(r => selectedRecaps.has(r.id))}
                         indeterminate={paginatedRecaps.some(r => selectedRecaps.has(r.id)) && !paginatedRecaps.every(r => selectedRecaps.has(r.id))}
                         onChange={togglePageAllRecaps}
+                        label={finderRecap ? 'Pilih semua di halaman ini' : undefined}
                       />
                       <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                         {selectedRecapRows.length > 0 ? `${selectedRecapRows.length} dipilih` : `${paginatedRecaps.length} rekap di halaman ini`}
@@ -3474,6 +3667,10 @@ _${storeHeader.name}_`.trim();
                     <div className="card py-12 text-center">
                       <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada riwayat yang cocok.</p>
                     </div>
+                  ) : finderRecap ? (
+                    <FinderList label="Daftar rekap harian" style={finderRecap} rows={paginatedRecaps} rowKey={r => r.id} columns={recapColumns}
+                      rowState={r => ({ selected: selectedRecaps.has(r.id) || highlightedRecapId === r.id })}
+                      detail={r => auditHistoryId === r.id ? <RecordHistoryPanel creds={creds} entity="consignment" entityId={r.id} /> : null} />
                   ) : recapView === 'table' ? (
                     <div className="card overflow-hidden divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                       {paginatedRecaps.map((r, i) => {

@@ -10,7 +10,7 @@ import { useToast } from '@/components/Toast';
 import { periodRange, type PeriodKey } from '@/lib/period';
 import { WALLET_CATEGORIES, WALLET_CATEGORY_LABEL, WALLET_KIND_LABEL } from '@/lib/stall-wallet';
 import PeriodBar from './PeriodBar';
-import DataList, { type ExportCol } from './DataList';
+import DataList, { FinderMain, type ExportCol } from './DataList';
 import { API, Badge, Field, ModalShell, ModalFooter, ErrorBox, StatCard, rupiah, type SectionProps } from './shared';
 import { useOnDataRevision } from '@/lib/data-sync';
 
@@ -118,6 +118,23 @@ export default function JournalSection({ creds, data, reload, can, journalStallI
             </div>
           </div>
         )}
+        finder={{
+          rowLabel: e => `${WALLET_KIND_LABEL[e.kind] ?? e.kind}, ${e.stallName}, ${dt(e.createdAt)} #${e.id.slice(-4)}`,
+          columns: [
+            { key: 'kind', header: 'Jenis', width: 'minmax(200px, 1fr)', cell: e => (
+              <FinderMain title={WALLET_KIND_LABEL[e.kind] ?? e.kind}
+                badges={<>{e.category && <Badge tone="accent">{WALLET_CATEGORY_LABEL[e.category] ?? e.category}</Badge>}{!stallFilter && <Badge>{e.stallName}</Badge>}</>}
+                lines={[e.note || '–']} />
+            ) },
+            { key: 'time', header: 'Waktu', width: '140px', cell: e => <FinderMain title={dt(e.createdAt)} lines={[e.createdBy]} /> },
+            { key: 'amount', header: 'Jumlah', width: '120px', align: 'right', cell: e => (
+              <div className="min-w-0">
+                <div className="font-bold tabular truncate" style={{ color: e.amount >= 0 ? '#059669' : 'var(--danger)' }}>{e.amount >= 0 ? '+' : '-'}{rupiah(Math.abs(e.amount))}</div>
+                <div className="text-[11px] tabular truncate" style={{ color: 'var(--text-muted)' }}>saldo {rupiah(e.balanceAfter)}</div>
+              </div>
+            ) },
+          ],
+        }}
         exportCols={cols} exportTitle={`JURNAL KAS LAPAK${stallName ? ` — ${stallName.toUpperCase()}` : ''}`} exportFile="jurnal-kas-lapak"
       />
 

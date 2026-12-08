@@ -10,7 +10,7 @@ import { periodRange, type PeriodKey } from '@/lib/period';
 import PeriodBar from './PeriodBar';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
-import DataList, { DetailPanel, type ExportCol } from './DataList';
+import DataList, { DetailPanel, FinderMain, type ExportCol } from './DataList';
 import {
   API, HEADER_BTN_H, Badge, Field, ModalShell, ModalFooter, ErrorBox, qtyText, rupiah, effectiveFor,
   type SectionProps, type Receipt,
@@ -228,13 +228,25 @@ export default function ReceiptsSection({ creds, data, reload, can }: SectionPro
             )}
             {can('delete') && (
               <Tooltip label="Hapus dokumen (stok dikembalikan)">
-                <button onClick={() => voidDoc(r)} disabled={voidingId === r.id} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+                <button aria-label="Hapus dokumen (stok dikembalikan)" onClick={() => voidDoc(r)} disabled={voidingId === r.id} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
                   {voidingId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                 </button>
               </Tooltip>
             )}
           </>
         )}
+        finder={{
+          rowLabel: r => r.docNumber, actionsWidth: '96px',
+          columns: [
+            { key: 'doc', header: 'Dokumen', width: 'minmax(200px, 1fr)', cell: r => (
+              <FinderMain title={r.docNumber} mono badges={<Badge tone={r.kind === 'in' ? 'ok' : 'accent'}>{KIND_LABEL[r.kind]}</Badge>}
+                lines={[`${stallText(r)} · ${r.consignorName}`, { text: r.items.map(i => `${i.productName} ×${qtyText(i.qty)}`).join(', '), tone: 'strong' }, r.note]} />
+            ) },
+            { key: 'date', header: 'Tanggal', width: '90px', cell: r => r.docDate },
+            { key: 'qty', header: 'Total', width: '70px', align: 'right', cell: r => qtyText(r.totalQty) },
+            { key: 'by', header: 'Dibuat Oleh', width: '90px', hideBelow: 'lg', cell: r => r.createdBy || '–' },
+          ],
+        }}
         exportCols={cols} exportTitle="DOKUMEN TITIP JUAL (TERIMA & RETUR)" exportFile="dokumen-titip-jual"
       />
 

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Wallet, BookOpen, Plus, ArrowLeft, HandCoins } from 'lucide-react';
 import Tooltip from '@/components/Tooltip';
-import DataList, { type ExportCol } from './DataList';
+import DataList, { FinderMain, type ExportCol } from './DataList';
 import JournalSection, { EntryModal } from './JournalSection';
 import { API, Badge, HEADER_BTN_H, rupiah, type SectionProps, type Stall } from './shared';
 
@@ -102,6 +102,17 @@ export default function WalletOverview(props: SectionProps) {
             )}
           </>
         )}
+        finder={{
+          rowLabel: s => `dompet ${s.name}`, actionsWidth: '64px',
+          columns: [
+            { key: 'name', header: 'Dompet lapak', width: 'minmax(190px, 1fr)', cell: s => (
+              <FinderMain title={s.name} badges={<><Badge>Dompet Lapak</Badge>{s.isStore && <Badge tone="accent">Toko</Badge>}{!s.isActive && <Badge tone="danger">Nonaktif</Badge>}</>} lines={[s.code]} />
+            ) },
+            { key: 'balance', header: 'Saldo', width: '130px', align: 'right', cell: s => (
+              <span className="font-bold tabular" style={{ color: s.balance >= 0 ? 'var(--text-primary)' : 'var(--danger)' }}>{rupiah(s.balance)}</span>
+            ) },
+          ],
+        }}
         exportCols={cols} exportTitle="SALDO DOMPET LAPAK" exportFile="dompet-lapak"
       />
 

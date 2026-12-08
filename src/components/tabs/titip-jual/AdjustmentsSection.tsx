@@ -10,7 +10,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { periodRange, type PeriodKey } from '@/lib/period';
 import PeriodBar from './PeriodBar';
-import DataList, { DetailPanel, type ExportCol } from './DataList';
+import DataList, { DetailPanel, FinderMain, type ExportCol } from './DataList';
 import {
   API, HEADER_BTN_H, Badge, Field, ModalShell, ModalFooter, ErrorBox, rupiah, qtyText, effectiveFor, type SectionProps,
 } from './shared';
@@ -142,11 +142,25 @@ export default function AdjustmentsSection({ creds, data, reload, can }: Section
         )}
         actions={a => can('delete') ? (
           <Tooltip label="Batalkan dokumen">
-            <button onClick={() => voidDoc(a)} disabled={voidingId === a.id} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            <button aria-label="Batalkan dokumen" onClick={() => voidDoc(a)} disabled={voidingId === a.id} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
               {voidingId === a.id ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
             </button>
           </Tooltip>
         ) : null}
+        finder={{
+          rowLabel: a => a.docNumber, actionsWidth: '64px',
+          columns: [
+            { key: 'doc', header: 'Dokumen', width: 'minmax(200px, 1fr)', cell: a => (
+              <FinderMain title={a.docNumber} mono badges={<><Badge tone={a.kind === 'opname' ? 'accent' : 'danger'}>{KIND_LABEL[a.kind]}</Badge>{a.bearer !== 'none' && <Badge>{BEARER_LABEL[a.bearer]}</Badge>}</>}
+                lines={[a.stallName, { text: summary(a), tone: 'strong' }, a.totalCompensation > 0 && { text: `Kompensasi ke penitip ${rupiah(a.totalCompensation)}`, tone: 'danger' }, a.note]} />
+            ) },
+            { key: 'date', header: 'Tanggal', width: '90px', cell: a => a.docDate },
+            { key: 'delta', header: 'Selisih', width: '80px', align: 'right', cell: a => (
+              <span className="font-semibold tabular" style={{ color: a.totalDelta < 0 ? 'var(--danger)' : undefined }}>{a.totalDelta > 0 ? '+' : ''}{qtyText(a.totalDelta)}</span>
+            ) },
+            { key: 'by', header: 'Dibuat Oleh', width: '90px', hideBelow: 'lg', cell: a => a.createdBy || '–' },
+          ],
+        }}
         exportCols={cols} exportTitle="DOKUMEN OPNAME & PENYESUAIAN STOK TITIPAN" exportFile="opname-titip-jual"
       />
 

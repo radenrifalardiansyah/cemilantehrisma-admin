@@ -9,7 +9,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { periodRange, type PeriodKey } from '@/lib/period';
 import PeriodBar from './PeriodBar';
-import DataList, { RowActions, DetailPanel, initials, type ExportCol } from './DataList';
+import DataList, { RowActions, DetailPanel, FinderMain, initials, type ExportCol } from './DataList';
 import {
   API, Badge, Field, ModalShell, ModalFooter, ErrorBox, deleteMany, uploadImage, rupiah, qtyText, effectiveFor,
   type SectionProps, type Stall,
@@ -227,6 +227,28 @@ export default function StallsSection({ creds, data, reload, can, openJournal }:
         actions={s => <RowActions onEdit={can('edit') ? () => openEdit(s) : undefined}
           onDelete={can('delete') ? () => del(s) : undefined} deleting={deletingId === s.id} />}
         onBulkDelete={can('delete') ? bulkDelete : undefined}
+        finder={{
+          rowLabel: s => s.name, actionsWidth: '96px',
+          columns: [
+            { key: 'name', header: 'Lapak', width: 'minmax(180px, 1fr)', cell: s => {
+              const info = stockInfo(s.id);
+              const st = statsOf(s.id);
+              return <FinderMain title={s.name} badges={<><Badge>{s.code}</Badge>{!s.isActive && <Badge tone="danger">Nonaktif</Badge>}</>}
+                lines={[
+                  s.address || 'Tanpa alamat',
+                  [`${s.usernames.length} petugas`, whName(s.warehouseId) && `Gudang: ${whName(s.warehouseId)}`, `${info.products} produk (${info.inStock} ada stok)`].filter(Boolean).join(' · '),
+                  { text: `Pendapatan ${rupiah(st.revenue)} · ${st.count} transaksi (${qtyText(st.itemsSold)} barang) · Toko ${rupiah(st.storeShare)} · Penitip ${rupiah(st.consignorShare)}`, tone: 'strong' },
+                ]} />;
+            } },
+            { key: 'wallet', header: 'Dompet', width: '100px', align: 'right', cell: s => (
+              <span className="font-semibold" style={{ color: s.balance >= 0 ? 'var(--success)' : 'var(--danger)' }}>{rupiah(s.balance)}</span>
+            ) },
+            { key: 'stock', header: 'Stok', width: '90px', align: 'right', cell: s => {
+              const info = stockInfo(s.id);
+              return <FinderMain title={`${qtyText(info.qty)} pcs`} lines={[rupiah(info.value)]} />;
+            } },
+          ],
+        }}
         exportCols={cols} exportTitle="DAFTAR LAPAK" exportFile="lapak"
       />
 

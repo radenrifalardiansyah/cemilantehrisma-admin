@@ -9,7 +9,7 @@ import PageLoader from '@/components/PageLoader';
 import Tooltip from '@/components/Tooltip';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
-import DataList, { DetailPanel, type ExportCol } from '../titip-jual/DataList';
+import DataList, { DetailPanel, FinderMain, type ExportCol } from '../titip-jual/DataList';
 import { API, Badge, Field, ModalShell, ModalFooter, ErrorBox, HEADER_BTN_H, rupiah, qtyText } from '../titip-jual/shared';
 import { KIND_LABEL, dt, todayKey, type OwnSectionProps, type Shipment, type PriceItem } from './types';
 import { DateInput } from '@/components/DateTimeInput';
@@ -193,11 +193,23 @@ export default function ShipmentsSection({ creds, stalls, warehouses, can }: Own
         )}
         actions={s => can('delete') && s.status === 'active' ? (
           <Tooltip label="Batalkan dokumen">
-            <button onClick={() => voidDoc(s)} disabled={voidingId === s.id} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+            <button aria-label="Batalkan dokumen" onClick={() => voidDoc(s)} disabled={voidingId === s.id} className="btn-ghost p-2 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
               {voidingId === s.id ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
             </button>
           </Tooltip>
         ) : null}
+        finder={{
+          rowLabel: s => s.docNumber, actionsWidth: '64px',
+          columns: [
+            { key: 'doc', header: 'Dokumen', width: 'minmax(200px, 1fr)', cell: s => (
+              <FinderMain title={s.docNumber} mono badges={<Badge tone={s.status === 'void' ? 'danger' : s.kind === 'send' ? 'ok' : 'accent'}>{s.status === 'void' ? 'Dibatalkan' : KIND_LABEL[s.kind]}</Badge>}
+                lines={[`${s.docDate} · ${s.stallName}${s.fromWarehouseName ? ` · ${s.fromWarehouseName}` : ''}`, { text: s.items.map(i => `${i.name} ×${qtyText(i.qty)}`).join(', '), tone: 'strong' }, s.note]} />
+            ) },
+            { key: 'qty', header: 'Qty', width: '70px', align: 'right', cell: s => `${qtyText(s.totalQty)} pcs` },
+            { key: 'value', header: 'Nilai', width: '100px', align: 'right', cell: s => rupiah(s.totalValue) },
+            { key: 'by', header: 'Dibuat Oleh', width: '100px', hideBelow: 'lg', cell: s => s.createdBy || '–' },
+          ],
+        }}
         exportCols={cols} exportTitle="DOKUMEN PRODUK TOKO DI LAPAK" exportFile="dokumen-produk-toko-lapak"
       />
 

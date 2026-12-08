@@ -7,7 +7,7 @@ import ImageUploadBox from '@/components/ImageUploadBox';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { schemeText } from '@/lib/consign';
-import DataList, { RowActions, DetailPanel, initials, type ExportCol } from './DataList';
+import DataList, { RowActions, DetailPanel, FinderMain, initials, type ExportCol } from './DataList';
 import ConsignorHistoryModal from './ConsignorHistoryModal';
 import Tooltip from '@/components/Tooltip';
 import { downloadTemplate, readRows, type ImportCol } from './importers';
@@ -203,6 +203,19 @@ export default function ConsignorsSection({ creds, data, reload, can }: SectionP
           onDelete={can('delete') ? () => del(c) : undefined} deleting={deletingId === c.id} />
         </>)}
         onBulkDelete={can('delete') ? bulkDelete : undefined} importer={importer}
+        finder={{
+          rowLabel: c => c.name, actionsWidth: '128px',
+          columns: [
+            { key: 'name', header: 'Penitip', width: 'minmax(190px, 1fr)', cell: c => (
+              <FinderMain title={c.name} badges={<><Badge>{c.code}</Badge>{!c.isActive && <Badge tone="danger">Nonaktif</Badge>}</>}
+                lines={[[c.phone, c.bankName && `${c.bankName} ${c.bankAccount}`].filter(Boolean).join(' · ') || 'Tidak ada kontak']} />
+            ) },
+            { key: 'scheme', header: 'Skema', width: '140px', cell: c => c.scheme
+              ? <Badge tone="accent">{schemeText({ scheme: c.scheme, value: c.schemeValue })}</Badge>
+              : <Badge>Belum ditentukan</Badge> },
+            { key: 'products', header: 'Produk', width: '70px', align: 'right', hideBelow: 'lg', cell: c => productCount.get(c.id) ?? 0 },
+          ],
+        }}
         exportCols={cols} exportTitle="DAFTAR PENITIP" exportFile="penitip"
       />
 
