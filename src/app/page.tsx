@@ -75,7 +75,7 @@ import TopListChart from '@/components/dashboard/TopListChart';
 import type { BusinessAnalyticsData } from '@/components/dashboard/BusinessAnalyticsSection';
 // Sub-view Analitik dimuat saat dibuka saja (membawa recharts/PDF builder yang berat).
 const BusinessAnalyticsSection = dynamic(() => import('@/components/dashboard/BusinessAnalyticsSection'), { loading: () => <PageLoader compact /> });
-import DashboardSections from '@/components/dashboard/DashboardSections';
+import DashboardSections, { resolveSubView } from '@/components/dashboard/DashboardSections';
 import AnalyticsPdfButton from '@/components/dashboard/AnalyticsPdfButton';
 import { pdfDate, pdfNow } from '@/lib/pdf/analytics-format';
 import type { AnalyticsReportData } from '@/lib/pdf/AnalyticsReportPDF';
@@ -1219,6 +1219,8 @@ export default function AdminPage() {
     ...(superAdmin || permissions['consign']?.view === true || permissions['stall-report']?.view === true ? [{ id: 'analitik-lapak' as const, label: 'Analitik Lapak', Icon: Store }] : []),
     { id: 'analitik-web' as const, label: 'Analitik Web', Icon: Globe },
   ];
+  // Izin Lapak bisa hilang selagi Analitik Lapak aktif: tampilkan Ringkasan, bukan konten tanpa item aktif.
+  const activeDashSubView = resolveSubView(dashSubView, dashSubTabs, 'ringkasan');
   // inSidebar: sub-view tampil di sidebar jendela, jadi bar pill di konten disembunyikan.
   const renderDashboardBody = (inSidebar: boolean) => (
     <div className="p-4 lg:p-6 space-y-5">
@@ -1228,10 +1230,10 @@ export default function AdminPage() {
           <button aria-label="Refresh" onClick={() => {
             fetchDash(); fetchNewOrdersCount();
             // Refresh hanya sub-view yang sedang dibuka; sub-view lain dimuat saat dibuka.
-            if (dashSubView === 'ringkasan') fetchSummary();
-            else if (dashSubView === 'analitik-bisnis') fetchBusinessAnalytics();
-            else if (dashSubView === 'analitik-mitra') fetchConsignmentAnalytics();
-            else if (dashSubView === 'analitik-web') changeWebRange(webRange);
+            if (activeDashSubView === 'ringkasan') fetchSummary();
+            else if (activeDashSubView === 'analitik-bisnis') fetchBusinessAnalytics();
+            else if (activeDashSubView === 'analitik-mitra') fetchConsignmentAnalytics();
+            else if (activeDashSubView === 'analitik-web') changeWebRange(webRange);
           }} disabled={loading} className="btn-ghost h-9 w-9 p-0 flex items-center justify-center">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
@@ -1244,14 +1246,14 @@ export default function AdminPage() {
         {dashSubTabs.map(t => (
           <button key={t.id} onClick={() => setDashSubView(t.id)}
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold transition-all"
-            style={dashSubView === t.id ? { background: 'var(--accent)', color: 'white' } : { color: 'var(--text-muted)' }}>
+            style={activeDashSubView === t.id ? { background: 'var(--accent)', color: 'white' } : { color: 'var(--text-muted)' }}>
             <t.Icon size={13} /> {t.label}
           </button>
         ))}
       </div>
       )}
 
-      {dashSubView === 'ringkasan' && (
+      {activeDashSubView === 'ringkasan' && (
       <div className="space-y-5">
       {/* Peringatan hutang supplier jatuh tempo (hanya pemegang izin Bahan Baku › lihat) */}
       <PayablesAlertBanner creds={creds} canView={superAdmin || permissions['materials']?.view === true}
@@ -1457,7 +1459,7 @@ export default function AdminPage() {
       </div>
       )}
 
-      {dashSubView === 'analitik-web' && (
+      {activeDashSubView === 'analitik-web' && (
       <div className="space-y-5">
       {/* ── Analitik Pengunjung Web ── */}
       <div className="flex items-center justify-between gap-2.5 pt-2 flex-wrap">
@@ -1755,7 +1757,7 @@ export default function AdminPage() {
       </div>
       )}
 
-      {dashSubView === 'analitik-bisnis' && (
+      {activeDashSubView === 'analitik-bisnis' && (
         <BusinessAnalyticsSection
           data={bizData}
           loading={bizLoading}
@@ -1772,9 +1774,9 @@ export default function AdminPage() {
         />
       )}
 
-      {dashSubView === 'analitik-lapak' && <LapakAnalyticsSection creds={creds} />}
+      {activeDashSubView === 'analitik-lapak' && <LapakAnalyticsSection creds={creds} />}
 
-      {dashSubView === 'analitik-mitra' && (
+      {activeDashSubView === 'analitik-mitra' && (
         <ConsignmentAnalyticsSection
           data={mitraData}
           loading={mitraLoading}
@@ -1810,7 +1812,7 @@ export default function AdminPage() {
   const renderTab = (tab: TabId) => (
     <>
       {tab === 'dashboard'  && (
-        <DashboardSections items={dashSubTabs} active={dashSubView} onSelect={id => setDashSubView(id as typeof dashSubView)}>
+        <DashboardSections items={dashSubTabs} active={activeDashSubView} onSelect={id => setDashSubView(id as typeof activeDashSubView)}>
           {inSidebar => (loading && !dashData ? <PageLoader /> : renderDashboardBody(inSidebar))}
         </DashboardSections>
       )}

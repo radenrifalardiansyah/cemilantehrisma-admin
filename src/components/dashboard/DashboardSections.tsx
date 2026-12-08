@@ -3,6 +3,11 @@
 import type { ReactNode } from 'react';
 import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 
+/** Sub-view aktif yang sudah tidak ada di daftar (mis. izin Lapak dicabut saat jendela terbuka) kembali ke sub-view pertama. */
+export function resolveSubView<T extends string>(active: T, items: { id: string }[], fallback: T): T {
+  return items.some(t => t.id === active) ? active : fallback;
+}
+
 interface Props {
   items: { id: string; label: string; Icon: SectionIcon }[];
   active: string;

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Analitik (Dashboard): sub-view di sidebar jendela lewat DashboardSections; bar pill konten hanya bila sidebar tidak tampil.
+import { resolveSubView } from '@/components/dashboard/DashboardSections';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LayoutDashboard, PieChart, Store, Globe } from 'lucide-react';
@@ -90,5 +91,15 @@ describe('Analitik: sidebar jendela', () => {
     await kit.show(<Host />, L);
     expect(document.querySelectorAll('[data-sec][aria-current]').length).toBe(0);
     expect(view()).toBe('analitik-lapak');
+  });
+});
+
+describe('resolveSubView: sub-view yang sudah tidak ada di daftar', () => {
+  const items = [{ id: 'ringkasan' }, { id: 'analitik-bisnis' }, { id: 'analitik-web' }];
+  it('tetap memakai sub-view aktif bila masih ada di daftar', () => {
+    expect(resolveSubView('analitik-bisnis', items, 'ringkasan')).toBe('analitik-bisnis');
+  });
+  it('analitik-lapak yang izinnya dicabut kembali ke ringkasan', () => {
+    expect(resolveSubView('analitik-lapak', items, 'ringkasan')).toBe('ringkasan');
   });
 });
