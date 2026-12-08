@@ -469,6 +469,7 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-win[data-chrome="sidebar"] .fl-list > .fl-row:last-child, .dsk-win[data-chrome="sidebar"] .fl-list > :last-child > .fl-row:last-child { border-bottom: 0; }
 .dsk-win[data-chrome="sidebar"] .fl-row[data-alt="true"] { background: transparent; }
 .dsk-win[data-chrome="sidebar"] .fl-row:hover { background: var(--border-2); }
+.dsk-win[data-chrome="sidebar"] .fl-row[data-edge="true"] { box-shadow: inset 3px 0 0 var(--fl-edge); }
 .dsk-win[data-chrome="sidebar"] .fl-row[data-selected="true"] { background: var(--accent-bg); box-shadow: inset 3px 0 0 var(--accent); }
 .dsk-win[data-chrome="sidebar"] .fl-row[data-dim="true"] > .fl-cell:not(:last-child) { opacity: .6; }
 .dsk-win[data-chrome="sidebar"] .fl-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

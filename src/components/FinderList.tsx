@@ -27,7 +27,8 @@ interface Props<T> {
   rows: readonly T[];
   rowKey: (row: T) => string;
   columns: readonly FinderColumn<T>[];
-  rowState?: (row: T) => { selected?: boolean; dim?: boolean };
+  /** `edge`: warna garis vertikal 3px di tepi kiri baris (mis. hijau untuk aktif, seperti kartu Klasik). */
+  rowState?: (row: T) => { selected?: boolean; dim?: boolean; edge?: string };
   /** Isi tambahan selebar baris di bawah sebuah baris (mis. detail yang dibuka). */
   detail?: (row: T) => ReactNode;
 }
@@ -55,7 +56,7 @@ export default function FinderList<T>({ label, style, rows, rowKey, columns, row
         const extra = detail?.(row);
         return (
           <Fragment key={rowKey(row)}>
-            <div className="fl-row" role="row" data-selected={st?.selected ? 'true' : undefined} data-dim={st?.dim ? 'true' : undefined} data-alt={i % 2 === 1 ? 'true' : undefined}>
+            <div className="fl-row" role="row" data-selected={st?.selected ? 'true' : undefined} data-dim={st?.dim ? 'true' : undefined} data-edge={st?.edge ? 'true' : undefined} style={st?.edge ? ({ '--fl-edge': st.edge } as CSSProperties) : undefined} data-alt={i % 2 === 1 ? 'true' : undefined}>
               {columns.map(c => <div key={c.key} role="cell" className={cls(c)}>{c.cell(row, i)}</div>)}
             </div>
             {extra && <div className="fl-detail" role="row"><div role="cell">{extra}</div></div>}

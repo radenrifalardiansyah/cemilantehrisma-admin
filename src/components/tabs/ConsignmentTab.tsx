@@ -3127,10 +3127,10 @@ _${storeHeader.name}_`.trim();
                   </div>
                 ) : finderLoc ? (
                   <FinderList label="Daftar lokasi mitra" style={finderLoc} rows={paginatedLocations} rowKey={l => l.id} columns={locColumns}
-                    rowState={l => ({ selected: selectedLocations.has(l.id), dim: l.isActive === false })}
+                    rowState={l => ({ selected: selectedLocations.has(l.id), dim: l.isActive === false, edge: l.isActive === false ? 'var(--border)' : 'var(--success)' })}
                     detail={l => (
                       <>
-                        <div data-fl-merge>
+                        <div data-fl-merge style={{ boxShadow: `inset 3px 0 0 ${l.isActive === false ? 'var(--border)' : 'var(--success)'}` }}>
                           <LocationStatTiles fluid stockQty={locationStockTotals(l.id).qty} stockValue={locationStockTotals(l.id).value} stats={locationStatsFor(l.id)} />
                         </div>
                         {expandedLocId === l.id && <LocationDetail l={l} />}
