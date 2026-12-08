@@ -38,6 +38,20 @@ describe('Rekap Harian Mitra: daftar Finder/Explorer', () => {
     expect(t.querySelectorAll('.fl-row')).toHaveLength(4);
     expect(document.body.textContent).toContain('Total (4 mitra)');
   });
+  it('total di FOOTER dalam .fl-list (bukan teks lepas); Klasik tetap punya baris total lama', async () => {
+    await kit.show(tab, L);
+    const list = document.querySelector('.fl-list')!;
+    const foot = list.querySelector('.fl-foot')!;
+    expect(list.lastElementChild).toBe(foot);
+    const t = foot.textContent!;
+    for (const x of ['Total (4 mitra)', 'Stok 12→28', 'Kirim 12', 'Terjual 8', 'Retur 2', 'Reject 1', 'Transfer masuk 4', 'keluar 5', 'Selisih']) expect(t).toContain(x);
+    expect(document.body.textContent!.split('Total (4 mitra)').length - 1).toBe(1);
+    kit.cleanup(); kit = setupKit(routes());
+    localStorage.setItem('viewMode:mitra-daily-report', 'table');
+    await kit.show(tab, { ...L, chrome: false });
+    expect(document.querySelector('.fl-foot')).toBeNull();
+    expect(document.body.textContent).toContain('Total (4 mitra)');
+  });
   it('lebar sempit: kontak, stok, kirim, terjual, retur, reject, transfer, selisih tetap terlihat tanpa sel fl-hide-*', async () => {
     await kit.show(tab, L);
     const v = narrowText(rowOf('Alpha'));

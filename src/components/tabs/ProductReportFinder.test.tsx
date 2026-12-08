@@ -42,7 +42,19 @@ describe('Laporan Produk: daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     const v = narrowText(document.querySelector('.fl-row')!);
     for (const x of ['Teh Melati', 'Teh', '6', '+1 gratis', 'K3', 'O2', 'M1', 'Rp', 'Laba']) expect(v).toContain(x);
-    expect(document.body.textContent).toContain('Total (2 produk): 12 qty');
+  });
+  it('total di FOOTER dalam .fl-list (bukan teks lepas); Klasik tetap punya baris total lama', async () => {
+    await kit.show(tab, L);
+    const list = document.querySelector('.fl-list')!;
+    const foot = list.querySelector('.fl-foot')!;
+    expect(list.lastElementChild).toBe(foot);
+    expect(foot.textContent).toContain('Total (2 produk): 12 qty');
+    expect(foot.textContent).toMatch(/Omzet Rp.*HPP Rp.*Laba Rp/);
+    expect(document.body.textContent!.split('Total (2 produk)').length - 1).toBe(1);   // tidak ada baris total kedua di luar daftar
+    kit.cleanup(); setup();
+    await kit.show(tab, { ...L, chrome: false });
+    expect(document.querySelector('.fl-foot')).toBeNull();
+    expect(document.querySelector('tfoot')!.textContent).toContain('Total (2 produk)');
   });
   it('Klasik tanpa chrome dan Kartu: tanpa .fl-list', async () => {
     kit.cleanup(); setup();

@@ -31,11 +31,13 @@ interface Props<T> {
   rowState?: (row: T) => { selected?: boolean; dim?: boolean; edge?: string };
   /** Isi tambahan selebar baris di bawah sebuah baris (mis. detail yang dibuka). */
   detail?: (row: T) => ReactNode;
+  /** Baris total/ringkasan di dasar tabel (di dalam kartu daftar, menempel pada baris terakhir). */
+  footer?: ReactNode;
 }
 
 const tracks = (cols: readonly { width: string }[]) => cols.map(c => c.width).join(' ');
 
-export default function FinderList<T>({ label, style, rows, rowKey, columns, rowState, detail }: Props<T>) {
+export default function FinderList<T>({ label, style, rows, rowKey, columns, rowState, detail, footer }: Props<T>) {
   const vars = {
     '--fl-cols': tracks(columns),
     '--fl-cols-lg': tracks(columns.filter(c => c.hideBelow !== 'lg')),
@@ -63,6 +65,7 @@ export default function FinderList<T>({ label, style, rows, rowKey, columns, row
           </Fragment>
         );
       })}
+      {footer && <div className="fl-foot" role="row"><div role="cell">{footer}</div></div>}
     </div>
   );
 }

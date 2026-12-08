@@ -786,12 +786,15 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
               <p className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Tidak ada produk terjual di periode ini.</p>
             </div>
           ) : finder ? (
-            <>
-              <FinderList label="Daftar produk terjual" style={finder} rows={paginatedRows} rowKey={p => p.productId || p.name} columns={productColumns} />
-              <p className="text-xs font-semibold tabular px-1" style={{ color: 'var(--text-secondary)' }}>
-                Total ({displayRows.length} produk): {footerTotals.qtyTotal} qty · Omzet {formatRp(footerTotals.revenue)} · HPP {formatRp(footerTotals.cogs)} · Laba <span style={{ color: 'var(--success)' }}>{formatRp(footerTotals.revenue - footerTotals.cogs)}</span>
-              </p>
-            </>
+            <FinderList label="Daftar produk terjual" style={finder} rows={paginatedRows} rowKey={p => p.productId || p.name} columns={productColumns}
+              footer={
+                <div className="flex flex-wrap gap-x-3 gap-y-1 tabular">
+                  <span>Total ({displayRows.length} produk): {footerTotals.qtyTotal} qty</span>
+                  <span>Omzet {formatRp(footerTotals.revenue)}</span>
+                  <span>HPP {formatRp(footerTotals.cogs)}</span>
+                  <span>Laba <span style={{ color: 'var(--success)' }}>{formatRp(footerTotals.revenue - footerTotals.cogs)}</span></span>
+                </div>
+              } />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               <div className="overflow-x-auto">
