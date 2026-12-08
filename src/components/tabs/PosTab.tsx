@@ -278,7 +278,7 @@ function PosProductCard({ product, qty, onAdd, onMinus }: {
             <span className="badge badge-red" style={{ fontSize: 11 }}>{poRemaining !== undefined ? 'Kuota Habis' : 'Stok Habis'}</span>
           </div>
         )}
-        {product.badge && !outOfStock && <span className="absolute top-2 right-2 badge badge-amber">{product.badge}</span>}
+        {product.badge && !outOfStock && <span className="absolute top-2 left-2 badge badge-amber max-w-[calc(100%-3.5rem)] truncate" title={product.badge}>{product.badge}</span>}
         {qty > 0 && <div className="absolute inset-0 bg-black/15 pointer-events-none" />}
         {qty > 0 && (
           <div className="absolute top-2 right-2 min-w-[24px] h-6 rounded-full text-white text-[11px] font-black flex items-center justify-center px-1.5 shadow ring-2 ring-white" style={{ background: 'var(--accent)' }}>
@@ -300,12 +300,12 @@ function PosProductCard({ product, qty, onAdd, onMinus }: {
             {stock.label}{stock === POS_STOCK_MAP.ready ? ` · ${product.stockQty ?? 0} pcs` : ''}
           </span>
         </div>
-        <div className="flex items-center justify-between mt-auto">
-          <span className="text-[13px] font-black tabular" style={{ color: 'var(--accent)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 mt-auto min-w-0">
+          <span className="text-[13px] font-black tabular whitespace-nowrap" style={{ color: 'var(--accent)' }}>
             {formatCurrency(product.price)}
           </span>
           {qty > 0 ? (
-            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-1 ml-auto flex-shrink-0" onClick={e => e.stopPropagation()}>
               <Tooltip label="Kurangi jumlah">
                 <button aria-label="Kurangi jumlah" onClick={e => { e.stopPropagation(); onMinus(); }}
                   className="w-6 h-6 rounded-full flex items-center justify-center transition-colors"
