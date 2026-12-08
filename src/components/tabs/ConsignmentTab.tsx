@@ -3135,7 +3135,7 @@ _${storeHeader.name}_`.trim();
                     rowState={l => ({ selected: selectedLocations.has(l.id), dim: l.isActive === false })}
                     detail={l => (
                       <>
-                        <div className="px-4 py-2.5" style={{ background: 'var(--surface-2)' }}>
+                        <div data-fl-merge>
                           <LocationStatTiles fluid stockQty={locationStockTotals(l.id).qty} stockValue={locationStockTotals(l.id).value} stats={locationStatsFor(l.id)} />
                         </div>
                         {expandedLocId === l.id && <LocationDetail l={l} />}
