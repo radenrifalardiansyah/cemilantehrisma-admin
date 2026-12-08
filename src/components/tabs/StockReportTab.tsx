@@ -13,7 +13,8 @@ import {
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { useViewMode, type ViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import ScrollChips from '@/components/ScrollChips';
@@ -146,6 +147,7 @@ function TxList({
   view: ViewMode;
   startIndex?: number;
 }) {
+  const finder = useFinderList(view); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
   const wName = (id?: string) => warehouses.find(w => w.id === id)?.name ?? id ?? '–';
   const pName = (entry: TxEntry) => entry.productName || products.find(p => p.id === entry.productId)?.name || entry.productId;
   const pEmoji = (id: string) => products.find(p => p.id === id)?.emoji ?? '📦';
@@ -179,6 +181,36 @@ function TxList({
       : (e.warehouseName || wName(e.warehouseId));
     return { e, isIn, isTransfer, badge, locationLabel, num: startIndex + i + 1 };
   });
+
+  // Daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Daftar ini hanya-baca (tanpa pilih/aksi).
+  // Semua info penting (jenis, lokasi, catatan, jumlah, tanggal) tetap tampil di lebar sempit: tidak ada kolom hideBelow;
+  // jenis + lokasi + catatan di sel Produk. Lebar minimum: 28+180+96+128 + 3*8 gap + 20 padding = 476px (<560px).
+  if (finder) {
+    const cols: FinderColumn<(typeof rows)[number]>[] = [
+      { key: 'no', header: 'No', width: '28px', align: 'right', cell: r => <span className="tabular" style={{ color: 'var(--text-muted)' }}>{r.num}</span> },
+      { key: 'product', header: 'Produk', width: 'minmax(180px, 1fr)', cell: ({ e, isTransfer, badge, locationLabel }) => (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={pName(e)}>{pName(e)}</span>
+            <span className="inline-flex items-center gap-[3px] flex-shrink-0 text-[9.5px] font-extrabold uppercase rounded-full"
+              style={{ color: badge.color, background: badge.bg, padding: '1px 6px 1px 5px' }}>
+              <badge.Icon size={9} strokeWidth={2.5} /> {badge.label}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 min-w-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {isTransfer ? <ArrowLeftRight size={10} className="flex-shrink-0" /> : <Warehouse size={10} className="flex-shrink-0" />}
+            <span className="truncate" title={locationLabel}>{locationLabel}</span>
+            {e.note && <span className="truncate italic" title={e.note}>&ldquo;{e.note}&rdquo;</span>}
+          </div>
+        </div>
+      ) },
+      { key: 'qty', header: 'Jumlah', width: '96px', align: 'right', cell: ({ e, isIn, isTransfer, badge }) => (
+        <span className="font-bold tabular" style={{ color: badge.color }}>{isIn ? '+' : isTransfer ? '' : '–'}{e.qty} unit</span>
+      ) },
+      { key: 'date', header: 'Tanggal', width: '128px', cell: ({ e }) => <span className="tabular" title={formatDate(e)} style={{ color: 'var(--text-muted)' }}>{formatDate(e)}</span> },
+    ];
+    return <FinderList label="Daftar riwayat mutasi" style={finder} rows={rows} rowKey={r => r.e.id} columns={cols} />;
+  }
 
   if (view === 'table') return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

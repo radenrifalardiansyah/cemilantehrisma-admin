@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+// Laporan Produk: daftar Finder/Explorer di jendela berchrome (tampilan Tabel); Klasik/Kartu tetap markup lama.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ProductReportTab from '@/components/tabs/ProductReportTab';
+import { setupKit, rowTexts, typeInto, type Kit } from '@/components/tabs/sectionTestKit';
+
+vi.mock('@react-pdf/renderer', () => ({ pdf: vi.fn(), Document: () => null, Page: () => null, View: () => null, Text: () => null, Image: () => null, StyleSheet: { create: (s: unknown) => s }, Font: { register: () => {} } }));
+vi.mock('@/lib/pdf/ProductReportPDF', () => ({ default: () => null }));
+vi.mock('@/lib/pdf/GenericTablePDF', () => ({ default: () => null }));
+vi.mock('@/components/tabs/ClosingPanel', () => ({ default: () => null }));
+vi.mock('@/components/TopbarPortal', async orig => ({ ...(await orig<typeof import('@/components/TopbarPortal')>()), default: () => null }));
+
+const row = (id: string, name: string) => ({ productId: id, name, qtyPos: 3, qtyOnline: 2, qtyConsignment: 1, qtyTotal: 6, revenue: 60000, cogs: 24000, qtyFree: 1, cogsFree: 0 });
+const ROUTES = {
+  '/api/analytics/product-report': { products: [row('p1', 'Teh Melati'), row('p2', 'Kopi Gayo')], totalQty: 12, totalRevenue: 120000, trendProducts: [], dailyTrend: [] },
+  '/api/products': { products: [{ id: 'p1', emoji: 'x', bgColor: '#fff', category: 'teh' }] },
+  '/api/categories': { categories: [{ id: 'teh', name: 'Teh', emoji: 'T' }] },
+  '/api/settings': { settings: {} },
+};
+let kit: Kit;
+const setup = (mode: 'table' | 'card' = 'table') => {
+  kit = setupKit(ROUTES);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  localStorage.setItem('viewMode:product-report', mode);
+};
+beforeEach(() => setup());
+afterEach(() => kit.cleanup());
+const tab = <ProductReportTab creds="x" can={() => true} canWallet={() => true} isSuperAdmin />;
+const L = { label: 'Laporan Produk' };
+const list = () => document.querySelector('[role="table"][aria-label="Daftar produk terjual"]');
+const narrowText = (row: Element) => [...row.querySelectorAll('[role="cell"]')].filter(c => !c.className.includes('fl-hide-')).map(c => c.textContent).join(' ');
+
+describe('Laporan Produk: daftar Finder/Explorer', () => {
+  it('role=table, header kolom, satu baris per produk, pencarian menyaring', async () => {
+    await kit.show(tab, L);
+    expect([...list()!.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Produk', 'Qty', 'HPP/pcs', 'Total HPP', 'Omzet / Laba']);
+    expect(rowTexts()).toHaveLength(2);
+    await typeInto(document.querySelector<HTMLInputElement>('input[placeholder="Cari produk…"]')!, 'kopi');
+    expect(rowTexts()).toHaveLength(1);
+  });
+  it('lebar sempit: nama, kategori, qty, gratis, kanal, omzet dan laba tanpa sel fl-hide-*; baris total tampil', async () => {
+    await kit.show(tab, L);
+    const v = narrowText(document.querySelector('.fl-row')!);
+    for (const x of ['Teh Melati', 'Teh', '6', '+1 gratis', 'K3', 'O2', 'M1', 'Rp', 'Laba']) expect(v).toContain(x);
+    expect(document.body.textContent).toContain('Total (2 produk): 12 qty');
+  });
+  it('Klasik tanpa chrome dan Kartu: tanpa .fl-list', async () => {
+    kit.cleanup(); setup();
+    await kit.show(tab, { ...L, chrome: false });
+    expect(list()).toBeNull();
+    expect(document.querySelector('table')).not.toBeNull();
+    kit.cleanup(); setup('card');
+    await kit.show(tab, L);
+    expect(document.querySelector('.fl-list')).toBeNull();
+    expect(document.body.textContent).toContain('Teh Melati');
+  });
+});

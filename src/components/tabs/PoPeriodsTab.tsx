@@ -21,7 +21,8 @@ import SearchSelect, { type SearchSelectOption } from '@/components/SearchSelect
 import DateTimeInput, { DateInput } from '@/components/DateTimeInput';
 import { formatRp, formatDate } from '@/lib/format';
 import { useOnDataRevision } from '@/lib/data-sync';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import type { Action } from '@/types/rbac';
@@ -246,6 +247,7 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
   const [detailRev, setDetailRev] = useState(0);
   const [reopenFor, setReopenFor] = useState<ActionTarget | null>(null);
   const [listView, setListView] = useViewMode('po-periods');
+  const finder = useFinderList(listView); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sub, setSub] = useState<SubTab>('ringkasan');   // sub-tab detail (dikendalikan sidebar jendela atau pill)
@@ -378,6 +380,39 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
         title: statusFilter === 'all' ? undefined : statusLabel,
         statusText: listLoaded ? `${filteredPeriods.length} dari ${periods.length} periode` : undefined });
 
+  // Kolom daftar Finder/Explorer (hanya dipakai bila finder aktif). Semua info (nama, badge status, jadwal, jumlah produk/pesanan, kuota) tampil di semua lebar.
+  // Lebar minimum (semua set sama): 28+170+100+96 + 3*8 gap + 20 padding = 438px (<560). Aksi terbanyak 3 tombol (3*28+2*4=92 <= 96).
+  const periodColumns: FinderColumn<PeriodRow>[] = [
+    { key: 'no', header: 'No', width: '28px', cell: (_p, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{pager.offset + i + 1}</span> },
+    { key: 'name', header: 'Periode', width: 'minmax(170px, 1fr)', cell: p => {
+      const b = periodBadge(p);
+      return (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button onClick={() => openDetail(p.id)} className="font-bold truncate min-w-0 text-left hover:underline underline-offset-2" title={p.name}>{p.name}</button>
+            <span className={`badge ${b.cls} text-[10px] flex-shrink-0`} title={b.hint}>{b.label}</span>
+          </div>
+          <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`${formatDate(p.opensAt, 'datetime')} sampai ${formatDate(p.closesAt, 'datetime')}`}>
+            {formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{p.itemCount ?? 0} produk · {p.orderCount ?? 0} pesanan</div>
+        </div>
+      );
+    } },
+    { key: 'quota', header: 'Kuota', width: '100px', align: 'right', cell: p => (
+      <div>
+        <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{p.totalOrdered ?? 0}/{p.totalQuota ?? 0}</span>
+        <span className="block mt-1"><QuotaBar ordered={p.totalOrdered ?? 0} quota={p.totalQuota ?? 0} /></span>
+      </div>
+    ) },
+    { key: 'act', srLabel: 'Aksi', width: '96px', cell: p => (
+      <div className="flex items-center gap-1">
+        <PeriodActions p={p} canEdit={canEdit} canDelete={canDelete} busy={busy}
+          onAction={action => runAction(p, action)} onEdit={() => openEdit(p.id)} onDelete={() => deletePeriod(p)} onDetail={() => openDetail(p.id)} />
+      </div>
+    ) },
+  ];
+
   const topbar = (
     <TopbarPortal>
       <Tooltip label="Muat ulang"><button aria-label="Muat ulang" onClick={refreshAll} className="btn-ghost p-2"><RefreshCw size={15} /></button></Tooltip>
@@ -445,6 +480,8 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
             <>
               {filteredPeriods.length === 0 ? (
                 <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada periode yang cocok.</p></div>
+              ) : finder ? (
+                <FinderList label="Daftar periode PO" style={finder} rows={pager.rows} rowKey={p => p.id} columns={periodColumns} />
               ) : (
                 <ListShell view={listView}>
                   {pager.rows.map((p, idx) => {
@@ -662,10 +699,41 @@ function ReopenModal({ target, onClose, onConfirm }: { target: ActionTarget; onC
 
 function ItemsPanel({ detail, error, view }: { detail: PeriodDetail | null; error: string; view: ViewMode }) {
   const pager = usePager(detail?.items ?? [], 'produk');
+  const finder = useFinderList(view);
+  // Kolom Finder/Explorer. Lebar minimum (semua set sama): 28+170+110 + 2*8 gap + 20 padding = 344px (<560).
+  const itemColumns: FinderColumn<DetailItem>[] = [
+    { key: 'no', header: 'No', width: '28px', cell: (_i, idx) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{pager.offset + idx + 1}</span> },
+    { key: 'product', header: 'Produk', width: 'minmax(170px, 1fr)', cell: i => {
+      const pct = poDiscountPct(i.catalogPrice, i.priceOverride);
+      return (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-bold truncate min-w-0" title={i.productName}>{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</span>
+            {pct !== null && <span className="badge badge-green text-[10px] flex-shrink-0" title={`Harga katalog ${formatRp(i.catalogPrice)}`}>Diskon {pct}%</span>}
+            {i.remaining === 0 && <span className="badge badge-red text-[10px] flex-shrink-0">Kuota habis</span>}
+          </div>
+          <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>Kuota {i.quota} · terpakai {i.used} · sisa <b style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</b></div>
+          <span className="block w-32 max-w-full mt-1"><QuotaBar ordered={i.used} quota={i.quota} /></span>
+        </div>
+      );
+    } },
+    { key: 'price', header: 'Harga', width: '110px', align: 'right', cell: i => {
+      const pct = poDiscountPct(i.catalogPrice, i.priceOverride);
+      return (
+        <div>
+          <div className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(i.priceOverride != null ? i.priceOverride : i.catalogPrice)}</div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {i.priceOverride != null ? (pct !== null ? <><s>{formatRp(i.catalogPrice)}</s> katalog</> : 'harga PO') : 'harga katalog'}
+          </div>
+        </div>
+      );
+    } },
+  ];
   if (!detail) return error ? <div className="card p-6 text-center text-sm" style={{ color: 'var(--danger)' }}>{error}</div> : <PageLoader compact />;
   if (detail.items.length === 0) return <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini. Pakai Ubah untuk menambahkan produk dan kuota.</div>;
   return (
     <div className="space-y-3">
+      {finder ? <FinderList label="Daftar produk periode" style={finder} rows={pager.rows} rowKey={i => i.productId} columns={itemColumns} /> : (
       <ListShell view={view}>
         {pager.rows.map((i, idx) => {
           const pct = poDiscountPct(i.catalogPrice, i.priceOverride);
@@ -687,6 +755,7 @@ function ItemsPanel({ detail, error, view }: { detail: PeriodDetail | null; erro
           );
         })}
       </ListShell>
+      )}
       {pager.node}
     </div>
   );
@@ -702,6 +771,7 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const finder = useFinderList(view);
 
   const seq = useRef(0);
   const load = useCallback(() => {
@@ -729,6 +799,43 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
   const safePage = Math.min(page, totalPages);
   const offset = (safePage - 1) * size;
   const pageRows = visible.slice(offset, offset + size);
+  // Kolom Finder/Explorer. Nama, badge sumber/status/bayar, invoice, HP, barang dan keterangan "Tanpa nomor valid" ada di sel Peserta (membungkus, tak ada yang disembunyikan).
+  // Lebar minimum (semua set sama): 28+190+100+28 + 3*8 gap + 20 padding = 390px (<560).
+  const participantColumns: FinderColumn<Participant>[] = [
+    { key: 'no', header: 'No', width: '28px', cell: (_o, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{offset + i + 1}</span> },
+    { key: 'who', header: 'Peserta', width: 'minmax(190px, 1fr)', cell: o => {
+      const cancelled = o.status === 'dibatalkan';
+      const link = linkFor(o, kind);
+      return (
+        <div className="min-w-0" style={{ whiteSpace: 'normal' }}>
+          <div className="flex items-center gap-1 flex-wrap min-w-0">
+            <span className="font-bold break-words min-w-0">{o.customerName}</span>
+            <span className={`badge ${o.source === 'portal' ? 'badge-blue' : 'badge-gray'} text-[10px]`}>{o.source === 'portal' ? 'Website' : 'Kasir'}</span>
+            <span className={`badge ${cancelled ? 'badge-red' : o.status === 'selesai' || o.status === 'done' ? 'badge-green' : 'badge-amber'} text-[10px]`}>{ORDER_STATUS[o.status] ?? o.status}</span>
+            <span className={`badge ${o.paymentStatus === 'lunas' ? 'badge-green' : 'badge-red'} text-[10px]`}>{o.paymentStatus === 'lunas' ? 'Lunas' : 'Belum Lunas'}</span>
+          </div>
+          <div className="text-[11px] tabular break-words" style={{ color: 'var(--text-muted)' }}>
+            {onOpenOrder
+              ? <button onClick={() => onOpenOrder(o.invoiceNo)} className="font-semibold inline-flex items-center gap-1 underline-offset-2 hover:underline" style={{ color: 'var(--accent)' }}>{o.invoiceNo} <ExternalLink size={10} /></button>
+              : o.invoiceNo}
+            {' · '}{o.customerPhone || 'Tanpa nomor HP'}
+            {!link && o.customerPhone ? <span title="Nomor HP kosong atau tidak valid"> · Tanpa nomor valid</span> : null}
+          </div>
+          <div className="text-[11px] break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</div>
+        </div>
+      );
+    } },
+    { key: 'total', header: 'Total', width: '100px', align: 'right', cell: o => (
+      <div>
+        <div className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(o.total)}</div>
+        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{o.items.length} produk</div>
+      </div>
+    ) },
+    { key: 'act', srLabel: 'Aksi', width: '28px', cell: o => {
+      const link = linkFor(o, kind);
+      return link ? <IconBtn label={`Kirim WhatsApp ke ${o.customerName}`} tone="accent" href={link}><MessageCircle size={12} /></IconBtn> : null;
+    } },
+  ];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
@@ -754,6 +861,10 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
         <div className="card py-12 text-center"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada peserta yang cocok.</p></div>
       ) : (
         <>
+          {finder ? (
+            <FinderList label="Daftar peserta PO" style={finder} rows={pageRows} rowKey={o => o.orderId} columns={participantColumns}
+              rowState={o => ({ dim: o.status === 'dibatalkan' })} />
+          ) : (
           <ListShell view={view}>
             {pageRows.map((o, idx) => {
               const cancelled = o.status === 'dibatalkan';
@@ -783,6 +894,7 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
               );
             })}
           </ListShell>
+          )}
           <Pagination total={visible.length} safePage={safePage} totalPages={totalPages} pageSize={pageSize} unit="peserta"
             onPageSize={n => { setPageSize(n); setPage(1); }} onGoPage={n => setPage(Math.max(1, Math.min(n, totalPages)))} />
         </>
@@ -844,6 +956,7 @@ function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { c
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
   const pager = usePager(data?.recap ?? [], 'produk');
+  const finder = useFinderList(view);
 
   const seq = useRef(0);
   const load = useCallback(() => {
@@ -872,6 +985,29 @@ function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { c
   if (error) return <div className="card p-6 text-center space-y-3" role="alert"><p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p><button onClick={load} className="btn-ghost text-sm"><RefreshCw size={14} /> Coba lagi</button></div>;
   if (!data) return <PageLoader compact />;
   const { recap, totals } = data;
+  // Kolom Finder/Explorer. Lebar minimum (semua set sama): 28+170+100 + 2*8 gap + 20 padding = 334px (<560).
+  const recapColumns: FinderColumn<RecapRow>[] = [
+    { key: 'no', header: 'No', width: '28px', cell: (_r, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{pager.offset + i + 1}</span> },
+    { key: 'product', header: 'Produk', width: 'minmax(170px, 1fr)', cell: r => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold truncate min-w-0" title={r.productName}>{r.productName}</span>
+          {r.shortage > 0
+            ? <span className="badge badge-red text-[10px] flex-shrink-0" title="Produksi dulu agar pesanan bisa diselesaikan">Kurang {r.shortage}</span>
+            : <span className="badge badge-green text-[10px] flex-shrink-0">Cukup</span>}
+        </div>
+        <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Dipesan ${r.ordered} · belum selesai ${r.pending} · stok gudang ${r.warehouseStock}`}>
+          Dipesan {r.ordered} · belum selesai {r.pending} · stok gudang {r.warehouseStock}
+        </div>
+      </div>
+    ) },
+    { key: 'quota', header: 'Kuota', width: '100px', align: 'right', cell: r => (
+      <div>
+        <div className="font-bold tabular" style={{ color: r.shortage > 0 ? 'var(--danger)' : 'var(--accent)' }}>{r.ordered}/{r.quota}</div>
+        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>sisa kuota {r.remaining}</div>
+      </div>
+    ) },
+  ];
 
   return (
     <div className="space-y-3">
@@ -897,6 +1033,7 @@ function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { c
         <div className="card p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada produk di periode ini.</div>
       ) : (
         <>
+          {finder ? <FinderList label="Rekap produksi" style={finder} rows={pager.rows} rowKey={r => r.productId} columns={recapColumns} /> : (
           <ListShell view={view}>
             {pager.rows.map((r, idx) => (
               <Entry key={r.productId} view={view} num={pager.offset + idx + 1} danger={r.shortage > 0}
@@ -911,6 +1048,7 @@ function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { c
               />
             ))}
           </ListShell>
+          )}
           {pager.node}
         </>
       )}

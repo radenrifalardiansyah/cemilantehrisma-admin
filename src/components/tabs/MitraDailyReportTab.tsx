@@ -11,7 +11,8 @@ import { describePeriod, formatReportDay, type DailyProductRow, type MitraDailyR
 import { type PeriodKey, periodRange, PERIOD_OPTIONS } from '@/lib/period';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import FilterSelect from '@/components/FilterSelect';
@@ -33,9 +34,10 @@ interface ReportSection extends MitraDailyReportSection {
   payment?: MitraPaymentSummary;
 }
 
-function Checkbox({ checked, indeterminate, onChange }: { checked: boolean; indeterminate?: boolean; onChange: () => void }) {
+function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -154,6 +156,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
   const [statusFilter, setStatusFilter] = useState('semua');
   const [onlyActivity, setOnlyActivity] = useState(false);
   const [view, setView] = useViewMode('mitra-daily-report');
+  const finder = useFinderList(view); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -377,6 +380,42 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       </p>
     </div>
   );
+  // Kolom daftar Finder/Explorer (hanya dipakai bila finder aktif). Semua angka laporan ada di sel Mitra (baris ke-3, membungkus) sehingga tak ada info
+  // yang hilang di lebar sempit; kolom Nilai Kirim/Nilai Terjual (lg) dan Selisih/Stok (penuh) hanya menyejajarkan angka utama saat lebar cukup.
+  // Lebar minimum: md = 24+28+170+60 + 3*8 + 20 = 326px; lg = md + 96+96 + 2*8 = 534px (<=561); penuh = lg + 90+56 + 2*8 = 696px (<=761). Aksi 2 tombol (2*28+4=60).
+  const dashN = (n: number) => (n ? n : '-');
+  const mitraColumns: FinderColumn<ReportSection>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selected.has(s.locationId)} onChange={() => toggleSelect(s.locationId)} label={`Pilih mitra ${s.locationName}`} /> },
+    { key: 'no', header: 'No', width: '28px', cell: (_s, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{rowOffset + i + 1}</span> },
+    { key: 'mitra', header: 'Mitra', width: 'minmax(170px, 1fr)', cell: s => (
+      <div className="min-w-0" style={{ whiteSpace: 'normal' }}>
+        <div className="flex items-center gap-1 flex-wrap min-w-0">
+          <span className="font-bold break-words min-w-0">{s.locationName}</span>
+          {badges(s)}
+        </div>
+        <div className="text-[11px] break-words" style={{ color: 'var(--text-muted)' }}>
+          {[s.contactName, s.contactPhone].filter(Boolean).join(' · ') || '—'} · {s.days.length} hari ada aktivitas
+        </div>
+        <div className="text-[11px] tabular break-words" style={{ color: 'var(--text-muted)' }}>
+          Stok {s.stokAwalPeriode}→{s.stokAkhirPeriode} · Kirim {s.totals.kirim} ({formatRp(s.totals.nilaiKirim)}) · Terjual {s.totals.jual} ({formatRp(s.totals.nilaiJual)}) · Retur {s.totals.retur} · Reject {s.totals.reject} · Transfer masuk {s.totals.transferMasuk} / keluar {s.totals.transferKeluar} · Selisih <b style={{ color: s.totals.selisih < 0 ? 'var(--danger)' : 'var(--text-secondary)' }}>{formatRp(s.totals.selisih)}</b>
+        </div>
+      </div>
+    ) },
+    { key: 'nilaiKirim', header: 'Nilai Kirim', width: '96px', align: 'right', hideBelow: 'md', cell: s => <span className="tabular">{s.totals.nilaiKirim ? formatRp(s.totals.nilaiKirim) : '-'}</span> },
+    { key: 'nilaiJual', header: 'Nilai Terjual', width: '96px', align: 'right', hideBelow: 'md', cell: s => <span className="tabular">{s.totals.nilaiJual ? formatRp(s.totals.nilaiJual) : '-'}</span> },
+    { key: 'selisih', header: 'Selisih', width: '90px', align: 'right', hideBelow: 'lg', cell: s => <span className="tabular" style={s.totals.selisih < 0 ? { color: 'var(--danger)' } : undefined}>{s.totals.selisih ? formatRp(s.totals.selisih) : '-'}</span> },
+    { key: 'stok', header: 'Stok', width: '56px', align: 'right', hideBelow: 'lg', cell: s => <span className="tabular font-bold">{dashN(s.stokAkhirPeriode)}</span> },
+    { key: 'act', srLabel: 'Aksi', width: '60px', cell: s => (
+      <div className="flex items-center gap-1">
+        <Tooltip label="Lihat laporan">
+          <button aria-label="Lihat laporan" onClick={() => setPreviewId(s.locationId)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}><Eye size={12} /></button>
+        </Tooltip>
+        <Tooltip label="PDF mitra ini">
+          <button aria-label="PDF mitra ini" onClick={() => exportPdf([s], s.locationName)} disabled={exportingPdf} className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-40" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}><PdfIcon size={12} /></button>
+        </Tooltip>
+      </div>
+    ) },
+  ];
   const badges = (s: ReportSection) => (
     <>
       {s.code && (
@@ -485,7 +524,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
               style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder="Cari nama mitra, kode, kontak, atau telepon…" />
           </div>
           <div className="flex items-center gap-2 sm:justify-end flex-shrink-0">
-            <button aria-pressed={onlyActivity} aria-label="Hanya yang ada aktivitas" onClick={() => { setOnlyActivity(v => !v); resetPage(); }}
+            <button aria-pressed={onlyActivity} aria-label="Hanya yang ada aktivitas" onClick={() => { setOnlyActivity(v => !v); setSelected(new Set()); resetPage(); }}
               className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 flex-shrink-0"
               style={{ height: HEADER_BTN_H, background: onlyActivity ? 'linear-gradient(135deg,#E8821A,#C96018)' : 'var(--surface-2)', color: onlyActivity ? 'white' : 'var(--text-muted)' }}>
               <CalendarCheck size={14} /> <span className="hidden sm:inline">Ada Aktivitas</span>
@@ -527,7 +566,8 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
         <>
           {paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
-              <Checkbox checked={allPageSelected} indeterminate={pageIds.some(id => selected.has(id)) && !allPageSelected} onChange={togglePageAll} />
+              <Checkbox checked={allPageSelected} indeterminate={pageIds.some(id => selected.has(id)) && !allPageSelected} onChange={togglePageAll}
+                label={finder ? 'Pilih semua di halaman ini' : undefined} />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} mitra di halaman ini`}
               </span>
@@ -538,6 +578,15 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada mitra yang cocok.</p>
             </div>
+          ) : finder ? (
+            <>
+              <FinderList label="Daftar rekap harian mitra" style={finder} rows={paginated} rowKey={s => s.locationId} columns={mitraColumns}
+                rowState={s => ({ selected: selected.has(s.locationId), dim: !s.isActive })} />
+              {/* Pengganti baris Total tabel lama: total seluruh mitra terfilter (bukan hanya halaman ini) */}
+              <p className="text-[11px] tabular px-1" style={{ color: 'var(--text-muted)' }}>
+                <b style={{ color: 'var(--text-secondary)' }}>Total ({filtered.length} mitra)</b> · Stok {filtered.reduce((a, s) => a + s.stokAwalPeriode, 0)}→{filtered.reduce((a, s) => a + s.stokAkhirPeriode, 0)} · Kirim {sum('kirim')} ({formatRp(sum('nilaiKirim'))}) · Terjual {sum('jual')} ({formatRp(sum('nilaiJual'))}) · Retur {sum('retur')} · Reject {sum('reject')} · Transfer masuk {sum('transferMasuk')} / keluar {sum('transferKeluar')} · Selisih {formatRp(sum('selisih'))}
+              </p>
+            </>
           ) : view === 'table' ? (
             <div className="card overflow-x-auto" style={{ borderColor: 'var(--border-2)' }}>
               <table className="w-full" style={{ minWidth: 1250 }}>

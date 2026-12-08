@@ -19,7 +19,8 @@ import { exportSheet } from '@/components/tabs/purchase-flow-io';
 import type { PoReportRow, GrReportRow, OpnameReportRow, SupplierBreakdown, summarizePo, summarizeGr, summarizeOpname } from '@/lib/procurement-report';
 import { DateInput } from '@/components/DateTimeInput';
 import FilterSelect from '@/components/FilterSelect';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { WindowSectionsContext, useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
@@ -71,6 +72,7 @@ function ReportStatusSections({ kind, statuses, rows, loaded, statusFilter, onPi
   return null;
 }
 
+type ProcRow = (string | number)[];
 type PoData = { rows: PoReportRow[]; summary: ReturnType<typeof summarizePo> };
 type GrData = { rows: GrReportRow[]; summary: ReturnType<typeof summarizeGr> };
 type OpnameData = { rows: OpnameReportRow[]; summary: ReturnType<typeof summarizeOpname> };
@@ -106,6 +108,7 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('semua');
   const [view, setView] = useViewMode(`report-${kind}`);
+  const finder = useFinderList(view); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [exportingXlsx, setExportingXlsx] = useState(false);
@@ -254,6 +257,67 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
 
   const isEmptyPeriod = !loading && data !== null && data.rows.length === 0;
 
+  // Kolom daftar Finder/Explorer (baris = tuple tableRows; r[0] = nomor urut unik). Status/terlambat dan info kunci tetap terlihat di <560px
+  // karena digabung ke sel utama; kolom Bahan Baku disembunyikan di <761px (hideBelow 'lg') tapi tetap ada di tooltip sel utama.
+  const docSub = { color: 'var(--text-muted)' } as const;
+  const statusBadges = (r: ProcRow) => {
+    const [code, flag] = String(r[statusColIndex]).split('|');
+    const b = badgeFor ? badgeFor(code) : { label: code, cls: 'badge-gray' };
+    return <>
+      <span className={`badge ${b.cls} flex-shrink-0`}>{b.label}</span>
+      {flag === 'late' && <span className="badge badge-red flex-shrink-0">Terlambat</span>}
+    </>;
+  };
+  const deltaColor = (t: string) => (t.startsWith('+') ? 'var(--success)' : t.startsWith('-') ? 'var(--danger)' : undefined);
+  const poColumns: FinderColumn<ProcRow>[] = [
+    { key: 'doc', header: 'Purchase Order', width: 'minmax(150px, 2fr)', cell: r => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold truncate min-w-0" title={String(r[1])} style={{ color: 'var(--text-primary)' }}>{r[1]}</span>
+          {statusBadges(r)}
+        </div>
+        <span className="text-[11px] truncate block" style={docSub} title={`${r[3]} · ${r[2]} · ${r[4]}`}>{r[3]} · {r[2]}</span>
+      </div>
+    ) },
+    { key: 'items', header: 'Bahan Baku', width: 'minmax(120px, 1.6fr)', hideBelow: 'lg', cell: r => <span className="truncate block" title={String(r[4])} style={{ color: 'var(--text-secondary)' }}>{r[4]}</span> },
+    { key: 'total', header: 'Nilai / Diterima', width: '124px', align: 'right', cell: r => (
+      <div className="min-w-0">
+        <span className="font-bold tabular block truncate" title={String(r[5])} style={{ color: 'var(--success)' }}>{r[5]}</span>
+        <span className="text-[11px] tabular block truncate" title={`Diterima ${r[6]}`} style={docSub}>Dit. {r[6]}</span>
+      </div>
+    ) },
+  ];
+  const grColumns: FinderColumn<ProcRow>[] = [
+    { key: 'doc', header: 'Penerimaan Barang', width: 'minmax(150px, 2fr)', cell: r => (
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold truncate min-w-0" title={String(r[1])} style={{ color: 'var(--text-primary)' }}>{r[1]}</span>
+          <span className="text-[11px] truncate min-w-0 font-semibold" title={String(r[2])} style={docSub}>/ {r[2]}</span>
+          {statusBadges(r)}
+        </div>
+        <span className="text-[11px] truncate block" style={docSub} title={`${r[4]} · dari ${r[3]} · ${r[5]} · ${r[6]}`}>{r[4]} · dari {r[3]} · {r[5]}</span>
+      </div>
+    ) },
+    { key: 'items', header: 'Bahan Baku', width: 'minmax(120px, 1.6fr)', hideBelow: 'lg', cell: r => <span className="truncate block" title={String(r[6])} style={{ color: 'var(--text-secondary)' }}>{r[6]}</span> },
+    { key: 'total', header: 'Nilai', width: '104px', align: 'right', cell: r => <span className="font-bold tabular" style={{ color: 'var(--success)' }}>{r[7]}</span> },
+  ];
+  const opnameColumns: FinderColumn<ProcRow>[] = [
+    { key: 'doc', header: 'Produk', width: 'minmax(150px, 2fr)', cell: r => (
+      <div className="min-w-0">
+        <span className="font-bold truncate block" title={String(r[3])} style={{ color: 'var(--text-primary)' }}>{r[3]}</span>
+        <span className="text-[11px] truncate block" style={docSub} title={`${r[2]} · ${r[1]}`}>{r[2]} · {r[1]}</span>
+      </div>
+    ) },
+    { key: 'delta', header: 'Selisih', width: '76px', align: 'right', cell: r => <span className="font-semibold tabular" style={{ color: deltaColor(String(r[4])) }}>{r[4]}</span> },
+    { key: 'value', header: 'Nilai Selisih / Modal', width: '120px', align: 'right', cell: r => (
+      <div className="min-w-0">
+        <span className="font-bold tabular block truncate" title={String(r[6])} style={{ color: deltaColor(String(r[6])) }}>{r[6]}</span>
+        <span className="text-[11px] tabular block truncate" title={`Harga modal ${r[5]}`} style={docSub}>@ {r[5]}</span>
+      </div>
+    ) },
+  ];
+  const finderColumns = kind === 'po' ? poColumns : kind === 'gr' ? grColumns : opnameColumns;
+
   return (
     <>
     {sectionsEl}
@@ -391,6 +455,8 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
                   );
                 })}
               </div>
+            ) : finder ? (
+              <FinderList label={`Rincian ${meta.title.toLowerCase()}`} style={finder} rows={paged} rowKey={r => String(r[0])} columns={finderColumns} />
             ) : (
               <div className="card overflow-x-auto thin-scrollbar" style={{ borderColor: 'var(--border-2)' }}>
                 <table className="w-full text-xs" style={{ minWidth: 760 }}>

@@ -18,6 +18,8 @@ import ViewToggle from '@/components/ViewToggle';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import { useToast } from '@/components/Toast';
 import { useViewMode } from '@/lib/useViewMode';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useFinderList } from '@/lib/ListChromeContext';
 import { type PeriodKey, PERIOD_OPTIONS, periodRange } from '@/lib/period';
 import ProductReportPDF from '@/lib/pdf/ProductReportPDF';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
@@ -91,6 +93,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
   const [customTo,   setCustomTo]   = useState('');
   const [search,     setSearch]     = useState('');
   const [view, setView] = useViewMode('product-report');
+  const finder = useFinderList(view); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -469,6 +472,46 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
   useEffect(() => { if (!loading) setBooted(true); }, [loading]);
   if (!booted) return <PageLoader />;
 
+  // Kolom daftar Finder/Explorer. Kasir/Online/Mitra + qty gratis dilipat ke sel Qty, Laba ke sel Omzet, jadi tetap terlihat di <560px;
+  // HPP/pcs dan Total HPP (hideBelow 'lg') hanya muncul di daftar lebar dan selalu ada di tooltip sel produk.
+  const docSub = { color: 'var(--text-muted)' } as const;
+  const productColumns: FinderColumn<ProductRow>[] = [
+    { key: 'doc', header: 'Produk', width: 'minmax(150px, 2fr)', cell: p => {
+      const meta = productMeta.get(p.productId);
+      const cat = catName(meta?.category);
+      return (
+        <div className="flex items-center gap-2 min-w-0" title={`${p.name} · HPP/pcs ${formatRp(hppPerPcs(p.cogs, p.qtyTotal, p.qtyFree))} · Total HPP ${formatRp(p.cogs)}`}>
+          <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-xs relative overflow-hidden" style={{ background: `${meta?.bgColor ?? '#F5F0E9'}22` }}>
+            {meta?.imageUrls?.[0]
+              ? <Image src={meta.imageUrls[0]} alt="" fill className="object-contain" sizes="28px" unoptimized />
+              : (meta?.emoji ?? '📦')}
+          </div>
+          <div className="min-w-0">
+            <span className="font-bold truncate block" style={{ color: 'var(--text-primary)' }}>{p.name}</span>
+            {cat && <span className="text-[11px] truncate block" style={docSub}>{cat}</span>}
+          </div>
+        </div>
+      );
+    } },
+    { key: 'qty', header: 'Qty', width: '100px', align: 'right', cell: p => (
+      <div className="min-w-0">
+        <span className="block truncate tabular">
+          <span className="font-extrabold" style={{ color: 'var(--accent)' }}>{p.qtyTotal}</span>
+          {p.qtyFree > 0 && <span className="text-[11px]" style={docSub}> +{p.qtyFree} gratis</span>}
+        </span>
+        <span className="text-[11px] tabular block truncate" style={docSub} title={`Kasir ${p.qtyPos} · Online ${p.qtyOnline} · Mitra ${p.qtyConsignment}`}>K{p.qtyPos} · O{p.qtyOnline} · M{p.qtyConsignment}</span>
+      </div>
+    ) },
+    { key: 'hpp', header: 'HPP/pcs', width: '104px', align: 'right', hideBelow: 'lg', cell: p => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(hppPerPcs(p.cogs, p.qtyTotal, p.qtyFree))}</span> },
+    { key: 'cogs', header: 'Total HPP', width: '110px', align: 'right', hideBelow: 'lg', cell: p => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(p.cogs)}</span> },
+    { key: 'revenue', header: 'Omzet / Laba', width: '116px', align: 'right', cell: p => (
+      <div className="min-w-0">
+        <span className="font-bold tabular block truncate" title={formatRp(p.revenue)} style={{ color: 'var(--text-primary)' }}>{formatRp(p.revenue)}</span>
+        <span className="text-[11px] tabular block truncate" title={`Laba kotor ${formatRp(p.revenue - p.cogs)}`} style={{ color: 'var(--success)' }}>Laba {formatRp(p.revenue - p.cogs)}</span>
+      </div>
+    ) },
+  ];
+
   return (
     <div className="p-4 lg:p-6 space-y-5">
       <TopbarPortal>
@@ -735,6 +778,13 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
               <Package size={24} style={{ color: 'var(--text-muted)', margin: '0 auto 10px', display: 'block' }} />
               <p className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Tidak ada produk terjual di periode ini.</p>
             </div>
+          ) : finder ? (
+            <>
+              <FinderList label="Daftar produk terjual" style={finder} rows={paginatedRows} rowKey={p => p.productId || p.name} columns={productColumns} />
+              <p className="text-xs font-semibold tabular px-1" style={{ color: 'var(--text-secondary)' }}>
+                Total ({displayRows.length} produk): {footerTotals.qtyTotal} qty · Omzet {formatRp(footerTotals.revenue)} · HPP {formatRp(footerTotals.cogs)} · Laba <span style={{ color: 'var(--success)' }}>{formatRp(footerTotals.revenue - footerTotals.cogs)}</span>
+              </p>
+            </>
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               <div className="overflow-x-auto">

@@ -33,7 +33,8 @@ import { formatRp } from '@/lib/format';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData } from '@/lib/data-sync';
-import { ListChromeContext } from '@/lib/ListChromeContext';
+import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import type { Action } from '@/types/rbac';
@@ -56,11 +57,12 @@ function formatDateDisplay(iso: string, createdAt?: { seconds: number } | null) 
   return `${dateStr}, ${timeStr}`;
 }
 
-function Checkbox({ checked, indeterminate, onChange }: {
-  checked: boolean; indeterminate?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{
@@ -238,6 +240,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('capital');
+  const finder = useFinderList(view); // daftar Finder/Explorer di jendela desktop berchrome (tampilan Tabel); selain itu null = markup lama
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
@@ -507,6 +510,54 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
     title: sectionActive === 'all' ? undefined : sectionLabel,
     statusText: loading ? undefined : `${filtered.length} dari ${entries.length} catatan${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
   });
+
+  // Kolom daftar Finder/Explorer (hanya dipakai bila finder aktif). Tipe, tanggal, lencana sumber dan jumlah selalu tampil; catatan lewat tombol detail.
+  // Lebar minimum (semua set sama): 24+160+110+124 + 3*8 gap + 20 padding = 462px (<560). Aksi terbanyak 4 tombol (4*28+3*4=124).
+  const capitalColumns: FinderColumn<CapitalEntry>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: e => <Checkbox checked={selected.has(e.id)} onChange={() => toggleSelect(e.id)} label={`Pilih catatan ${e.type === 'modal' ? 'Modal Masuk' : 'Prive Pemilik'} ${formatDateDisplay(e.date)}`} /> },
+    { key: 'entry', header: 'Catatan', width: 'minmax(160px, 1fr)', cell: e => {
+      const isModal = e.type === 'modal';
+      return (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0" style={{ color: isModal ? 'var(--success)' : 'var(--danger)' }}>
+            {isModal ? <ArrowUpCircle size={13} className="flex-shrink-0" /> : <ArrowDownCircle size={13} className="flex-shrink-0" />}
+            <span className="font-bold truncate min-w-0" style={{ color: 'var(--text-primary)' }}>{isModal ? 'Modal Masuk' : 'Prive Pemilik'}</span>
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }} title={formatDateDisplay(e.date, e.createdAt)}>{formatDateDisplay(e.date, e.createdAt)}</div>
+          <div className="flex min-w-0 mt-0.5"><SourceBadge entry={e} /></div>
+        </div>
+      );
+    } },
+    { key: 'amount', header: 'Jumlah', width: '110px', align: 'right', cell: e => (
+      <span className="font-bold tabular" style={{ color: e.type === 'modal' ? 'var(--success)' : 'var(--danger)' }}>{e.type === 'modal' ? '+' : '−'}{formatRp(e.amount)}</span>
+    ) },
+    { key: 'act', srLabel: 'Aksi', width: '124px', cell: e => (
+      <div className="flex items-center gap-1">
+        {can('edit') && (
+          <Tooltip label="Edit">
+            <button aria-label="Edit" onClick={() => openEdit(e)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}>
+              <Pencil size={12} />
+            </button>
+          </Tooltip>
+        )}
+        {can('delete') && (
+          <Tooltip label="Hapus">
+            <button aria-label="Hapus" onClick={() => del(e.id)} disabled={deletingId === e.id} className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-30" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+              {deletingId === e.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+            </button>
+          </Tooltip>
+        )}
+        {e.note && (
+          <Tooltip label="Lihat catatan">
+            <button aria-label="Lihat catatan" aria-expanded={expandedId === e.id} onClick={() => setExpandedId(expandedId === e.id ? null : e.id)} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+              <ChevronRight size={12} style={{ transform: expandedId === e.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }} />
+            </button>
+          </Tooltip>
+        )}
+        <RecordHistoryButton open={historyId === e.id} onToggle={() => toggleHistory(e.id)} />
+      </div>
+    ) },
+  ];
 
   const togglePageAll = () => {
     const pageIds     = paginated.map(e => e.id);
@@ -818,6 +869,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
                 checked={paginated.every(e => selected.has(e.id))}
                 indeterminate={paginated.some(e => selected.has(e.id)) && !paginated.every(e => selected.has(e.id))}
                 onChange={togglePageAll}
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} catatan di halaman ini`}
@@ -835,6 +887,19 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada catatan yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar modal dan prive" style={finder} rows={paginated} rowKey={e => e.id} columns={capitalColumns}
+              rowState={e => ({ selected: selected.has(e.id) })}
+              detail={e => {
+                const note = expandedId === e.id && e.note;
+                const hist = historyId === e.id;
+                return note || hist ? (
+                  <>
+                    {note && <div className="px-4 pb-4 pt-2" style={{ background: 'var(--surface-2)' }}><p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{e.note}</p></div>}
+                    {hist && <RecordHistoryPanel creds={creds} entity="capital" entityId={e.id} />}
+                  </>
+                ) : null;
+              }} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((e, idx) => {
