@@ -39,6 +39,15 @@ describe('WindowSidebar: isi menu terdaftar vs fallback', () => {
     expect(document.querySelector('input[type="search"]')).not.toBeNull();
   });
 
+  it('activeIds: beberapa item aktif sekaligus (filter gabungan) menggantikan activeId; tanpa activeIds tetap satu aktif', () => {
+    render({ ...sections, activeIds: ['all', 'type:x'] });
+    expect([...document.querySelectorAll('[data-sec][data-active="true"]')].map(b => b.getAttribute('data-sec'))).toEqual(['all', 'type:x']);
+    expect(sec('type:x').getAttribute('aria-current')).toBe('true');
+    expect(sec('type:bank').getAttribute('aria-current')).toBeNull();
+    render(sections);
+    expect([...document.querySelectorAll('[data-sec][data-active="true"]')].map(b => b.getAttribute('data-sec'))).toEqual(['type:bank']);
+  });
+
   it('dengan isi terdaftar: nav berlabel isi, grup berlabel, tanpa daftar menu', () => {
     render(sections);
     const nav = document.querySelector('nav')!;

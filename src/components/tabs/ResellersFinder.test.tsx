@@ -32,7 +32,7 @@ describe('Reseller: daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     const t = table()!;
     expect(t).not.toBeNull();
-    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Pilih', 'Reseller', 'Bergabung', 'Aksi']);
+    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Pilih', 'No', 'Reseller', 'Bergabung', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(4);
     expect(rowTexts()[0]).toContain('Reseller Alfa');
     expect(rowTexts()[0]).toContain('Menunggu');

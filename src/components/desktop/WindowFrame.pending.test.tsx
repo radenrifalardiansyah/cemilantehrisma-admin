@@ -47,4 +47,14 @@ describe('sidebar jendela: kerangka selama tab lazy belum mendaftar', () => {
     render('opname-report', <p>isi</p>);
     expect(document.querySelector('[data-kind="pending"]')).toBeNull(); expect(document.querySelector('[data-menu-tab="pos"]')).not.toBeNull();
   });
+  it('tab yang hanya mendaftar untuk pemilik menunya (Admin Fee): menu tidak ada di chrome -> langsung daftar menu; ada -> kerangka', () => {
+    render('admin-fee', <p>kosong</p>);
+    expect(document.querySelector('[data-kind="pending"]')).toBeNull(); expect(document.querySelector('[data-menu-tab="pos"]')).not.toBeNull();
+    const withMenu: WindowChrome = { ...chrome, groups: [{ id: 'g', label: 'G', items: [mk('admin-fee'), mk('pos')] }] };
+    act(() => root.render(
+      <WindowFrame win={win('admin-fee')} area={makeArea(1600, 900, 'mac')} item={mk('admin-fee')} focused zIndex={1} chrome={withMenu}
+        onFocus={() => {}} onMinimize={() => {}} onMaximize={() => {}} onClose={() => {}} onMove={() => {}} onResize={() => {}}><p>memuat</p></WindowFrame>,
+    ));
+    expect(nav().dataset.kind).toBe('pending');
+  });
 });

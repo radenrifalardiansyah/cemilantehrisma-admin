@@ -23,7 +23,7 @@ describe('Notifikasi: daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     const t = table()!;
     expect(t).not.toBeNull();
-    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Status baca', 'Notifikasi', 'Waktu', 'Aksi']);
+    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Status baca', 'No', 'Notifikasi', 'Waktu', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(5);
     expect(rowTexts()[0]).toContain('pesan Satu');
   });
@@ -75,7 +75,8 @@ describe('Notifikasi: daftar Finder/Explorer', () => {
   it('lebar sempit: status, jenis, judul, pesan, waktu-kolom, aksi tanpa sel fl-hide-*', async () => {
     await kit.show(tab, { ...L, width: 420 });
     const row = rowOf('Satu');
-    expect([...row.querySelectorAll('[role="cell"]')].some(c => c.className.includes('fl-hide-'))).toBe(false);
+    // Hanya kolom nomor urut (dekoratif) yang boleh hilang di lebar sempit.
+    expect([...row.querySelectorAll('[role="cell"]')].filter(c => c.className.includes('fl-hide-')).every(c => /^\d+$/.test(c.textContent ?? ''))).toBe(true);
     for (const x of ['Belum dibaca', 'Pesanan', 'Satu', 'pesan Satu']) expect(row.textContent).toContain(x);
     expect(row.querySelector('[aria-label="Lihat detail Satu"]')).not.toBeNull();
   });

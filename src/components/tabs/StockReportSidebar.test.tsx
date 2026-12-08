@@ -42,7 +42,7 @@ describe('Laporan Stok: sidebar jendela', () => {
     expect(chipBtn('Gudang Utama')).toBeUndefined();
     expect(chipBtn('Semua (3)')).toBeUndefined();
   });
-  it('klik memfilter; satu filter aktif (grup lain mereset); chip dan judul; hapus lewat chip', async () => {
+  it('klik memfilter; Gudang dan Kategori digabung; klik item aktif melepasnya; chip dan judul; hapus lewat chip', async () => {
     await kit.show(tab, L);
     await click(sec('cat:kopi'));
     expect(document.body.textContent).toContain('Kopi Gayo');
@@ -50,13 +50,37 @@ describe('Laporan Stok: sidebar jendela', () => {
     expect(chip()).toContain('Filter: Kopi');
     expect(document.querySelector('.dsk-title')!.textContent).toBe('Laporan Stok / Kopi');
     await click(sec('wh:g1'));
-    expect(sec('cat:kopi').getAttribute('aria-current')).toBeNull();
-    expect(document.body.textContent).toContain('Teh Melati');                    // kategori direset
+    expect(sec('cat:kopi').getAttribute('aria-current')).toBe('true');
+    expect(sec('wh:g1').getAttribute('aria-current')).toBe('true');
+    expect(sec('all').getAttribute('aria-current')).toBeNull();
     expect(document.body.textContent).toContain('Ringkasan Stok Saat Ini — Gudang Utama');
+    expect(document.body.textContent).not.toContain('Teh Melati');
+    expect(chip()).toContain('Filter: Gudang Utama · Kopi');
+    await click(sec('cat:kopi'));
+    expect(document.body.textContent).toContain('Teh Melati');
     expect(chip()).toContain('Filter: Gudang Utama');
     await click(document.querySelector('.dsk-chip button')!);
     expect(document.body.textContent).toContain('Ringkasan Stok Saat Ini — Semua Gudang');
     expect(document.querySelector('.dsk-chip')).toBeNull();
+    expect(sec('all').getAttribute('aria-current')).toBe('true');
+  });
+  it('angka per Kategori mengikuti filter gudang (jenis produk yang ada stoknya di gudang itu)', async () => {
+    kit.cleanup();
+    kit = setupKit({ ...ROUTES,
+      '/api/warehouses/g1/stock': { stocks: [{ productId: 'p1', stockQty: 3 }, { productId: 'p3', stockQty: 0 }] },
+      '/api/warehouses/g2/stock': { stocks: [{ productId: 'p2', stockQty: 4 }, { productId: 'p3', stockQty: 2 }] } });
+    stubRO();
+    await kit.show(tab, L);
+    expect(secLabel('cat:teh')).toBe('Teh, 2');
+    expect(secLabel('cat:kopi')).toBe('Kopi, 1');
+    await click(sec('wh:g1'));
+    expect(secLabel('cat:teh')).toBe('Teh, 1');
+    expect(secLabel('cat:kopi')).toBe('Kopi, 0');
+    await click(sec('wh:g2'));
+    expect(secLabel('cat:teh')).toBe('Teh, 1');
+    expect(secLabel('cat:kopi')).toBe('Kopi, 1');
+    await click(sec('wh:g2'));
+    expect(secLabel('cat:teh')).toBe('Teh, 2');
   });
   it('Klasik: tanpa sidebar/chip; chip lama utuh dan berfungsi', async () => {
     await kit.show(tab, { ...L, chrome: false });

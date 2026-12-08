@@ -46,6 +46,15 @@ describe('Laporan Stok: Riwayat Mutasi sebagai daftar Finder/Explorer', () => {
     expect(hist()!.querySelector('[class*="fl-hide-"]')).toBeNull();
     expect(rowTexts().length).toBeGreaterThan(0);
   });
+  it('sel Produk memuat thumbnail 32px (emoji bila tanpa foto) dan tidak menambah kolom', async () => {
+    await kit.show(tab, L);
+    const rows = [...hist()!.querySelectorAll('.fl-row')];
+    for (const r of rows) {
+      const thumb = r.querySelectorAll('[role="cell"]')[1].querySelector('.w-8.h-8');
+      expect(thumb).not.toBeNull();
+      expect(thumb!.textContent).toBe('x');
+    }
+  });
   it('Klasik tanpa chrome dan Kartu: tanpa daftar Finder', async () => {
     kit.cleanup(); setup();
     await kit.show(tab, { ...L, chrome: false });

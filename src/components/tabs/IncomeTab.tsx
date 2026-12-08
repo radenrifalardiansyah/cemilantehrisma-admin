@@ -532,13 +532,19 @@ export default function IncomeTab({ creds }: { creds: string }) {
       ? <Lock size={13} role="img" aria-label="Otomatis dari pesanan/rekap; tidak dapat dipilih" style={{ color: 'var(--text-muted)' }} />
       : <Checkbox checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} label={`Pilih pemasukan ${r.description} (${r.date})`} /> },
     { key: 'desc', header: 'Keterangan', width: 'minmax(160px, 1fr)', cell: r => (
-      <div className="min-w-0">
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="font-semibold truncate min-w-0" title={r.description}>{r.description}</span>
-          {r.auto && <span className="badge badge-blue text-[10px] flex-shrink-0">Otomatis</span>}
-        </div>
-        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          {r.category || '–'}{walletNameOf(r.walletId) ? ` · ${walletNameOf(r.walletId)}` : ''}
+      <div className="flex items-center gap-2 min-w-0">
+        {/* Ikon tile seperti tampilan Klasik; hanya hiasan, disembunyikan di daftar sempit (<=560px) agar teks tetap lega. */}
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center @max-[560px]/fl:hidden" aria-hidden="true" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>
+          {r.auto ? <AutoAvatar source={r.auto} size={14} /> : <Coins size={14} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={r.description}>{r.description}</span>
+            {r.auto && <span className="badge badge-blue text-[10px] flex-shrink-0">Otomatis</span>}
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {r.category || '–'}{walletNameOf(r.walletId) ? ` · ${walletNameOf(r.walletId)}` : ''}
+          </div>
         </div>
       </div>
     ) },

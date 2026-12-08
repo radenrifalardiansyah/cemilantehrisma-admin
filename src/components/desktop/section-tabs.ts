@@ -7,5 +7,10 @@ export const SECTION_TAB_IDS: ReadonlySet<string> = new Set([
   'wallets', 'settings', 'users', 'admin-fee', 'notifications', 'materials',
   'po-periods', 'capital', 'purchase-orders', 'goods-receipts', 'history',
 ]);
+/**
+ * Tab yang hanya mendaftar bila penggunanya memang punya menu itu (page.tsx tidak merender isinya untuk peran lain, mis. Admin Fee hanya Super Admin).
+ * Untuk tab ini kerangka hanya ditampilkan bila menunya ada di chrome.groups; kalau tidak, sidebar langsung memakai daftar menu (tanpa menunggu SECTIONS_GRACE_MS).
+ */
+export const SECTION_TABS_NEED_MENU: ReadonlySet<string> = new Set(['admin-fee']);
 /** Batas tunggu pendaftaran sebelum sidebar kembali ke daftar menu (tab yang ternyata tidak mendaftar). */
 export const SECTIONS_GRACE_MS = 2500;

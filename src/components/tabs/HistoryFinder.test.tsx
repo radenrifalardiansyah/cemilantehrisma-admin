@@ -33,7 +33,7 @@ describe('Riwayat: daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     const t = table()!;
     expect(t).not.toBeNull();
-    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Data', 'Modul', 'Waktu', 'Aksi']);
+    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['No', 'Data', 'Modul', 'Waktu', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(4);
   });
   it('baris mengikuti filter sidebar dan pencarian', async () => {
@@ -48,7 +48,8 @@ describe('Riwayat: daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     const v = narrowText(rowOf('Pesanan Alfa'));
     for (const x of ['Pesanan Alfa', 'Dibuat', 'Pesanan', 'rina (admin)', '2026']) expect(v).toContain(x);
-    expect(document.querySelector('.fl-list [class*="fl-hide-"]')).toBeNull();
+    // Hanya kolom nomor urut (dekoratif) yang boleh hilang di lebar sempit.
+    expect([...document.querySelectorAll('.fl-list [class*="fl-hide-"]')].every(c => /^(\d+|No)$/.test(c.textContent ?? ''))).toBe(true);
   });
   it('tombol detail membuka dan menutup rincian entri; berlabel', async () => {
     await kit.show(tab, L);

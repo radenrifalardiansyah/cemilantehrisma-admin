@@ -184,23 +184,31 @@ function TxList({
 
   // Daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Daftar ini hanya-baca (tanpa pilih/aksi).
   // Semua info penting (jenis, lokasi, catatan, jumlah, tanggal) tetap tampil di lebar sempit: tidak ada kolom hideBelow;
-  // jenis + lokasi + catatan di sel Produk. Lebar minimum: 28+180+96+128 + 3*8 gap + 20 padding = 476px (<560px).
+  // jenis + lokasi + catatan di sel Produk. Foto produk 32px di sel Produk (min 214 = 32 + 6 + 176). Lebar minimum: 28+214+96+128 + 3*8 gap + 20 padding = 510px (<560px).
   if (finder) {
     const cols: FinderColumn<(typeof rows)[number]>[] = [
       { key: 'no', header: 'No', width: '28px', align: 'right', cell: r => <span className="tabular" style={{ color: 'var(--text-muted)' }}>{r.num}</span> },
-      { key: 'product', header: 'Produk', width: 'minmax(180px, 1fr)', cell: ({ e, isTransfer, badge, locationLabel }) => (
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-semibold truncate min-w-0" title={pName(e)}>{pName(e)}</span>
-            <span className="inline-flex items-center gap-[3px] flex-shrink-0 text-[9.5px] font-extrabold uppercase rounded-full"
-              style={{ color: badge.color, background: badge.bg, padding: '1px 6px 1px 5px' }}>
-              <badge.Icon size={9} strokeWidth={2.5} /> {badge.label}
-            </span>
-          </div>
-          <div className="flex items-center gap-1 min-w-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {isTransfer ? <ArrowLeftRight size={10} className="flex-shrink-0" /> : <Warehouse size={10} className="flex-shrink-0" />}
-            <span className="truncate" title={locationLabel}>{locationLabel}</span>
-            {e.note && <span className="truncate italic" title={e.note}>&ldquo;{e.note}&rdquo;</span>}
+      { key: 'product', header: 'Produk', width: 'minmax(214px, 1fr)', cell: ({ e, isTransfer, badge, locationLabel }) => (
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="w-8 h-8 rounded-lg overflow-hidden flex-shrink-0 relative flex items-center justify-center text-base leading-none"
+            style={{ background: `${pBgColor(e.productId)}22` }}>
+            {pImages(e.productId)?.[0]
+              ? <Image src={pImages(e.productId)![0]} alt="" fill className="object-contain" sizes="32px" unoptimized />
+              : pEmoji(e.productId)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-semibold truncate min-w-0" title={pName(e)}>{pName(e)}</span>
+              <span className="inline-flex items-center gap-[3px] flex-shrink-0 text-[9.5px] font-extrabold uppercase rounded-full"
+                style={{ color: badge.color, background: badge.bg, padding: '1px 6px 1px 5px' }}>
+                <badge.Icon size={9} strokeWidth={2.5} /> {badge.label}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 min-w-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {isTransfer ? <ArrowLeftRight size={10} className="flex-shrink-0" /> : <Warehouse size={10} className="flex-shrink-0" />}
+              <span className="truncate" title={locationLabel}>{locationLabel}</span>
+              {e.note && <span className="truncate italic" title={e.note}>&ldquo;{e.note}&rdquo;</span>}
+            </div>
           </div>
         </div>
       ) },
@@ -756,29 +764,32 @@ export default function StockReportTab({
   const reportPeriodLabel = REPORT_PERIOD_OPTIONS.find(p => p.id === reportPeriod)?.label ?? '';
   const reportWhLabel = reportWhFilter === 'semua' ? 'Semua Gudang' : (warehouses.find(w => w.id === reportWhFilter)?.name ?? '');
 
-  // Isi menu di sidebar jendela: Gudang dan Kategori (data yang sama dengan chip). Sidebar mengendalikan SATU filter: memilih dari grup
-  // lain mereset yang lama; bila chip (sidebar tersembunyi) mengaktifkan keduanya, id aktif 'both' dan chip menyebut keduanya.
-  // Jumlah kategori = jumlah produk (daftar produk dari induk, tidak bergantung gudang/periode); gudang tanpa angka (tak ada sumber hitung utuh).
-  const sectionActive = reportWhFilter !== 'semua' && reportCatFilter !== 'semua' ? 'both'
-    : reportWhFilter !== 'semua' ? `wh:${reportWhFilter}` : reportCatFilter !== 'semua' ? `cat:${reportCatFilter}` : 'all';
+  // Isi menu di sidebar jendela: Gudang dan Kategori (data yang sama dengan chip). Keduanya bisa digabung (AND), seperti chip: klik item
+  // mengganti pilihan di grupnya saja, klik item aktif lagi melepasnya, 'Semua stok' mereset keduanya.
+  // Jumlah kategori mengikuti filter gudang: tanpa gudang = jumlah produk kategori itu; dengan gudang = jenis produk yang ada stoknya di
+  // gudang itu (qty > 0, definisi sama dengan kartu "Jenis Produk"), kosong sampai stok per gudang selesai dimuat. Gudang tanpa angka (tak ada sumber hitung utuh).
+  const sectionIds = [...(reportWhFilter !== 'semua' ? [`wh:${reportWhFilter}`] : []), ...(reportCatFilter !== 'semua' ? [`cat:${reportCatFilter}`] : [])];
   const sectionLabel = [
     reportWhFilter !== 'semua' && (reportWhLabel || reportWhFilter),
     reportCatFilter !== 'semua' && (categories.find(c => c.id === reportCatFilter)?.label ?? reportCatFilter),
   ].filter(Boolean).join(' · ') || 'Semua stok';
   const sectionGroups: SectionGroup[] = [{ id: 'all', items: [{ id: 'all', label: 'Semua stok', Icon: LayoutGrid }] }];
   if (warehouses.length > 0) sectionGroups.push({ id: 'wh', label: 'Gudang', items: warehouses.map(w => ({ id: `wh:${w.id}`, label: w.name, Icon: Warehouse })) });
-  const sectionCats = categories.map(c => ({ ...c, n: products.filter(p => p.category === c.id).length })).filter(c => c.n > 0 || c.id === reportCatFilter);
-  if (sectionCats.length > 0) sectionGroups.push({ id: 'cat', label: 'Kategori', items: sectionCats.map(c => ({ id: `cat:${c.id}`, label: c.label, Icon: Tag, count: c.n })) });
+  const catScopeCount = (id: string) => reportWhFilter === 'semua'
+    ? products.filter(p => p.category === id).length
+    : (allWhStocksLoading ? undefined : reportRowsAll.filter(r => r.product.category === id && r.qty > 0).length);
+  const sectionCats = categories.map(c => ({ ...c, total: products.filter(p => p.category === c.id).length })).filter(c => c.total > 0 || c.id === reportCatFilter);
+  if (sectionCats.length > 0) sectionGroups.push({ id: 'cat', label: 'Kategori', items: sectionCats.map(c => ({ id: `cat:${c.id}`, label: c.label, Icon: Tag, count: catScopeCount(c.id) })) });
   const pickSection = (id: string) => {
     if (id === 'all') { setReportWhFilter('semua'); setReportCatFilter('semua'); }
-    else if (id.startsWith('wh:')) { setReportWhFilter(id.slice(3)); setReportCatFilter('semua'); }
-    else if (id.startsWith('cat:')) { setReportCatFilter(id.slice(4)); setReportWhFilter('semua'); }
+    else if (id.startsWith('wh:')) setReportWhFilter(id.slice(3) === reportWhFilter ? 'semua' : id.slice(3));
+    else if (id.startsWith('cat:')) setReportCatFilter(id.slice(4) === reportCatFilter ? 'semua' : id.slice(4));
     else return;
     setReportPage(1); setReportTxPage(1);
   };
   const sections = useWindowSections({
-    label: 'Filter Laporan Stok', groups: sectionGroups, activeId: sectionActive === 'both' ? null : sectionActive, onSelect: pickSection,
-    title: sectionActive === 'all' ? undefined : sectionLabel,
+    label: 'Filter Laporan Stok', groups: sectionGroups, activeId: sectionIds[0] ?? 'all', activeIds: sectionIds.length ? sectionIds : ['all'], onSelect: pickSection,
+    title: sectionIds.length === 0 ? undefined : sectionLabel,
   });
 
   const exportReportExcel = async () => {
@@ -1035,7 +1046,7 @@ export default function StockReportTab({
         ))}
       </ScrollChips>}
 
-      <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={sectionActive} onSelect={pickSection}
+      <SectionFilterControls inChrome={inChrome} inSidebar groups={sectionGroups} activeId={sectionIds[0] ?? 'all'} onSelect={pickSection}
         selectLabel="Filter" activeLabel={sectionLabel} />
 
       {/* Ringkasan stok saat ini */}

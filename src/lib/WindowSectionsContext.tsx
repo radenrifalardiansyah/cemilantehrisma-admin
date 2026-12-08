@@ -30,6 +30,8 @@ export interface WindowSectionsConfig {
   groups: SectionGroup[];
   /** id item aktif; null = tidak ada yang ditandai. */
   activeId: string | null;
+  /** Opsional: beberapa item aktif sekaligus (filter yang bisa digabung, mis. Kategori + Publikasi). Bila ada, menggantikan activeId untuk penandaan di sidebar. */
+  activeIds?: readonly string[];
   onSelect: (id: string) => void;
   /** Teks setelah nama menu di judul toolbar ("Dompet / Bank"). Kosong = hanya nama menu. */
   title?: string;
@@ -55,8 +57,9 @@ function sameGroups(a: SectionGroup[], b: SectionGroup[]): boolean {
       && g.items.every((it, j) => { const k = h.items[j]; return it.id === k.id && it.label === k.label && it.Icon === k.Icon && it.count === k.count && it.badge === k.badge && it.disabled === k.disabled; });
   });
 }
+const sameIds = (a?: readonly string[], b?: readonly string[]) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
 const same = (a: RegisteredSections, b: WindowSectionsConfig) =>
-  a.label === b.label && a.activeId === b.activeId && a.title === b.title && a.statusText === b.statusText && sameGroups(a.groups, b.groups);
+  a.label === b.label && a.activeId === b.activeId && sameIds(a.activeIds, b.activeIds) && a.title === b.title && a.statusText === b.statusText && sameGroups(a.groups, b.groups);
 
 export interface WindowSectionsState {
   /** Ada jendela bergaya Finder/Explorer yang bisa menampung isi ini. */

@@ -149,6 +149,13 @@ function ListShell({ view, children }: { view: 'table' | 'card'; children: React
     : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">{children}</div>;
 }
 
+/** Ikon tile 28px untuk sel utama daftar Finder (padanan avatar 40px tampilan Klasik); hiasan, disembunyikan di daftar sempit (<=560px). */
+function FinderTile({ children, danger }: { children: React.ReactNode; danger?: boolean }) {
+  return (
+    <span className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 @max-[560px]/fl:hidden" aria-hidden="true" style={{ background: danger ? 'var(--danger-bg)' : 'var(--accent-bg)', color: danger ? 'var(--danger)' : 'var(--accent)' }}>{children}</span>
+  );
+}
+
 /** Satu entri daftar: baris (view 'table') atau kartu (view 'card'), meniru Pesanan. */
 function Entry({ view, num, icon, title, badges, subtitle, extra, value, valueSub, actions, danger, muted }: {
   view: 'table' | 'card'; num: number; icon: React.ReactNode; title: React.ReactNode; badges?: React.ReactNode; subtitle?: React.ReactNode; extra?: React.ReactNode;
@@ -387,7 +394,9 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
     { key: 'name', header: 'Periode', width: 'minmax(170px, 1fr)', cell: p => {
       const b = periodBadge(p);
       return (
-        <div className="min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+        <FinderTile><CalendarClock size={14} /></FinderTile>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <button onClick={() => openDetail(p.id)} className="font-bold truncate min-w-0 text-left hover:underline underline-offset-2" title={p.name}>{p.name}</button>
             <span className={`badge ${b.cls} text-[10px] flex-shrink-0`} title={b.hint}>{b.label}</span>
@@ -396,6 +405,7 @@ export default function PoPeriodsTab({ creds, can, onOpenOrder, onAddOrder }: { 
             {formatDate(p.opensAt, 'datetime')} sampai {formatDate(p.closesAt, 'datetime')}
           </div>
           <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{p.itemCount ?? 0} produk · {p.orderCount ?? 0} pesanan</div>
+        </div>
         </div>
       );
     } },
@@ -706,7 +716,9 @@ function ItemsPanel({ detail, error, view }: { detail: PeriodDetail | null; erro
     { key: 'product', header: 'Produk', width: 'minmax(170px, 1fr)', cell: i => {
       const pct = poDiscountPct(i.catalogPrice, i.priceOverride);
       return (
-        <div className="min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+        <FinderTile><Package size={14} /></FinderTile>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-bold truncate min-w-0" title={i.productName}>{i.productName}{i.weight ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({i.weight})</span> : null}</span>
             {pct !== null && <span className="badge badge-green text-[10px] flex-shrink-0" title={`Harga katalog ${formatRp(i.catalogPrice)}`}>Diskon {pct}%</span>}
@@ -714,6 +726,7 @@ function ItemsPanel({ detail, error, view }: { detail: PeriodDetail | null; erro
           </div>
           <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>Kuota {i.quota} · terpakai {i.used} · sisa <b style={{ color: i.remaining === 0 ? 'var(--danger)' : undefined }}>{i.remaining}</b></div>
           <span className="block w-32 max-w-full mt-1"><QuotaBar ordered={i.used} quota={i.quota} /></span>
+        </div>
         </div>
       );
     } },
@@ -807,7 +820,9 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
       const cancelled = o.status === 'dibatalkan';
       const link = linkFor(o, kind);
       return (
-        <div className="min-w-0" style={{ whiteSpace: 'normal' }}>
+        <div className="flex items-center gap-2 min-w-0">
+        <FinderTile danger={cancelled}><Receipt size={14} /></FinderTile>
+        <div className="min-w-0 flex-1" style={{ whiteSpace: 'normal' }}>
           <div className="flex items-center gap-1 flex-wrap min-w-0">
             <span className="font-bold break-words min-w-0">{o.customerName}</span>
             <span className={`badge ${o.source === 'portal' ? 'badge-blue' : 'badge-gray'} text-[10px]`}>{o.source === 'portal' ? 'Website' : 'Kasir'}</span>
@@ -822,6 +837,7 @@ function ParticipantsPanel({ creds, detail, rev, view, onOpenOrder }: { creds: s
             {!link && o.customerPhone ? <span title="Nomor HP kosong atau tidak valid"> · Tanpa nomor valid</span> : null}
           </div>
           <div className="text-[11px] break-words" style={{ color: 'var(--text-secondary)' }}>{o.items.map(i => `${i.name} x${i.qty}`).join(', ')}</div>
+        </div>
         </div>
       );
     } },
@@ -989,7 +1005,9 @@ function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { c
   const recapColumns: FinderColumn<RecapRow>[] = [
     { key: 'no', header: 'No', width: '28px', cell: (_r, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{pager.offset + i + 1}</span> },
     { key: 'product', header: 'Produk', width: 'minmax(170px, 1fr)', cell: r => (
-      <div className="min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
+      <FinderTile danger={r.shortage > 0}><Package size={14} /></FinderTile>
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-bold truncate min-w-0" title={r.productName}>{r.productName}</span>
           {r.shortage > 0
@@ -999,6 +1017,7 @@ function RecapPanel({ creds, detail, rev, view, onSendAdmin, sendingAdmin }: { c
         <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Dipesan ${r.ordered} · belum selesai ${r.pending} · stok gudang ${r.warehouseStock}`}>
           Dipesan {r.ordered} · belum selesai {r.pending} · stok gudang {r.warehouseStock}
         </div>
+      </div>
       </div>
     ) },
     { key: 'quota', header: 'Kuota', width: '100px', align: 'right', cell: r => (

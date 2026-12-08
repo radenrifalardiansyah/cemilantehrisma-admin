@@ -794,6 +794,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
 
   const transferColumns: FinderColumn<Transfer>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: t => <Checkbox checked={transferSelected.has(t.id)} onChange={() => toggleTransferSelect(t.id)} /> },
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_t, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(transferSafePage - 1) * (Number.isFinite(transferPageSize) ? transferPageSize : 0) + i + 1}</span> },
     { key: 'date', header: 'Tanggal', width: '92px', cell: t => <span style={{ color: 'var(--text-secondary)' }}>{formatDateDisplay(t.date)}</span> },
     { key: 'route', header: 'Dari → Ke', width: 'minmax(130px, 1.3fr)', cell: t => {
       const route = `${walletName(t.fromWalletId)} → ${walletName(t.toWalletId)}`;
@@ -813,16 +814,17 @@ export default function WalletsTab({ creds }: { creds: string }) {
 
   const walletColumns: FinderColumn<WalletDoc>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: w => <Checkbox checked={selected.has(w.id)} onChange={() => toggleSelect(w.id)} /> },
-    { key: 'name', header: 'Nama', width: 'minmax(140px, 1fr)', cell: w => {
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_w, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span> },
+    { key: 'name', header: 'Nama', width: 'minmax(148px, 1fr)', cell: w => {
       const Icon = resolveIcon(w.icon);
       const bankLogo = w.bankName ? bankLogoByName.get(w.bankName.toLowerCase()) : undefined;
       return (
         <span className="inline-flex items-center gap-2 max-w-full align-middle">
-          <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center overflow-hidden" style={{ background: bankLogo ? 'var(--surface)' : `${w.color}22`, color: w.color }}>
+          <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center overflow-hidden" style={{ background: bankLogo ? 'var(--surface)' : `${w.color}22`, color: w.color }}>
             {bankLogo
               ? /* eslint-disable-next-line @next/next/no-img-element */
                 <img src={bankLogo} alt={w.bankName} className="w-full h-full" style={{ objectFit: 'contain' }} />
-              : <Icon size={12} />}
+              : <Icon size={14} />}
           </span>
           <span className="font-semibold truncate" title={w.name}>{w.name}</span>
         </span>

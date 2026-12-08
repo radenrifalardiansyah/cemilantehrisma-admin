@@ -1322,7 +1322,12 @@ ${pdfUrl}`.trim();
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: m => <Checkbox checked={selectedMaterials.has(m.id)} onChange={() => toggleSelectMaterial(m.id)} label={`Pilih bahan baku ${m.name}`} /> },
     { key: 'no', header: 'No', width: '28px', cell: (_m, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(materialSafePage - 1) * (Number.isFinite(materialPageSize) ? materialPageSize : 0) + i + 1}</span> },
     { key: 'name', header: 'Bahan Baku', width: 'minmax(160px, 1fr)', cell: m => (
-      <div className="min-w-0" ref={el => { materialRowRefs.current[m.id] = el; }}>
+      <div className="flex items-center gap-2 min-w-0" ref={el => { materialRowRefs.current[m.id] = el; }}>
+        {/* Ikon tile seperti tampilan Klasik; hanya hiasan, disembunyikan di daftar sempit (<=560px) agar teks tetap lega. */}
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center @max-[560px]/fl:hidden" aria-hidden="true" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+          <Package size={14} />
+        </span>
+        <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1 min-w-0">
           <span className="font-semibold truncate min-w-0" title={m.name}>{m.name}</span>
           {isLowStock(m) && (
@@ -1335,6 +1340,7 @@ ${pdfUrl}`.trim();
         </div>
         <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Stok ${formatQty(m.stockQty)} ${m.unit} · Rata-rata ${formatRp(m.avgCost)}/${m.unit}`}>
           Stok {formatQty(m.stockQty)} {m.unit} · Rata-rata {formatRp(m.avgCost)}/{m.unit}
+        </div>
         </div>
       </div>
     ) },

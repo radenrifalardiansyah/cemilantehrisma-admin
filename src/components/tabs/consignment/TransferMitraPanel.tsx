@@ -527,7 +527,14 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
       const route = `${t.fromLocationName} → ${t.toLocationName}`;
       const meta = `${t.docNumber} · ${formatDate(t.docDate?.seconds ?? t.createdAt?.seconds)} · ${itemsSummary(t)}`;
       return (
-        <div className="min-w-0" ref={el => { rowRefs.current[t.id] = el; }}>
+        <div className="flex items-center gap-2 min-w-0" ref={el => { rowRefs.current[t.id] = el; }}>
+        {/* Logo asal dan tujuan seperti tampilan Klasik; disembunyikan di bawah 760px agar teks rute tetap lega. */}
+        <div className="flex items-center gap-1 flex-shrink-0 @max-[760px]/fl:hidden">
+          <MitraLogo location={locOf(t.fromLocationId, t.fromLocationName)} size={28} />
+          <ArrowRight size={12} className="flex-shrink-0" aria-hidden="true" style={{ color: 'var(--text-muted)' }} />
+          <MitraLogo location={locOf(t.toLocationId, t.toLocationName)} size={28} />
+        </div>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 min-w-0">
             <span className="font-semibold truncate min-w-0" title={route}>{route}</span>
             <span className="flex-shrink-0">{renderBadge(t)}</span>
@@ -535,6 +542,7 @@ export default function TransferMitraPanel({ creds, can, locations, locationStoc
           <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }} title={meta}>{meta}</div>
           <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{renderExtraText(t)}</div>
           {t.note && <div className="truncate text-[11px] italic" style={{ color: 'var(--text-muted)' }} title={t.note}>&ldquo;{t.note}&rdquo;</div>}
+        </div>
         </div>
       );
     } },

@@ -88,6 +88,7 @@ export default function NotificationsTab({ creds, username, onOpenNotification }
     { key: 'state', srLabel: 'Status baca', width: '16px', cell: n => !n.readBy?.includes(username)
       ? <><span className="block w-2 h-2 rounded-full" aria-hidden="true" style={{ background: 'var(--accent)' }} /><span className="dsk-sr">Belum dibaca</span></>
       : <span className="dsk-sr">Sudah dibaca</span> },
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_n, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span> },
     { key: 'notif', header: 'Notifikasi', width: 'minmax(170px, 1fr)', cell: n => {
       const Icon = TYPE_ICON[n.type] ?? Bell;
       const isRead = n.readBy?.includes(username);

@@ -856,8 +856,8 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   );
 
   // Isi menu di sidebar jendela: Kategori (8 teratas menurut jumlah + 'Tanpa kategori') dan Publikasi. Jumlah dari seluruh produk
-  // termuat (/api/products tanpa limit). Sidebar dan filter header memakai state sama (catFilter/pubFilter); satu pilihan di sidebar
-  // menggantikan yang lain. Kategori hanya bila daftar kategori termuat (butuh nama).
+  // termuat (/api/products tanpa limit). Sidebar dan filter header memakai state sama (catFilter/pubFilter); Kategori dan Publikasi bisa
+  // digabung (AND): klik item mengganti pilihan di grupnya saja, klik item aktif lagi melepasnya, 'Semua produk' mereset keduanya. Kategori hanya bila daftar kategori termuat (butuh nama).
   const n = (v: number) => (loading ? undefined : v);
   const catCount = (id: string) => products.filter(p => p.category === id).length;
   const noCatCount = products.filter(p => !p.category).length;
@@ -878,16 +878,18 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
       { id: 'pub:draft', label: 'Belum Publish', Icon: EyeOff, count: n(products.length - pubCount) },
     ] },
   ];
-  const activeId = pubFilter !== 'semua' ? `pub:${pubFilter}` : catFilter !== 'semua' ? `cat:${catFilter}` : 'all';
+  const activeIds = [...(catFilter !== 'semua' ? [`cat:${catFilter}`] : []), ...(pubFilter !== 'semua' ? [`pub:${pubFilter}`] : [])];
+  const activeId = activeIds[0] ?? 'all';
   // Dari header (sidebar tersembunyi) kategori dan publikasi bisa aktif bersamaan; chip menyebut keduanya.
   const chipLabel = [catFilter !== 'semua' && catSectionLabel(catFilter), pubFilter !== 'semua' && (pubFilter === 'published' ? 'Published' : 'Belum Publish')].filter(Boolean).join(' · ');
   const pickSection = (id: string) => {
     setSelected(new Set()); resetPage();
-    setCatFilter(id.startsWith('cat:') ? id.slice(4) : 'semua');
-    setPubFilter(id.startsWith('pub:') ? id.slice(4) : 'semua');
+    if (id.startsWith('cat:')) setCatFilter(id.slice(4) === catFilter ? 'semua' : id.slice(4));
+    else if (id.startsWith('pub:')) setPubFilter(id.slice(4) === pubFilter ? 'semua' : id.slice(4));
+    else { setCatFilter('semua'); setPubFilter('semua'); }
   };
   const sections = useWindowSections({
-    label: 'Filter Produk', groups: sectionGroups, activeId: inChrome ? activeId : null, onSelect: pickSection,
+    label: 'Filter Produk', groups: sectionGroups, activeId: inChrome ? activeId : null, activeIds: inChrome ? (activeIds.length ? activeIds : ['all']) : undefined, onSelect: pickSection,
     title: chipLabel || undefined,
     statusText: loading ? undefined : `${filtered.length} dari ${products.length} produk${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
   });
@@ -900,20 +902,25 @@ export default function ProductsTab({ creds, can }: { creds: string; can?: (acti
   // ═══════════════════════════════════════════════════════════════════
   const productColumns: FinderColumn<FireProduct>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: p => <Checkbox label={`Pilih ${p.name}`} checked={selected.has(p.id)} onChange={() => toggleSelect(p.id)} /> },
-    { key: 'thumb', srLabel: 'Foto', width: '28px', cell: p => {
+    // Nomor urut (seperti tampilan Tabel Klasik) hanya di daftar >760px; foto 32px (kolom 36px) ada di semua lebar. Nama min 152px mengganti 160px
+    // supaya set kolom <=560px tidak lebih lebar dari sebelum foto dibesarkan (24px -> 32px).
+    { key: 'no', header: 'No', width: '28px', align: 'right', hideBelow: 'lg', cell: (_p, i) => (
+      <span className="tabular" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span>
+    ) },
+    { key: 'thumb', srLabel: 'Foto', width: '36px', cell: p => {
       const outOfStock = stockStatus(p).label === 'Habis';
       return (
         <button aria-label={`Lihat foto ${p.name}`} onClick={() => p.imageUrls?.length && openLightbox(p.imageUrls, 0, p.name)} disabled={!p.imageUrls?.length}
-          className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0 relative block" style={{ background: `${p.bgColor}22`, cursor: p.imageUrls?.length ? 'pointer' : 'default' }}>
+          className="w-8 h-8 rounded-lg overflow-hidden flex-shrink-0 relative block" style={{ background: `${p.bgColor}22`, cursor: p.imageUrls?.length ? 'pointer' : 'default' }}>
           <div style={{ width: '100%', height: '100%', position: 'relative', filter: outOfStock ? 'grayscale(0.8)' : undefined, opacity: outOfStock ? 0.55 : 1 }}>
             {p.imageUrls?.[0]
-              ? <Image src={p.imageUrls[0]} alt="" fill className="object-contain" sizes="24px" unoptimized />
-              : <span className="w-full h-full flex items-center justify-center text-sm leading-none">{p.emoji}</span>}
+              ? <Image src={p.imageUrls[0]} alt="" fill className="object-contain" sizes="32px" unoptimized />
+              : <span className="w-full h-full flex items-center justify-center text-base leading-none">{p.emoji}</span>}
           </div>
         </button>
       );
     } },
-    { key: 'name', header: 'Nama', width: 'minmax(160px, 1.6fr)', cell: p => (
+    { key: 'name', header: 'Nama', width: 'minmax(152px, 1.6fr)', cell: p => (
       <span className="inline-flex items-center gap-1.5 max-w-full align-middle">
         <span className="font-semibold truncate" title={p.name}>{p.name}</span>
         {p.code && <span className="text-[10px] font-mono flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{p.code}</span>}

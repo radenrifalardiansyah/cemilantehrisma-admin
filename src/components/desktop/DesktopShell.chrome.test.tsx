@@ -11,7 +11,7 @@ import { focusedTabId, type DesktopSkin } from './window-reducer';
 
 vi.mock('next/image', () => ({ default: () => null }));
 // Tab di tes ini tidak mendaftarkan isi menu: nonaktifkan kerangka "menunggu pendaftaran" agar daftar menu langsung tampil.
-vi.mock('./section-tabs', () => ({ SECTION_TAB_IDS: new Set<string>(), SECTIONS_GRACE_MS: 2500 }));
+vi.mock('./section-tabs', () => ({ SECTION_TAB_IDS: new Set<string>(), SECTION_TABS_NEED_MENU: new Set<string>(), SECTIONS_GRACE_MS: 2500 }));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

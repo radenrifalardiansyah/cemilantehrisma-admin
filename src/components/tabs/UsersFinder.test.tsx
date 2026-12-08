@@ -28,7 +28,7 @@ describe('Pengguna: daftar Finder/Explorer', () => {
     await kit.show(tab, L);
     const t = table()!;
     expect(t).not.toBeNull();
-    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Pilih', 'Pengguna', 'Peran', 'Terdaftar', 'Aksi']);
+    expect([...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent)).toEqual(['Pilih', 'No', 'Pengguna', 'Peran', 'Terdaftar', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(4);
     expect(rowTexts()[0]).toContain('Admin Utama');
     expect(rowTexts()[0]).toContain('Super Admin');

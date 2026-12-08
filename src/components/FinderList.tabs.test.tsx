@@ -46,7 +46,7 @@ const btn = (label: string) => document.querySelector<HTMLButtonElement>(`.fl-ro
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 
 const TABS: { name: string; ui: () => ReactNode; key: string; headers: string[]; row: string }[] = [
-  { name: 'Dompet', ui: () => <WalletsTab creds="x" />, key: 'wallets', headers: ['Pilih', 'Nama', 'Jenis', 'Saldo', 'Status', 'Aksi'], row: 'Kas Toko' },
+  { name: 'Dompet', ui: () => <WalletsTab creds="x" />, key: 'wallets', headers: ['Pilih', 'No', 'Nama', 'Jenis', 'Saldo', 'Status', 'Aksi'], row: 'Kas Toko' },
   { name: 'Kategori', ui: () => <CategoriesTab creds="x" />, key: 'categories', headers: ['Pilih', 'Nama', 'ID', 'Deskripsi', 'Produk', 'Banner', 'Aksi'], row: 'Keripik' },
   { name: 'Pelanggan', ui: () => <CustomersTab creds="x" />, key: 'customers', headers: ['Pilih', 'Nama', 'Kode', 'Jenis', 'No. HP', 'Kota', 'Bergabung', 'Aksi'], row: 'Budi Santoso' },
 ];

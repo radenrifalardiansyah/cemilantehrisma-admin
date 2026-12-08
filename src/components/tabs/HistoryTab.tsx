@@ -150,13 +150,20 @@ export default function HistoryTab({ creds }: { creds: string }) {
 
   // Kolom daftar Finder/Explorer. Semua info (nama data, aksi, modul, pengguna, waktu) tampil di semua lebar: tak ada kolom hideBelow.
   const historyColumns: FinderColumn<AuditEntry>[] = [
-    { key: 'doc', header: 'Data', width: 'minmax(170px, 2fr)', cell: e => (
-      <div className="min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-bold truncate min-w-0" title={e.entityLabel} style={{ color: 'var(--text-primary)' }}>{e.entityLabel}</span>
-          <span className={`badge ${ACTION_META[e.action].badge} text-[10px] flex-shrink-0`}>{ACTION_META[e.action].label}</span>
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_e, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{rowNumber(i)}</span> },
+    { key: 'doc', header: 'Data', width: 'minmax(196px, 2fr)', cell: e => (
+      <div className="flex items-center gap-2 min-w-0">
+        {/* Ikon arah (masuk/keluar/ubah) seperti tampilan Klasik; disembunyikan di daftar sempit (<=560px). */}
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center @max-[560px]/fl:hidden" aria-hidden="true" style={{ background: DIRECTION_COLOR[directionFor(e)].bg, color: DIRECTION_COLOR[directionFor(e)].color }}>
+          {avatarIconFor(e)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-bold truncate min-w-0" title={e.entityLabel} style={{ color: 'var(--text-primary)' }}>{e.entityLabel}</span>
+            <span className={`badge ${ACTION_META[e.action].badge} text-[10px] flex-shrink-0`}>{ACTION_META[e.action].label}</span>
+          </div>
+          <span className="text-[11px] truncate block" title={`${e.actorUsername} (${e.actorRole})`} style={{ color: 'var(--text-muted)' }}>{e.actorUsername} ({e.actorRole})</span>
         </div>
-        <span className="text-[11px] truncate block" title={`${e.actorUsername} (${e.actorRole})`} style={{ color: 'var(--text-muted)' }}>{e.actorUsername} ({e.actorRole})</span>
       </div>
     ) },
     { key: 'modul', header: 'Modul', width: '140px', cell: e => <span className="truncate block" title={historyEntityLabel(e.entity)} style={{ color: 'var(--text-secondary)' }}>{historyEntityLabel(e.entity)}</span> },

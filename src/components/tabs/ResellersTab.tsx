@@ -747,14 +747,20 @@ export default function ResellersTab({ creds }: { creds: string }) {
   // Lebar minimum (kolom md): 24+220+140 + 2*8 gap + 20 padding = 420px (<560px).
   const rowColumns: FinderColumn<Reseller>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => <Checkbox checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} label={`Pilih reseller ${r.name}`} /> },
-    { key: 'name', header: 'Reseller', width: 'minmax(220px, 1fr)', cell: r => (
-      <div className="min-w-0">
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="font-semibold truncate min-w-0" title={r.name}>{r.name}</span>
-          <span className={`badge ${STATUS_MAP[r.status].cls} text-[10px] flex-shrink-0`}>{STATUS_MAP[r.status].label}</span>
-          <span className={`badge ${CUSTOMER_TYPE_MAP[r.type ?? 'personal'].cls} text-[10px] flex-shrink-0`}>{CUSTOMER_TYPE_MAP[r.type ?? 'personal'].label}</span>
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_r, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span> },
+    { key: 'name', header: 'Reseller', width: 'minmax(232px, 1fr)', cell: r => (
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-[10px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+          {initials(r.name)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={r.name}>{r.name}</span>
+            <span className={`badge ${STATUS_MAP[r.status].cls} text-[10px] flex-shrink-0`}>{STATUS_MAP[r.status].label}</span>
+            <span className={`badge ${CUSTOMER_TYPE_MAP[r.type ?? 'personal'].cls} text-[10px] flex-shrink-0`}>{CUSTOMER_TYPE_MAP[r.type ?? 'personal'].label}</span>
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{[r.phone, r.city].filter(Boolean).join(' · ') || '–'}</div>
         </div>
-        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{[r.phone, r.city].filter(Boolean).join(' · ') || '–'}</div>
       </div>
     ) },
     { key: 'joined', header: 'Bergabung', width: '100px', hideBelow: 'md', cell: r => <span style={{ color: 'var(--text-muted)' }}>{formatDate(r)}</span> },

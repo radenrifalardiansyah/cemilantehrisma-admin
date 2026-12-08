@@ -662,11 +662,11 @@ export default function CategoriesTab({ creds }: { creds: string }) {
 
   const catColumns: FinderColumn<FireCategory>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: c => <Checkbox checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} /> },
-    { key: 'name', header: 'Nama', width: 'minmax(140px, 1fr)', cell: c => (
+    { key: 'name', header: 'Nama', width: 'minmax(160px, 1fr)', cell: c => (
       <span className="inline-flex items-center gap-2 max-w-full align-middle">
-        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center text-xs relative overflow-hidden" style={{ background: 'var(--accent-bg)' }}>
+        <span className="w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center text-base relative overflow-hidden" style={{ background: 'var(--accent-bg)' }}>
           {c.bannerUrl
-            ? <Image src={c.bannerUrl} alt="" fill className="object-cover" sizes="20px" unoptimized />
+            ? <Image src={c.bannerUrl} alt="" fill className="object-cover" sizes="32px" unoptimized />
             : c.emoji}
         </span>
         <span className="font-semibold truncate" title={c.name}>{c.name}</span>

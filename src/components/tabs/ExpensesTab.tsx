@@ -468,14 +468,20 @@ export default function ExpensesTab({ creds }: { creds: string }) {
   const rowColumns: FinderColumn<Expense>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => <Checkbox checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} label={`Pilih pengeluaran ${r.description} (${r.date})`} /> },
     { key: 'desc', header: 'Keterangan', width: 'minmax(160px, 1fr)', cell: r => (
-      <div className="min-w-0">
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="font-semibold truncate min-w-0" title={r.description}>{r.description}</span>
-          {r.sourceType && <span className="badge badge-blue text-[10px] flex-shrink-0">Otomatis</span>}
-          {r.excludeFromPnl && <span className="badge badge-gray text-[10px] flex-shrink-0">Non-Operasional</span>}
-        </div>
-        <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          {r.category || '–'}{walletNameOf(r.walletId) ? ` · ${walletNameOf(r.walletId)}` : ''}
+      <div className="flex items-center gap-2 min-w-0">
+        {/* Ikon tile seperti tampilan Klasik; hanya hiasan, disembunyikan di daftar sempit (<=560px) agar teks tetap lega. */}
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center @max-[560px]/fl:hidden" aria-hidden="true" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+          <Banknote size={14} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="font-semibold truncate min-w-0" title={r.description}>{r.description}</span>
+            {r.sourceType && <span className="badge badge-blue text-[10px] flex-shrink-0">Otomatis</span>}
+            {r.excludeFromPnl && <span className="badge badge-gray text-[10px] flex-shrink-0">Non-Operasional</span>}
+          </div>
+          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {r.category || '–'}{walletNameOf(r.walletId) ? ` · ${walletNameOf(r.walletId)}` : ''}
+          </div>
         </div>
       </div>
     ) },

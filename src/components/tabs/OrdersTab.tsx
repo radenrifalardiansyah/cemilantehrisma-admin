@@ -1465,10 +1465,13 @@ _${storeName}_`.trim();
   // Kolom daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Handler/aksi sama dengan baris lama.
   const orderColumns: FinderColumn<Order>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: o => <Checkbox checked={selected.has(o.id)} onChange={() => toggleSelect(o.id)} label={`Pilih pesanan ${o.invoiceNo}`} /> },
-    { key: 'customer', header: 'Pesanan', width: 'minmax(200px, 2.2fr)', cell: o => (
-      <div ref={el => { rowRefs.current[o.id] = el; }}>
-        {renderOrderTitle(o)}
-        <span className="font-mono text-[11px] truncate block" title={o.invoiceNo} style={{ color: 'var(--text-muted)' }}>{o.invoiceNo}</span>
+    { key: 'customer', header: 'Pesanan', width: 'minmax(200px, 2.2fr)', cell: (o, i) => (
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="w-5 flex-shrink-0 text-right text-[11px] font-bold tabular-nums @max-[760px]/fl:hidden" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span>
+        <div className="min-w-0 flex-1" ref={el => { rowRefs.current[o.id] = el; }}>
+          {renderOrderTitle(o)}
+          <span className="font-mono text-[11px] truncate block" title={o.invoiceNo} style={{ color: 'var(--text-muted)' }}>{o.invoiceNo}</span>
+        </div>
       </div>
     ) },
     { key: 'date', header: 'Tanggal', width: '128px', hideBelow: 'lg', cell: o => <span style={{ color: 'var(--text-muted)' }}>{formatDate(o)}</span> },

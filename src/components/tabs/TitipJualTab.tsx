@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useContext } from 'react';
 import { Package, Users, Store, Boxes, ArrowLeftRight, RefreshCw, Banknote } from 'lucide-react';
 import PageLoader from '@/components/PageLoader';
 import TopbarPortal from '@/components/TopbarPortal';
@@ -17,7 +17,7 @@ import ReceiptsSection from './titip-jual/ReceiptsSection';
 import SettlementsSection from './titip-jual/SettlementsSection';
 import AdjustmentsSection from './titip-jual/AdjustmentsSection';
 import WalletOverview from './titip-jual/WalletOverview';
-import { useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
+import { useWindowSections, WindowSectionsContext, type SectionIcon } from '@/lib/WindowSectionsContext';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 
 type SubTab = 'products' | 'consignors' | 'stalls' | 'stock' | 'receipts' | 'settlements';
@@ -55,14 +55,21 @@ async function fetchAll(creds: string): Promise<TitipJualData> {
 }
 
 // Dipasang hanya saat mode 'main' (hook tak bisa bersyarat): mode opname/journal tidak mendaftar sidebar -> fallback daftar menu.
-// Merender pill sub-tab bawaan bila sidebar jendela tidak tampil (Klasik, mobile, jendela sempit).
-function SubTabNav({ sub, setSub }: { sub: SubTab; setSub: (s: SubTab) => void }) {
-  const sections = useWindowSections({
+// Tidak merender apa pun; berdiri sendiri (di luar tata letak isi) dan dipasang SEJAK data masih dimuat, di posisi pohon yang sama sebelum dan
+// sesudah data siap, supaya sidebar langsung berisi sub-tab (tanpa angka) alih-alih menunggu data lalu berkedip.
+function SubTabRegistrar({ sub, setSub }: { sub: SubTab; setSub: (s: SubTab) => void }) {
+  useWindowSections({
     label: 'Sub-menu Titip Jual',
     groups: [{ id: 'titip-jual', items: SUB_TABS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon as SectionIcon })) }],
     activeId: sub, onSelect: id => setSub(id as SubTab), title: SUB_TABS.find(t => t.id === sub)?.label,
   });
-  if (sections.inSidebar) return null;
+  return null;
+}
+
+// Pill sub-tab bawaan: hanya bila sidebar jendela tidak tampil (Klasik, mobile, jendela sempit).
+function SubTabPills({ sub, setSub }: { sub: SubTab; setSub: (s: SubTab) => void }) {
+  const host = useContext(WindowSectionsContext);
+  if (host?.sidebarVisible) return null;
   return (
     <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
       <div className="inline-flex max-w-full rounded-xl overflow-x-auto no-scrollbar border" style={{ borderColor: 'var(--border)' }}>
@@ -106,11 +113,14 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
     return () => { alive = false; };
   }, [creds]);
 
-  if (!data) return <PageLoader />;
+  const registrar = mode === 'main' ? <SubTabRegistrar sub={sub} setSub={setSub} /> : null;
+  if (!data) return <>{registrar}<PageLoader /></>;
 
   const props = { creds, data, reload: reloadAfterWrite, can: (a: 'view' | 'create' | 'edit' | 'delete') => can(a), goTo: setSub, journalStallId, openJournal: onOpenJournal };
 
   return (
+    <>
+    {registrar}
     <div className="flex flex-col h-full">
       <TopbarPortal>
         <Tooltip label="Refresh">
@@ -120,7 +130,7 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
         </Tooltip>
       </TopbarPortal>
 
-      {mode === 'main' && <SubTabNav sub={sub} setSub={setSub} />}
+      {mode === 'main' && <SubTabPills sub={sub} setSub={setSub} />}
 
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up">
@@ -135,5 +145,6 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
         </div>
       </div>
     </div>
+    </>
   );
 }

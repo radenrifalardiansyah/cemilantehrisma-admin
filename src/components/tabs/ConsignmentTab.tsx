@@ -2776,11 +2776,15 @@ _${storeHeader.name}_`.trim();
   // Lebar minimum: md = 24+200+252 + 2*8 gap + 20 padding = 512px (<560); lg = md; penuh = 24+200+130+252 + 3*8 + 20 = 650px (<761).
   const locColumns: FinderColumn<ConsignmentLocation>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: l => <Checkbox checked={selectedLocations.has(l.id)} onChange={() => toggleSelectLocation(l.id)} label={`Pilih lokasi ${l.name}`} /> },
-    { key: 'name', header: 'Lokasi', width: 'minmax(200px, 1fr)', cell: l => {
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_l, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safeLocationPage - 1) * (Number.isFinite(locationPageSize) ? locationPageSize : 0) + i + 1}</span> },
+    { key: 'name', header: 'Lokasi', width: 'minmax(232px, 1fr)', cell: l => {
       const { qty, value } = locationStockTotals(l.id);
       const st = locationStatsFor(l.id);
       return (
-        <div className="min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+        {/* Logo lokasi seperti tampilan Klasik; disembunyikan di daftar sempit (<=560px) agar teks tetap lega. */}
+        <div className="flex-shrink-0 @max-[560px]/fl:hidden"><LocationLogo location={l} size={28} /></div>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 min-w-0">
             <span className="font-semibold truncate min-w-0" title={l.name}>{l.name}</span>
             {l.code && <span className="text-[10px] font-mono font-semibold px-1 rounded flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>{l.code}</span>}
@@ -2792,6 +2796,7 @@ _${storeHeader.name}_`.trim();
           <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Stok ${qty} pcs (${formatRp(value)}) · Dikirim ${formatRp(st.totalKirim)} · Pendapatan ${formatRp(st.totalRevenue)}`}>
             Stok {qty} pcs · Dikirim {formatRp(st.totalKirim)} · Pendapatan {formatRp(st.totalRevenue)}
           </div>
+        </div>
         </div>
       );
     } },
@@ -2844,6 +2849,7 @@ _${storeHeader.name}_`.trim();
   // Lebar minimum: 24+200+110+156 + 3*8 gap + 20 padding = 534px (<560), semua kolom tanpa hideBelow.
   const shipColumns: FinderColumn<Shipment>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selectedShipments.has(s.id)} onChange={() => toggleSelectShipment(s.id)} label={`Pilih pengiriman ${s.locationName}`} /> },
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_s, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safeShipmentPage - 1) * (Number.isFinite(shipmentPageSize) ? shipmentPageSize : 0) + i + 1}</span> },
     { key: 'main', header: 'Pengiriman', width: 'minmax(200px, 1fr)', cell: s => {
       const code = locations.find(l => l.id === s.locationId)?.code;
       const extra = shipmentStatusOf(s);
@@ -2852,7 +2858,10 @@ _${storeHeader.name}_`.trim();
         : extra === 'draft' ? 'Draft — belum mengubah stok; menunggu approval.' : '';
       const itemsText = s.items.map(it => `${it.productName} (${it.qty} pcs)`).join(', ');
       return (
-        <div className="min-w-0" ref={el => { shipmentRowRefs.current[s.id] = el; }}>
+        <div className="flex items-center gap-2 min-w-0" ref={el => { shipmentRowRefs.current[s.id] = el; }}>
+        {/* Logo lokasi seperti tampilan Klasik; disembunyikan di bawah 760px karena anggaran lebar kolom Pengiriman sangat ketat. */}
+        <div className="flex-shrink-0 @max-[760px]/fl:hidden"><LocationLogo location={locations.find(l => l.id === s.locationId) ?? { name: s.locationName }} size={28} /></div>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 min-w-0">
             <span className="font-semibold truncate min-w-0" title={s.locationName}>{s.locationName}</span>
             {code && <span className="text-[10px] font-mono font-semibold px-1 rounded flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>{code}</span>}
@@ -2864,6 +2873,7 @@ _${storeHeader.name}_`.trim();
           {extraText && <div className="truncate text-[11px]" style={{ color: extra === 'ditolak' ? 'var(--danger)' : 'var(--text-muted)' }} title={extraText}>{extraText}</div>}
           {s.note && <div className="truncate text-[11px] italic" style={{ color: 'var(--text-muted)' }} title={s.note}>&ldquo;{s.note}&rdquo;</div>}
         </div>
+        </div>
       );
     } },
     { key: 'total', header: 'Nilai', width: '110px', align: 'right', cell: s => <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(s.items.reduce((sum, it) => sum + it.subtotal, 0))}</span> },
@@ -2874,12 +2884,16 @@ _${storeHeader.name}_`.trim();
   // Lebar minimum: 24+190+110+188 + 3*8 gap + 20 padding = 556px (<560), semua kolom tanpa hideBelow.
   const recapColumns: FinderColumn<Recap>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: r => <Checkbox checked={selectedRecaps.has(r.id)} onChange={() => toggleSelectRecap(r.id)} label={`Pilih rekap ${r.locationName}`} /> },
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_r, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safeRecapPage - 1) * (Number.isFinite(recapPageSize) ? recapPageSize : 0) + i + 1}</span> },
     { key: 'main', header: 'Rekap Harian', width: 'minmax(190px, 1fr)', cell: r => {
       const code = locations.find(l => l.id === r.locationId)?.code;
       const metaText = `${formatDate(r.createdAt?.seconds)} · ${r.totalSold} pcs terjual${r.totalRetur > 0 ? ` · ${r.totalRetur} pcs retur` : ''}${r.totalReject > 0 ? ` · ${r.totalReject} pcs reject` : ''}${r.warehouseName ? ` · ke ${r.warehouseName}` : ''}`;
       const itemsText = r.items.map(it => `${it.productName} (jual ${it.qtySold}${it.qtyRetur > 0 ? `, retur ${it.qtyRetur}` : ''}${it.qtyReject > 0 ? `, reject ${it.qtyReject}` : ''})`).join(', ');
       return (
-        <div className="min-w-0" ref={el => { recapRowRefs.current[r.id] = el; }}>
+        <div className="flex items-center gap-2 min-w-0" ref={el => { recapRowRefs.current[r.id] = el; }}>
+        {/* Logo lokasi seperti tampilan Klasik; disembunyikan di bawah 760px karena anggaran lebar kolom Rekap sangat ketat. */}
+        <div className="flex-shrink-0 @max-[760px]/fl:hidden"><LocationLogo location={locations.find(l => l.id === r.locationId) ?? { name: r.locationName }} size={28} /></div>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 min-w-0">
             <span className="font-semibold truncate min-w-0" title={r.locationName}>{r.locationName}</span>
             {code && <span className="text-[10px] font-mono font-semibold px-1 rounded flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>{code}</span>}
@@ -2891,6 +2905,7 @@ _${storeHeader.name}_`.trim();
           {r.paymentState === 'sebagian' && (
             <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>dibayar {formatRp(r.paidAmount ?? 0)} dari {formatRp(r.totalRevenue)} · sisa piutang</div>
           )}
+        </div>
         </div>
       );
     } },

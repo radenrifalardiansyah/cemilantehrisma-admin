@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
 import { ListChromeContext } from '@/lib/ListChromeContext';
-import { SECTION_TAB_IDS, SECTIONS_GRACE_MS } from './section-tabs';
+import { SECTION_TAB_IDS, SECTION_TABS_NEED_MENU, SECTIONS_GRACE_MS } from './section-tabs';
 import { WindowSectionsContext, useSectionsHostValue, type RegisteredSections } from '@/lib/WindowSectionsContext';
 import AppTile from './AppTile';
 import type { DesktopGroup, DesktopItem } from './types';
@@ -72,7 +72,9 @@ export default function WindowFrame({ win, area, item, focused, zIndex, onFocus,
   const [sections, setSections] = useState<RegisteredSections | null>(null);
   // Tab yang akan mendaftar tapi belum (chunk lazy masih dimuat): sidebar tampil kerangka, bukan daftar menu yang lalu berganti. Lewat batas tunggu -> daftar menu.
   const [graceDone, setGraceDone] = useState<string | null>(null);
-  const expectsSections = !!chrome && SECTION_TAB_IDS.has(win.tabId) && !sections && graceDone !== win.tabId;
+  // Tab yang hanya mendaftar untuk pemilik menunya (Admin Fee: Super Admin) tidak ditunggu bila menunya tidak ada di chrome.
+  const tabRenders = !SECTION_TABS_NEED_MENU.has(win.tabId) || !!chrome?.groups.some(g => g.items.some(i => i.tab === win.tabId));
+  const expectsSections = !!chrome && tabRenders && SECTION_TAB_IDS.has(win.tabId) && !sections && graceDone !== win.tabId;
   useEffect(() => {
     if (!expectsSections) return;
     const t = setTimeout(() => setGraceDone(win.tabId), SECTIONS_GRACE_MS);

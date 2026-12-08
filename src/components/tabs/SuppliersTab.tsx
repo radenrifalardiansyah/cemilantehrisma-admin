@@ -573,9 +573,10 @@ export default function SuppliersTab({ creds }: { creds: string }) {
 
   const supplierColumns: FinderColumn<Supplier>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selected.has(s.id)} onChange={() => toggleSelect(s.id)} /> },
-    { key: 'name', header: 'Nama', width: 'minmax(110px, 1.2fr)', cell: s => (
+    { key: 'name', header: 'Nama', width: 'minmax(118px, 1.2fr)', cell: (s, i) => (
       <span className="inline-flex items-center gap-2 max-w-full align-middle">
-        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+        <span className="w-5 flex-shrink-0 text-right text-[11px] font-bold tabular-nums @max-[760px]/fl:hidden" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span>
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-[10px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
           {initials(s.name)}
         </span>
         <span className="font-semibold truncate" title={s.name}>{s.name}</span>

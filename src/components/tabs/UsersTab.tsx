@@ -421,14 +421,15 @@ export default function UsersTab({ creds, currentUsername, can }: UsersTabProps)
   });
 
   // Kolom daftar Finder/Explorer. Identitas (nama, @username, email, badge 2FA/TTD/Anda) ada di sel utama sehingga tetap terlihat di lebar sempit;
-  // peran tidak disembunyikan. Hanya 'Terdaftar' yang hilang di bawah 760px (tanggal tidak kritis).
+  // peran tidak disembunyikan. Hanya 'No' dan 'Terdaftar' yang hilang di bawah 760px (tidak kritis).
   const userColumns: FinderColumn<AppUser>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: u => can('delete') ? (
       <Checkbox label={`Pilih ${u.username}`} checked={selected.has(u.username)} disabled={isSelf(u.username)} onChange={() => toggleSelect(u.username)} />
     ) : null },
+    { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_u, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safePage - 1) * (Number.isFinite(pageSize) ? pageSize : 0) + i + 1}</span> },
     { key: 'user', header: 'Pengguna', width: 'minmax(150px, 1.6fr)', cell: u => (
       <span className="flex items-center gap-2 min-w-0">
-        <span className="w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center font-bold text-[9px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+        <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-[10px]" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
           {u.username.slice(0, 2).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">

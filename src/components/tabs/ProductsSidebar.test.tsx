@@ -50,7 +50,7 @@ describe('Produk: sidebar jendela', () => {
     expect(document.querySelectorAll('[data-sec^="cat:"]')).toHaveLength(8);
     expect(sec('cat:c9')).toBeTruthy();
   });
-  it('klik memfilter; satu filter aktif; chip dan judul; x menghapus; tanpa fetch tambahan', async () => {
+  it('klik memfilter; Kategori dan Publikasi digabung (AND); chip dan judul; x menghapus; tanpa fetch tambahan', async () => {
     await kit.show(tab, L);
     const before = fetchCount();
     await click(sec('cat:teh'));
@@ -58,14 +58,47 @@ describe('Produk: sidebar jendela', () => {
     expect(document.querySelector('.dsk-chip')!.textContent).toContain('Filter: Teh');
     expect(document.querySelector('.dsk-title')!.textContent).toBe('Produk / Teh');
     await click(sec('pub:draft'));
-    expect(shown()).toEqual(['Beta', 'Delta']);
-    expect(sec('cat:teh').getAttribute('aria-current')).toBeNull();
+    expect(shown()).toEqual(['Beta']);
+    expect(sec('cat:teh').getAttribute('aria-current')).toBe('true');
+    expect(sec('pub:draft').getAttribute('aria-current')).toBe('true');
+    expect(sec('all').getAttribute('aria-current')).toBeNull();
+    expect(document.querySelector('.dsk-title')!.textContent).toBe('Produk / Teh · Belum Publish');
+    expect(document.querySelector('.dsk-status')!.textContent).toContain('1 dari 4 produk');
+    // Mengganti kategori mempertahankan publikasi.
     await click(sec('cat:__none'));
     expect(shown()).toEqual(['Delta']);
-    expect(document.querySelector('.dsk-status')!.textContent).toContain('1 dari 4 produk');
+    expect(sec('pub:draft').getAttribute('aria-current')).toBe('true');
+    expect(sec('cat:teh').getAttribute('aria-current')).toBeNull();
+    // Klik item aktif melepasnya; sisanya tetap.
+    await click(sec('pub:draft'));
+    expect(shown()).toEqual(['Delta']);
+    expect(sec('pub:draft').getAttribute('aria-current')).toBeNull();
+    await click(sec('cat:__none'));
+    expect(shown()).toHaveLength(4);
+    expect(sec('all').getAttribute('aria-current')).toBe('true');
+    // "Semua produk" dan chip x mereset keduanya.
+    await click(sec('cat:teh')); await click(sec('pub:published'));
+    expect(shown()).toEqual(['Alfa']);
+    await click(sec('all'));
+    expect(shown()).toHaveLength(4);
+    await click(sec('cat:kopi')); await click(sec('pub:draft'));
+    expect(shown()).toEqual([]);
     await click(document.querySelector('.dsk-chip button')!);
     expect(shown()).toHaveLength(4);
+    expect(sec('all').getAttribute('aria-current')).toBe('true');
     expect(fetchCount()).toBe(before);
+  }, 20000);
+  it('seleksi dikosongkan saat salah satu filter gabungan berubah; aksi massal = seleksi ∩ terfilter', async () => {
+    await kit.show(tab, L);
+    await click(sec('cat:teh'));
+    await click(document.querySelector<HTMLElement>('[aria-label="Pilih semua di halaman ini"]')!);
+    expect(text()).toContain('2 dipilih');
+    await click(sec('pub:draft'));
+    expect(text()).not.toContain('dipilih');
+    await click(document.querySelector<HTMLElement>('[aria-label="Pilih semua di halaman ini"]')!);
+    expect(text()).toContain('1 dipilih');
+    await click(sec('pub:draft'));
+    expect(text()).not.toContain('1 dipilih');
   });
   it('filter kategori/publikasi header disembunyikan saat sidebar tampil', async () => {
     await kit.show(tab, L);

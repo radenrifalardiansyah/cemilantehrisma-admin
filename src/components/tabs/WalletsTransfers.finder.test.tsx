@@ -56,7 +56,7 @@ describe('Riwayat Transfer: daftar Finder/Explorer', () => {
     const t = transferTable()!;
     expect(t).not.toBeNull();
     expect(t.getAttribute('data-style')).toBe(chrome);
-    expect(heads(t)).toEqual(['Pilih', 'Tanggal', 'Dari → Ke', 'Catatan', 'Closing', 'Jumlah', 'Aksi']);
+    expect(heads(t)).toEqual(['Pilih', 'No', 'Tanggal', 'Dari → Ke', 'Catatan', 'Closing', 'Jumlah', 'Aksi']);
     const rows = t.querySelectorAll('.fl-row');
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('Kas Toko → BCA Utama');

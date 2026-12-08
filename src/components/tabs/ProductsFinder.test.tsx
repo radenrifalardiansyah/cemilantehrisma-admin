@@ -31,9 +31,15 @@ describe('Produk: daftar Finder/Explorer', () => {
   it('jendela chrome + Tabel: role=table dengan header kolom benar dan baris sesuai data', async () => {
     await kit.show(tab, L);
     expect(table()!.getAttribute('data-style')).toBe('finder');
-    expect(heads()).toEqual(['Pilih', 'Foto', 'Nama', 'Kategori', 'Harga', 'Stok', 'Berat', 'Aksi']);
+    expect(heads()).toEqual(['Pilih', 'No', 'Foto', 'Nama', 'Kategori', 'Harga', 'Stok', 'Berat', 'Aksi']);
     expect(rowTexts()).toHaveLength(3);
     expect(rowTexts()[0]).toContain('Produk Alfa');
+  });
+  it('nomor urut berurutan (kolom No disembunyikan di <=760px lewat hideBelow lg) dan foto 32px', async () => {
+    await kit.show(tab, L);
+    const rows = [...document.querySelectorAll('.fl-row')];
+    expect(rows.map(r => r.querySelector('.fl-hide-lg')?.textContent)).toEqual(['1', '2', '3']);
+    expect(rows[0].querySelector('[aria-label^="Lihat foto"]')!.className).toContain('w-8 h-8');
   });
   it('jumlah baris mengikuti filter sidebar', async () => {
     await kit.show(tab, L);

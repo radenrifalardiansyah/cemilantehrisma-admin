@@ -96,19 +96,20 @@ describe('Produk: muat ulang data (data-sync) mengeluarkan baris terpilih dari f
   });
 });
 
-describe('Rekap Harian Mitra: toggle "Hanya yang ada aktivitas" tidak mengosongkan seleksi', () => {
+describe('Rekap Harian Mitra: toggle "Hanya yang ada aktivitas" mengosongkan seleksi', () => {
   const sc = (id: string, name: string, days: unknown[]) => ({
     locationId: id, locationName: name, code: id.toUpperCase(), contactName: '', contactPhone: '', isActive: true, days, products: [],
     totals: { kirim: 0, nilaiKirim: 0, jual: 0, nilaiJual: 0, retur: 0, reject: 0, selisih: 0, transferMasuk: 0, transferKeluar: 0 },
     realisasiPct: null, stokAwalPeriode: 0, stokAkhirPeriode: 0, currentStock: 0, currentStockValue: 0,
   });
-  it('jumlah terpilih (dan karenanya Excel/PDF/WA massal) hanya baris yang terlihat', async () => {
+  it('seleksi dikosongkan saat toggle berubah, jadi Excel/PDF/WA massal tidak menyentuh baris tersembunyi', async () => {
     kit = setupKit({ '/api/consignment/daily-report': { sections: [sc('m1', 'Alpha', [{}]), sc('m2', 'Beta', []), sc('m3', 'Gamma', [{}])] } });
     await kit.show(<MitraDailyReportTab creds="x" />, { label: 'Rekap Harian Mitra' });
     await click(boxes()[0]);
     expect(text()).toContain('3 dipilih');
     await click(document.querySelector('button[aria-label="Hanya yang ada aktivitas"]')!);
     expect(text()).not.toContain('Beta');
-    expect(document.querySelector('.dsk-status')!.textContent).toContain('2 dari 3 mitra · 2 dipilih');   // bukan 3: Beta tersembunyi
+    expect(document.querySelector('.dsk-status')!.textContent).toContain('2 dari 3 mitra');
+    expect(document.querySelector('.dsk-status')!.textContent).not.toContain('dipilih');   // seleksi dikosongkan (bukan 3, bukan 2)
   });
 });

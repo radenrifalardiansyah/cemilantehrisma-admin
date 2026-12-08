@@ -139,7 +139,7 @@ function SectionsNav({ mode, sections, bodyId, ctxItem }: Props & { sections: Re
         <div key={g.id} className="dsk-sb-g" role="group" aria-label={g.label ?? sections.label}>
           {g.label && <div className="dsk-sb-h" aria-hidden="true">{compact ? <span className="dsk-sb-rule" /> : g.label}</div>}
           {g.items.map(it => {
-            const active = it.id === sections.activeId;
+            const active = sections.activeIds ? sections.activeIds.includes(it.id) : it.id === sections.activeId;
             return (
               <button key={it.id} type="button" className="dsk-sb-i" data-sec={it.id} data-active={active} data-zero={it.count === 0 || undefined}
                 aria-current={active ? 'true' : undefined} aria-label={sectionLabel(it)} title={it.label} disabled={it.disabled} onClick={() => sections.onSelect(it.id)}>

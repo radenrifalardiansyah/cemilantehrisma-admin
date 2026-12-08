@@ -66,7 +66,7 @@ describe('Mitra > Lokasi: daftar Finder/Explorer', () => {
     await open('lokasi');
     const t = table('Daftar lokasi mitra')!;
     expect(t).not.toBeNull();
-    expect(heads(t)).toEqual(['Pilih', 'Lokasi', 'Kontak', 'Aksi']);
+    expect(heads(t)).toEqual(['Pilih', 'No', 'Lokasi', 'Kontak', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(3);
     const a = rowOf('Warung Bu Yanti').textContent!;
     for (const x of ['MTR001', 'Aktif', 'Grup WA', 'Stok 7 pcs']) expect(a).toContain(x);
@@ -146,7 +146,7 @@ describe('Mitra > Kirim Stok: daftar Finder/Explorer', () => {
     await open('kirim');
     const t = table('Daftar pengiriman stok titip')!;
     expect(t).not.toBeNull();
-    expect(heads(t)).toEqual(['Pilih', 'Pengiriman', 'Nilai', 'Aksi']);
+    expect(heads(t)).toEqual(['Pilih', 'No', 'Pengiriman', 'Nilai', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(3);
     const [a, b, c] = rowTexts();
     expect(a).toContain('Draft'); expect(a).toContain('Urutan 3'); expect(a).toContain('10 pcs'); expect(a).toContain('Teh Botol (10 pcs)');
@@ -213,7 +213,7 @@ describe('Mitra > Rekap Harian: daftar Finder/Explorer', () => {
     await open('rekap');
     const t = table('Daftar rekap harian')!;
     expect(t).not.toBeNull();
-    expect(heads(t)).toEqual(['Pilih', 'Rekap Harian', 'Jumlah', 'Aksi']);
+    expect(heads(t)).toEqual(['Pilih', 'No', 'Rekap Harian', 'Jumlah', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(3);
     const [a, b, c] = rowTexts();
     expect(a).toContain('Sebagian'); expect(a).toContain('2 pcs reject'); expect(a).toContain('4 pcs terjual'); expect(a).toContain('1 pcs retur');

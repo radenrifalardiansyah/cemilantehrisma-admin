@@ -387,12 +387,18 @@ function TxList({
 
   // Daftar Finder/Explorer (jendela desktop berchrome, tampilan Tabel). Daftar ini hanya-baca (tanpa pilih/aksi).
   // Semua info penting (jenis, lokasi, catatan, jumlah, tanggal) tetap tampil di lebar sempit: tidak ada kolom hideBelow;
-  // jenis + lokasi + catatan di sel Produk. Lebar minimum: 28+180+96+128 + 3*8 gap + 20 padding = 476px (<560px).
+  // jenis + lokasi + catatan di sel Produk, bersama gambar produk 28px. Lebar minimum: 28+216+96+128 + 3*8 gap + 20 padding = 512px (<560px).
   if (finder) {
     const cols: FinderColumn<(typeof rows)[number]>[] = [
       { key: 'no', header: 'No', width: '28px', align: 'right', cell: r => <span className="tabular" style={{ color: 'var(--text-muted)' }}>{r.num}</span> },
-      { key: 'product', header: 'Produk', width: 'minmax(180px, 1fr)', cell: ({ e, isTransfer, badge, locationLabel }) => (
-        <div className="min-w-0">
+      { key: 'product', header: 'Produk', width: 'minmax(216px, 1fr)', cell: ({ e, isTransfer, badge, locationLabel }) => (
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center text-sm relative overflow-hidden" aria-hidden="true" style={{ background: `${pBgColor(e.productId)}22` }}>
+            {pImages(e.productId)?.[0]
+              ? <Image src={pImages(e.productId)![0]} alt="" fill className="object-contain" sizes="28px" unoptimized />
+              : pEmoji(e.productId)}
+          </span>
+          <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-semibold truncate min-w-0" title={pName(e)}>{pName(e)}</span>
             <span className="inline-flex items-center gap-[3px] flex-shrink-0 text-[9.5px] font-extrabold uppercase rounded-full"
@@ -404,6 +410,7 @@ function TxList({
             {isTransfer ? <ArrowLeftRight size={10} className="flex-shrink-0" /> : <Warehouse size={10} className="flex-shrink-0" />}
             <span className="truncate" title={locationLabel}>{locationLabel}</span>
             {e.note && <span className="truncate italic" title={e.note}>&ldquo;{e.note}&rdquo;</span>}
+          </div>
           </div>
         </div>
       ) },
