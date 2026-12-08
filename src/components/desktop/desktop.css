@@ -260,11 +260,11 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 
 /* ── dock (Mac) ── */
 /* dock ramping. Ikon tidak menyusut: bila jendela terlalu banyak, isi dock (.dsk-dock-scroll) digulir mendatar (roda mouse vertikal diterjemahkan Dock.tsx; trackpad
-   mendatar bawaan; scrollbar disembunyikan). Wadah gulir memotong apa pun di luar kotaknya (overflow), jadi kotaknya diperbesar ke atas (64px) dan ke samping (34px)
+   mendatar bawaan; scrollbar disembunyikan). Wadah gulir memotong apa pun di luar kotaknya (overflow), jadi kotaknya diperbesar ke atas (64px) dan ke samping (94px)
    agar tooltip dan ikon yang membesar 1.45x tidak terpotong; margin negatif menyeimbangkan sehingga tinggi/lebar dock di layout tidak berubah, dan wadah gulir
-   tembus pointer (hanya ikonnya yang menerima) sehingga area overhang tidak menutupi jendela. Saat banyak ikon tooltip ikon terluar tetap bisa terpotong sebagian. Ikon 42px, kapsul ~54px tinggi, jarak 6px dari tepi bawah (inset bawah skin = 66) */
+   tembus pointer (hanya ikonnya yang menerima) sehingga area overhang tidak menutupi jendela. Overhang samping 94px cukup untuk tooltip label panjang pada ikon terluar. Ikon 42px, kapsul ~54px tinggi, jarak 6px dari tepi bawah (inset bawah skin = 66) */
 .dsk-dock { position: absolute; left: 0; right: 0; margin-inline: auto; width: max-content; bottom: 6px; display: flex; align-items: flex-end; gap: 7px; padding: 5px 9px; border-radius: 17px; background: rgba(255,255,255,.28); border: 1px solid rgba(255,255,255,.4); backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); z-index: 5000; max-width: calc(100% - 16px); }
-.dsk-dock-scroll { display: flex; align-items: flex-end; gap: 7px; max-width: calc(100% + 68px); margin: -64px -34px 0; padding: 64px 40px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; pointer-events: none; }
+.dsk-dock-scroll { display: flex; align-items: flex-end; gap: 7px; max-width: calc(100% + 188px); margin: -64px -94px 0; padding: 64px 100px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; pointer-events: none; }
 .dsk-dock-scroll::-webkit-scrollbar { display: none; }
 .dsk-dock-scroll > * { pointer-events: auto; }
 .dsk-dk { position: relative; width: 42px; height: 42px; border: 0; padding: 0; background: transparent; transform-origin: 50% 100%; transition: transform .12s ease-out; flex-shrink: 0; min-width: 24px; }
