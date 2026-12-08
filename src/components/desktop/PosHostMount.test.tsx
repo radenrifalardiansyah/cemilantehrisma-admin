@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StrictMode, act, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import PosHostMount, { posTopbarContext } from './PosHostMount';
+import PosHostMount, { posTopbarContext, posSectionsContext } from './PosHostMount';
+import { WindowSectionsContext, type WindowSectionsHost } from '@/lib/WindowSectionsContext';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -141,5 +142,57 @@ describe('posTopbarContext', () => {
     expect(posTopbarContext(true, undefined)).toBeNull();
     expect(posTopbarContext(true, null)).toBeNull();
     expect(posTopbarContext(true, el)).toBe(el);
+  });
+});
+
+describe('posSectionsContext', () => {
+  it('hanya meneruskan host saat jendela Kasir ada', () => {
+    const h: WindowSectionsHost = { set: () => {}, sidebarVisible: true };
+    expect(posSectionsContext(false, h)).toBeNull();
+    expect(posSectionsContext(false, null)).toBeNull();
+    expect(posSectionsContext(true, null)).toBeNull();
+    expect(posSectionsContext(true, h)).toBe(h);
+  });
+});
+
+describe('PosHostMount: onSectionsHost', () => {
+  const mk = (sidebarVisible: boolean): WindowSectionsHost => ({ set: () => {}, sidebarVisible });
+  function WithHost({ open, h, cb }: { open: boolean; h: WindowSectionsHost; cb: (x: WindowSectionsHost | null) => void }) {
+    const hostRef = useRef<HTMLDivElement>(null);
+    return (
+      <div>
+        <main id="main"><div ref={hostRef} id="host" style={{ display: 'contents' }}><Cart /></div></main>
+        {open && <WindowSectionsContext.Provider value={h}><div id="win"><PosHostMount hostRef={hostRef} onSectionsHost={cb} /></div></WindowSectionsContext.Provider>}
+      </div>
+    );
+  }
+
+  it('memanggil host saat mount, null saat unmount; sidebarVisible berubah = set host baru TANPA null di antaranya; DOM host dan keranjang tidak remount', () => {
+    const calls: (WindowSectionsHost | null)[] = [];
+    const cb = (x: WindowSectionsHost | null) => { calls.push(x); };
+    const a = mk(true); const b = mk(false);
+    render(<WithHost open={false} h={a} cb={cb} />);
+    expect(calls).toEqual([]);
+    act(() => { $('#cart')!.click(); });
+    const hostNode = $('#host'); const cartNode = $('#cart');
+
+    render(<WithHost open h={a} cb={cb} />);
+    expect(calls).toEqual([a]);
+    render(<WithHost open h={b} cb={cb} />);
+    expect(calls).toEqual([a, b]);
+    expect($('#host')).toBe(hostNode);
+    expect($('#cart')).toBe(cartNode);
+    expect($('#host')!.parentElement!.classList.contains('dsk-pos-slot')).toBe(true);
+
+    render(<WithHost open={false} h={b} cb={cb} />);
+    expect(calls).toEqual([a, b, null]);
+    expect($('#host')).toBe(hostNode);
+    expect($('#cart')!.textContent).toBe('1');
+    expect(events).toEqual({ mounts: 1, unmounts: 0 });
+  });
+
+  it('tanpa onSectionsHost (pemakaian lama) tidak error', () => {
+    render(<Shell classicTab={false} windowOpen />);
+    expect(() => render(<Shell classicTab={false} windowOpen={false} />)).not.toThrow();
   });
 });

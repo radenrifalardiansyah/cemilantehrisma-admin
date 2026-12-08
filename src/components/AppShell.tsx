@@ -21,8 +21,9 @@ import { isDesktopCapable, isDesktopShown, isWindowTab, type UiLayout } from '@/
 import DesktopBoot from '@/components/desktop/DesktopBoot';
 import ClassicFullscreenButton from '@/components/ClassicFullscreenButton';
 import BackToDesktop from '@/components/desktop/BackToDesktop';
-import PosHostMount, { posTopbarContext } from '@/components/desktop/PosHostMount';
+import PosHostMount, { posTopbarContext, posSectionsContext } from '@/components/desktop/PosHostMount';
 import { TopbarSlotContext } from '@/components/TopbarPortal';
+import { WindowSectionsContext, type WindowSectionsHost } from '@/lib/WindowSectionsContext';
 import { ListViewContext } from '@/lib/ListViewContext';
 import { useWindowManager } from '@/components/desktop/use-window-manager';
 import { focusedTabId, topTabId } from '@/components/desktop/window-reducer';
@@ -249,6 +250,8 @@ export default function AppShell({
   const posHostRef = useRef<HTMLDivElement>(null);
   // Slot topbar jendela Kasir; undefined = tidak ada jendela Kasir (TopbarPortal memakai #topbar-slot seperti Klasik).
   const [posTopbarSlot, setPosTopbarSlot] = useState<HTMLElement | null | undefined>(undefined);
+  // Host sidebar jendela Kasir (dilaporkan PosHostMount dari dalam WindowFrame); null = tidak ada jendela Kasir.
+  const [posSectionsHost, setPosSectionsHost] = useState<WindowSectionsHost | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   // Unggah foto latar (sudah dikompres Sindy di dialog) ke folder 'wallpaper' milik pengguna; mengembalikan URL yang sudah tervalidasi. Melempar Error bila gagal.
   const uploadWallpaper = useCallback(async (blob: Blob, signal?: AbortSignal): Promise<string> => {
@@ -284,7 +287,7 @@ export default function AppShell({
   // bukan tiap geser/fokus jendela.
   const windowContent = useMemo(() => {
     const content: Record<string, React.ReactNode> = {};
-    if (desktopShown && renderWindowTab) for (const id of openKey ? openKey.split('|') : []) content[id] = id === 'pos' ? <PosHostMount hostRef={posHostRef} /> : renderWindowTab(id as TabId);
+    if (desktopShown && renderWindowTab) for (const id of openKey ? openKey.split('|') : []) content[id] = id === 'pos' ? <PosHostMount hostRef={posHostRef} onSectionsHost={setPosSectionsHost} /> : renderWindowTab(id as TabId);
     return content;
   }, [desktopShown, renderWindowTab, openKey]);
 
@@ -853,7 +856,9 @@ export default function AppShell({
           {renderPos && (
             // Host stabil Kasir: display:contents di Klasik (tidak ada kotak, DOM efektif sama); dipindah ke jendela oleh PosHostMount.
             <div ref={posHostRef} style={{ display: 'contents' }}>
-              <TopbarSlotContext.Provider value={posTopbarContext(desktopShown && wm.windows.some(w => w.tabId === 'pos'), posTopbarSlot)}>{renderPos(posActive)}</TopbarSlotContext.Provider>
+              <TopbarSlotContext.Provider value={posTopbarContext(desktopShown && wm.windows.some(w => w.tabId === 'pos'), posTopbarSlot)}>
+                <WindowSectionsContext.Provider value={posSectionsContext(desktopShown && wm.windows.some(w => w.tabId === 'pos'), posSectionsHost)}>{renderPos(posActive)}</WindowSectionsContext.Provider>
+              </TopbarSlotContext.Provider>
             </div>
           )}
         </main>

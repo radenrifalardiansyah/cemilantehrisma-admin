@@ -4,7 +4,7 @@ import CameraButton from '@/components/CameraButton';
 import { addDaysWib, formatDueDate } from '@/lib/receivable';
 import EmptyAddCard from '../EmptyAddCard';
 import { computeVoucherDiscount, voucherDiscountLabel, type VoucherRule } from '@/lib/voucher';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import {
   ShoppingCart, Plus, Minus, ChevronLeft, CheckCircle2, Loader2, User, Phone,
@@ -38,6 +38,8 @@ import DateTimeInput, { DateInput } from '@/components/DateTimeInput';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData } from '@/lib/data-sync';
+import { useWindowSections } from '@/lib/WindowSectionsContext';
+import { buildPosCategoryGroups, posActiveSectionId } from './posSections';
 import { buildPoCatalog, poIssueMessage, poMaxQty, type PoActivePeriod, type PoIssueBody } from '@/lib/po-pos';
 
 // /api/products is Postgres-backed and cached 15s server-side, so polling here just keeps
@@ -542,7 +544,9 @@ export default function PosTab({
     && (paymentMethod !== 'kredit'   || (cartTotal > 0 && (consignTotal > 0 ? (dpNum >= consignTotal && dpNum - consignTotal < cartTotal && !!dpWalletId) : (!dpRaw || (dpNum > 0 && dpNum < cartTotal && !!dpWalletId)))))
     && (paymentMethod === 'kredit'   || cartTotal === 0 || !!walletId)));
 
-  const filteredProducts = (activeCat === 'semua' ? lookupProducts : lookupProducts.filter(p => p.category === activeCat))
+  // Kategori aktif yang sudah tidak ada di daftar (mis. dihapus saat jendela terbuka) diperlakukan sebagai Semua; state activeCat tidak diubah.
+  const effectiveCat = activeCat !== POS_CAT_ALL.id && !posCategories.some(c => c.id === activeCat) ? POS_CAT_ALL.id : activeCat;
+  const filteredProducts = (effectiveCat === 'semua' ? lookupProducts : lookupProducts.filter(p => p.category === effectiveCat))
     .filter(p => p.published !== false)
     .filter(p => query.trim() === '' || p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .slice()
@@ -552,6 +556,19 @@ export default function PosTab({
       if (aHabis !== bHabis) return aHabis - bHabis;
       return (a.order ?? 9999) - (b.order ?? 9999);
     });
+
+  // Sidebar jendela: filter kategori (state activeCat yang sama dengan chip lama; keranjang tidak disentuh). Selalu terdaftar,
+  // dipanggil sebelum early return productsLoading. Mode Titipan = item nonaktif (katalog titipan tidak memakai kategori).
+  const catLocked = catalogMode === 'titipan' && !!storeStall && !poMode;
+  const sectionGroups = useMemo(() => buildPosCategoryGroups(posCategories, lookupProducts, { locked: catLocked, loading: productsLoading }), [posCategories, lookupProducts, catLocked, productsLoading]);
+  const sectionActiveId = posActiveSectionId(effectiveCat, posCategories, catLocked);
+  const sections = useWindowSections({
+    label: 'Filter Kasir',
+    groups: sectionGroups,
+    activeId: sectionActiveId,
+    onSelect: setActiveCat,
+    title: catLocked ? 'Titipan' : [POS_CAT_ALL, ...posCategories].find(c => c.id === sectionActiveId)?.label,
+  });
 
   const addToCart = (id: string): boolean => {
     const product = lookupProducts.find(p => p.id === id);
@@ -1089,7 +1106,7 @@ export default function PosTab({
             ))}
           </div>
         )}
-        {(catalogMode === 'toko' || poMode) && (
+        {(catalogMode === 'toko' || poMode) && !sections.inSidebar && (
         <ScrollChips gap="gap-2">
           {[POS_CAT_ALL, ...posCategories].map(c => (
             <button key={c.id} onClick={() => setActiveCat(c.id)}
