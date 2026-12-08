@@ -69,7 +69,8 @@ describe('Mitra > Lokasi: daftar Finder/Explorer', () => {
     expect(heads(t)).toEqual(['Pilih', 'No', 'Lokasi', 'Kontak', 'Aksi']);
     expect(t.querySelectorAll('.fl-row')).toHaveLength(3);
     const a = rowOf('Warung Bu Yanti').textContent!;
-    for (const x of ['MTR001', 'Aktif', 'Grup WA', 'Stok 7 pcs']) expect(a).toContain(x);
+    for (const x of ['MTR001', 'Aktif', 'Grup WA']) expect(a).toContain(x);
+    expect(a).not.toContain('Dikirim');                                     // angka ringkasan hanya di kotak-kotak, tidak diulang di baris
     expect(rowOf('Kios Pak Joko').textContent).toContain('Nonaktif');
     expect(rowOf('Kios Pak Joko').getAttribute('data-dim')).toBe('true');
   });
@@ -123,10 +124,12 @@ describe('Mitra > Lokasi: daftar Finder/Explorer', () => {
     const hs = [...t.querySelectorAll('[role="columnheader"]')];
     expect(hs[hs.length - 1].querySelector('.dsk-sr')!.textContent).toBe('Aksi');
   });
-  it('lebar sempit: nama, kode, status, stok, dikirim, pendapatan tetap terlihat tanpa sel fl-hide-*', async () => {
+  it('lebar sempit: nama, kode, status tetap terlihat tanpa sel fl-hide-*; kotak ringkasan tetap tampil', async () => {
     await open('lokasi', { width: 420 });
     const v = narrowText(rowOf('Warung Bu Yanti'));
-    for (const x of ['Warung Bu Yanti', 'MTR001', 'Aktif', 'Grup WA', 'Stok 7 pcs', 'Dikirim', 'Pendapatan']) expect(v).toContain(x);
+    for (const x of ['Warung Bu Yanti', 'MTR001', 'Aktif', 'Grup WA']) expect(v).toContain(x);
+    const tiles = Array.from(document.querySelectorAll('.fl-detail')).map(d => d.textContent).join(' ');
+    for (const x of ['Stok Saat Ini', '7 pcs', 'Dikirim', 'Pendapatan']) expect(tiles).toContain(x);   // kotak ringkasan tetap tampil di jendela sempit
     expect(rowOf('Warung Bu Yanti').querySelector('[aria-label="Edit"]')).not.toBeNull();
   });
   it('Klasik (tanpa chrome): tanpa .fl-list dan checkbox tanpa label finder', async () => {

@@ -2779,8 +2779,6 @@ _${storeHeader.name}_`.trim();
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: l => <Checkbox checked={selectedLocations.has(l.id)} onChange={() => toggleSelectLocation(l.id)} label={`Pilih lokasi ${l.name}`} /> },
     { key: 'no', header: 'No', width: '28px', hideBelow: 'lg', cell: (_l, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{(safeLocationPage - 1) * (Number.isFinite(locationPageSize) ? locationPageSize : 0) + i + 1}</span> },
     { key: 'name', header: 'Lokasi', width: 'minmax(232px, 1fr)', cell: l => {
-      const { qty, value } = locationStockTotals(l.id);
-      const st = locationStatsFor(l.id);
       return (
         <div className="flex items-center gap-2 min-w-0">
         {/* Logo lokasi seperti tampilan Klasik; disembunyikan di daftar sempit (<=560px) agar teks tetap lega. */}
@@ -2793,9 +2791,6 @@ _${storeHeader.name}_`.trim();
               ? <span className="badge badge-gray text-[10px] flex-shrink-0">Nonaktif</span>
               : <span className="badge badge-green text-[10px] flex-shrink-0">Aktif</span>}
             {l.waGroup && <span className="badge badge-green text-[10px] flex-shrink-0" title={`Grup WA: ${l.waGroup}`} style={{ gap: 3 }}><MessageCircle size={10} /> Grup WA</span>}
-          </div>
-          <div className="truncate text-[11px] tabular" style={{ color: 'var(--text-muted)' }} title={`Stok ${qty} pcs (${formatRp(value)}) · Dikirim ${formatRp(st.totalKirim)} · Pendapatan ${formatRp(st.totalRevenue)}`}>
-            Stok {qty} pcs · Dikirim {formatRp(st.totalKirim)} · Pendapatan {formatRp(st.totalRevenue)}
           </div>
         </div>
         </div>
