@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { Wallet, BookOpen, Plus, ArrowLeft, HandCoins, Store, Tag, ListFilter } from 'lucide-react';
-import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import { useWindowSections, WindowSectionsContext, type SectionGroup } from '@/lib/WindowSectionsContext';
 import { periodSectionGroups } from '@/components/tabs/periodSections';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { WALLET_CATEGORIES, WALLET_CATEGORY_LABEL, WALLET_KIND_LABEL } from '@/lib/stall-wallet';
@@ -13,13 +13,63 @@ import JournalSection, { EntryModal, useJournalFilters } from './JournalSection'
 import { API, Badge, HEADER_BTN_H, rupiah, type SectionProps, type Stall } from './shared';
 
 const JOURNAL_ALL = '*';
+/** State tampilan Dompet Lapak. Dimiliki TitipJualTab (bukan WalletOverview) supaya sidebar jendela terdaftar sejak tab dimount, sebelum data siap. */
+export function useJournalState(initialStallId: string) {
+  // '' = ringkasan dompet; id lapak = jurnal lapak itu; JOURNAL_ALL = jurnal semua lapak (hanya dari sidebar jendela; Klasik memakai filter Lapak di jurnal).
+  const [selected, setSelected] = useState(initialStallId);
+  const jf = useJournalFilters(initialStallId);
+  return { selected, setSelected, jf };
+}
+export type JournalState = ReturnType<typeof useJournalState>;
+
+// Model sidebar jendela. Grup Dompet (navigasi: ringkasan, jurnal semua lapak, jurnal per lapak) selalu ada; di jurnal ditambah filter Jenis, Kategori,
+// Periode yang memakai state jurnal (jf) yang sama dengan toolbar. Lapak aktif = jf.stallFilter, jadi tetap sinkron dengan filter Lapak di toolbar
+// bila sidebar muncul/hilang saat jendela diubah ukuran. Jenis dan Kategori bisa digabung; klik item aktif melepasnya.
+// Murni perhitungan (tanpa pendaftaran). `stalls` undefined = data belum siap: daftar lapak kosong, tanpa hitungan, dan lapak terpilih dianggap valid.
+function useJournalSidebarModel({ selected, setSelected, jf }: JournalState, stalls: Stall[] | undefined) {
+  const inJournal = !!selected && (selected === JOURNAL_ALL || !stalls || stalls.some(s => s.id === selected));
+  const list = stalls ?? [];
+  const groups: SectionGroup[] = [
+    { id: 'dompet', label: 'Dompet', items: [
+      { id: 'overview', label: 'Semua dompet', Icon: Wallet, count: stalls?.length },
+      ...(list.length === 0 ? [] : [{ id: 'stall:*', label: 'Jurnal semua lapak', Icon: BookOpen }]),
+      ...list.map(s => ({ id: `stall:${s.id}`, label: s.name, Icon: Store })),
+    ] },
+    ...(!inJournal ? [] : [
+      { id: 'jenis', label: 'Jenis', items: Object.entries(WALLET_KIND_LABEL).map(([value, label]) => ({ id: `kind:${value}`, label, Icon: ListFilter })) },
+      { id: 'kategori', label: 'Kategori', items: WALLET_CATEGORIES.map(c => ({ id: `cat:${c.value}`, label: c.label, Icon: Tag })) },
+      ...periodSectionGroups().map(g => ({ ...g, items: g.items.map(i => ({ ...i, id: `period:${i.id}` })) })),
+    ]),
+  ];
+  const activeIds = !inJournal ? ['overview'] : [`stall:${jf.stallFilter || '*'}`, `period:${jf.period}`, ...(jf.kindFilter ? [`kind:${jf.kindFilter}`] : []), ...(jf.categoryFilter ? [`cat:${jf.categoryFilter}`] : [])];
+  const filterLabel = [jf.kindFilter && (WALLET_KIND_LABEL[jf.kindFilter] ?? jf.kindFilter), jf.categoryFilter && (WALLET_CATEGORY_LABEL[jf.categoryFilter] ?? jf.categoryFilter)].filter(Boolean).join(' · ');
+  const openJournal = (stallId: string) => {   // stallId '' = semua lapak
+    if (!inJournal) jf.reset(stallId); else jf.setStallFilter(stallId);
+    setSelected(stallId || JOURNAL_ALL);
+  };
+  const pickSection = (id: string) => {
+    if (id === 'overview') setSelected('');
+    else if (id.startsWith('stall:')) openJournal(id.slice(6) === '*' ? '' : id.slice(6));
+    else if (id.startsWith('kind:')) jf.setKindFilter(k => k === id.slice(5) ? '' : id.slice(5));
+    else if (id.startsWith('cat:')) jf.setCategoryFilter(c => c === id.slice(4) ? '' : id.slice(4));
+    else if (id.startsWith('period:')) jf.setPeriod(id.slice(7) as PeriodKey);
+    else { jf.setKindFilter(''); jf.setCategoryFilter(''); }   // 'all' (chip Hapus filter): lapak dan periode tetap
+  };
+  return { groups, activeIds, filterLabel, pickSection, inJournal, title: inJournal ? (list.find(s => s.id === jf.stallFilter)?.name ?? 'Semua lapak') : undefined };
+}
+
+/** Satu-satunya pemilik pendaftaran sidebar Dompet Lapak. Dipasang TitipJualTab (mode 'journal') sejak data masih dimuat; tidak merender apa pun. */
+export function JournalSidebarRegistrar({ state, stalls }: { state: JournalState; stalls: Stall[] | undefined }) {
+  const m = useJournalSidebarModel(state, stalls);
+  useWindowSections({ label: 'Filter Dompet Lapak', groups: m.groups, activeId: m.activeIds[0], activeIds: m.activeIds, onSelect: m.pickSection, title: m.title });
+  return null;
+}
+
 // Dompet Lapak: satu dompet per lapak, TERPISAH dari dompet toko. Tampilan ringkasan seperti halaman Dompet
 // (total saldo + kartu per lapak); membuka sebuah lapak menampilkan jurnal kas (riwayat + saldo berjalan).
-export default function WalletOverview(props: SectionProps) {
-  const { creds, data, reload, can, journalStallId } = props;
-  // '' = ringkasan dompet; id lapak = jurnal lapak itu; JOURNAL_ALL = jurnal semua lapak (hanya dari sidebar jendela; Klasik memakai filter Lapak di jurnal).
-  const [selected, setSelected] = useState(journalStallId ?? '');
-  const jf = useJournalFilters(journalStallId ?? '');
+export default function WalletOverview(props: SectionProps & { state: JournalState }) {
+  const { creds, data, reload, can, state } = props;
+  const { selected, setSelected, jf } = state;
   const [adding, setAdding] = useState<string | null>(null);
   const [owed, setOwed] = useState<number | null>(null);
 
@@ -37,44 +87,9 @@ export default function WalletOverview(props: SectionProps) {
 
   const total = data.stalls.filter(s => s.isActive).reduce((a, s) => a + s.balance, 0);
   const current = data.stalls.find(s => s.id === selected);
-  const inJournal = !!selected && (selected === JOURNAL_ALL || !!current);
 
-  // Sidebar jendela. Grup Dompet (navigasi: ringkasan, jurnal semua lapak, jurnal per lapak) selalu ada; di jurnal ditambah filter Jenis, Kategori,
-  // Periode yang memakai state jurnal (jf) yang sama dengan toolbar. Lapak aktif = jf.stallFilter, jadi tetap sinkron dengan filter Lapak di toolbar
-  // bila sidebar muncul/hilang saat jendela diubah ukurannya. Jenis dan Kategori bisa digabung; klik item aktif melepasnya.
-  // Dipanggil sebelum return awal.
-  const sectionGroups: SectionGroup[] = [
-    { id: 'dompet', label: 'Dompet', items: [
-      { id: 'overview', label: 'Semua dompet', Icon: Wallet, count: data.stalls.length },
-      ...(data.stalls.length === 0 ? [] : [{ id: 'stall:*', label: 'Jurnal semua lapak', Icon: BookOpen }]),
-      ...data.stalls.map(s => ({ id: `stall:${s.id}`, label: s.name, Icon: Store })),
-    ] },
-    ...(!inJournal ? [] : [
-      { id: 'jenis', label: 'Jenis', items: Object.entries(WALLET_KIND_LABEL).map(([value, label]) => ({ id: `kind:${value}`, label, Icon: ListFilter })) },
-      { id: 'kategori', label: 'Kategori', items: WALLET_CATEGORIES.map(c => ({ id: `cat:${c.value}`, label: c.label, Icon: Tag })) },
-      ...periodSectionGroups().map(g => ({ ...g, items: g.items.map(i => ({ ...i, id: `period:${i.id}` })) })),
-    ]),
-  ];
-  const stallItemId = `stall:${jf.stallFilter || '*'}`;
-  const activeIds = !inJournal ? ['overview'] : [stallItemId, `period:${jf.period}`, ...(jf.kindFilter ? [`kind:${jf.kindFilter}`] : []), ...(jf.categoryFilter ? [`cat:${jf.categoryFilter}`] : [])];
-  const filterLabel = [jf.kindFilter && (WALLET_KIND_LABEL[jf.kindFilter] ?? jf.kindFilter), jf.categoryFilter && (WALLET_CATEGORY_LABEL[jf.categoryFilter] ?? jf.categoryFilter)].filter(Boolean).join(' · ');
-  const openJournal = (stallId: string) => {   // stallId '' = semua lapak
-    if (!inJournal) jf.reset(stallId); else jf.setStallFilter(stallId);
-    setSelected(stallId || JOURNAL_ALL);
-  };
-  const pickSection = (id: string) => {
-    if (id === 'overview') setSelected('');
-    else if (id.startsWith('stall:')) openJournal(id.slice(6) === '*' ? '' : id.slice(6));
-    else if (id.startsWith('kind:')) jf.setKindFilter(k => k === id.slice(5) ? '' : id.slice(5));
-    else if (id.startsWith('cat:')) jf.setCategoryFilter(c => c === id.slice(4) ? '' : id.slice(4));
-    else if (id.startsWith('period:')) jf.setPeriod(id.slice(7) as PeriodKey);
-    else { jf.setKindFilter(''); jf.setCategoryFilter(''); }   // 'all' (chip Hapus filter): lapak dan periode tetap
-  };
-  const sections = useWindowSections({
-    label: 'Filter Dompet Lapak', groups: sectionGroups, activeId: activeIds[0], activeIds, onSelect: pickSection,
-    title: inJournal ? (data.stalls.find(s => s.id === jf.stallFilter)?.name ?? 'Semua lapak') : undefined,
-  });
-  const inSidebar = sections.inSidebar;
+  const { groups: sectionGroups, filterLabel, pickSection, inJournal } = useJournalSidebarModel(state, data.stalls);
+  const inSidebar = !!useContext(WindowSectionsContext)?.sidebarVisible;
 
   if (inJournal) {
     // Dengan sidebar, lapak yang ditampilkan mengikuti filter jurnal (diganti dari sidebar); tanpa sidebar tetap lapak yang dibuka dari ringkasan.

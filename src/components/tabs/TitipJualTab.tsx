@@ -15,8 +15,8 @@ import StallsSection from './titip-jual/StallsSection';
 import StockSection from './titip-jual/StockSection';
 import ReceiptsSection from './titip-jual/ReceiptsSection';
 import SettlementsSection from './titip-jual/SettlementsSection';
-import AdjustmentsSection from './titip-jual/AdjustmentsSection';
-import WalletOverview from './titip-jual/WalletOverview';
+import AdjustmentsSection, { AdjustmentsSidebarRegistrar, useAdjustmentFilters } from './titip-jual/AdjustmentsSection';
+import WalletOverview, { JournalSidebarRegistrar, useJournalState } from './titip-jual/WalletOverview';
 import { useWindowSections, WindowSectionsContext, type SectionIcon } from '@/lib/WindowSectionsContext';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 
@@ -54,7 +54,7 @@ async function fetchAll(creds: string): Promise<TitipJualData> {
   return { stalls: s.stalls, consignors: c.consignors, products: p.products, stallItems: p.stallItems, warehouses: w.warehouses, banks: b.banks, staff: u.users, categories: cat.categories };
 }
 
-// Dipasang hanya saat mode 'main' (hook tak bisa bersyarat): mode opname/journal tidak mendaftar sidebar -> fallback daftar menu.
+// Dipasang hanya saat mode 'main' (hook tak bisa bersyarat); mode opname/journal punya pendaftar sendiri (AdjustmentsSidebarRegistrar, JournalSidebarRegistrar).
 // Tidak merender apa pun; berdiri sendiri (di luar tata letak isi) dan dipasang SEJAK data masih dimuat, di posisi pohon yang sama sebelum dan
 // sesudah data siap, supaya sidebar langsung berisi sub-tab (tanpa angka) alih-alih menunggu data lalu berkedip.
 function SubTabRegistrar({ sub, setSub }: { sub: SubTab; setSub: (s: SubTab) => void }) {
@@ -91,6 +91,13 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
 }) {
   const [sub, setSub] = useState<SubTab>('products');
   const [data, setData] = useState<TitipJualData | null>(null);
+  // State filter Opname dan Dompet Lapak diangkat ke sini agar sidebar terdaftar sejak tab dimount (sebelum data siap). Tidak dipakai di mode lain.
+  const adjFilters = useAdjustmentFilters();
+  const journal = useJournalState(journalStallId);
+  // Jurnal dibuka ulang (lapak/urutan berubah): kembali ke bawaan, setara remount WalletOverview sebelumnya.
+  const journalKey = `${journalStallId}:${journalSeq}`;
+  const [seenJournalKey, setSeenJournalKey] = useState(journalKey);
+  if (seenJournalKey !== journalKey) { setSeenJournalKey(journalKey); journal.jf.reset(journalStallId); journal.setSelected(journalStallId); }
 
   const load = useCallback(async () => { setData(await fetchAll(creds)); }, [creds]);
   // Mode jendela: semua mutasi Titip Jual (terima/retur/penyesuaian/transfer stok, produk/penitip/lapak, rekap, dompet lapak) memanggil
@@ -113,7 +120,10 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
     return () => { alive = false; };
   }, [creds]);
 
-  const registrar = mode === 'main' ? <SubTabRegistrar sub={sub} setSub={setSub} /> : null;
+  // Satu pemilik pendaftaran sidebar per mode, di posisi pohon yang sama sebelum dan sesudah data siap.
+  const registrar = mode === 'main' ? <SubTabRegistrar sub={sub} setSub={setSub} />
+    : mode === 'opname' ? <AdjustmentsSidebarRegistrar filters={adjFilters} stalls={data?.stalls ?? []} />
+    : <JournalSidebarRegistrar state={journal} stalls={data?.stalls} />;
   if (!data) return <>{registrar}<PageLoader /></>;
 
   const props = { creds, data, reload: reloadAfterWrite, can: (a: 'view' | 'create' | 'edit' | 'delete') => can(a), goTo: setSub, journalStallId, openJournal: onOpenJournal };
@@ -134,8 +144,8 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
 
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up">
-          {mode === 'opname' && <AdjustmentsSection {...props} />}
-          {mode === 'journal' && <WalletOverview key={`${journalStallId}:${journalSeq}`} {...props} />}
+          {mode === 'opname' && <AdjustmentsSection {...props} filters={adjFilters} />}
+          {mode === 'journal' && <WalletOverview {...props} state={journal} />}
           {mode === 'main' && sub === 'products' && <ProductsSection {...props} />}
           {mode === 'main' && sub === 'consignors' && <ConsignorsSection {...props} />}
           {mode === 'main' && sub === 'stalls' && <StallsSection {...props} />}

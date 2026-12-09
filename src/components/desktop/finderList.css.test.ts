@@ -87,8 +87,8 @@ const dirOf = (f: string) => (PANEL_FILES.includes(f) ? panelsDir : tabsDir);
 const files = [...readdirSync(tabsDir).filter(f => /Tab\.tsx$/.test(f)), ...PANEL_FILES].filter(f => readFileSync(join(dirOf(f), f), 'utf8').includes('<FinderList') || /FinderColumn<.*\[\] = \[/.test(readFileSync(join(dirOf(f), f), 'utf8')));
 
 describe('FinderList: total lebar minimum kolom muat di batas bawah tiap rentang kontainer (gap/padding efektif dari desktop.css)', () => {
-  it('semua tab yang memakai FinderList terdeteksi (27 tab + panel anak VouchersPanel = 28 berkas)', () => {
-    expect(files.sort()).toEqual(['AdminFeeTab.tsx', 'CapitalTab.tsx', 'CategoriesTab.tsx', 'ConsignmentTab.tsx', 'CustomersTab.tsx', 'ExpensesTab.tsx', 'HistoryTab.tsx', 'IncomeTab.tsx', 'MaterialsTab.tsx', 'MitraDailyReportTab.tsx', 'NotificationsTab.tsx', 'OrdersTab.tsx', 'PoPeriodsTab.tsx', 'ProcurementReportTab.tsx', 'ProductReportTab.tsx', 'ProductionTab.tsx', 'ProductsTab.tsx', 'ResellersTab.tsx', 'ReviewsTab.tsx', 'RolesTab.tsx', 'SettingsTab.tsx', 'StockReportTab.tsx', 'StockTab.tsx', 'StorefrontCustomersTab.tsx', 'SuppliersTab.tsx', 'UsersTab.tsx', 'VouchersPanel.tsx', 'WalletsTab.tsx']);
+  it('semua tab yang memakai FinderList terdeteksi (28 tab + panel anak VouchersPanel = 29 berkas)', () => {
+    expect(files.sort()).toEqual(['AdminFeeTab.tsx', 'CapitalTab.tsx', 'CategoriesTab.tsx', 'ConsignmentTab.tsx', 'CustomersTab.tsx', 'ExpensesTab.tsx', 'HistoryTab.tsx', 'IncomeTab.tsx', 'MaterialsTab.tsx', 'MitraDailyReportTab.tsx', 'ModulesTab.tsx', 'NotificationsTab.tsx', 'OrdersTab.tsx', 'PoPeriodsTab.tsx', 'ProcurementReportTab.tsx', 'ProductReportTab.tsx', 'ProductionTab.tsx', 'ProductsTab.tsx', 'ResellersTab.tsx', 'ReviewsTab.tsx', 'RolesTab.tsx', 'SettingsTab.tsx', 'StockReportTab.tsx', 'StockTab.tsx', 'StorefrontCustomersTab.tsx', 'SuppliersTab.tsx', 'UsersTab.tsx', 'VouchersPanel.tsx', 'WalletsTab.tsx']);
   });
   for (const f of files) {
     const sets = columnSets(readFileSync(join(dirOf(f), f), 'utf8'));

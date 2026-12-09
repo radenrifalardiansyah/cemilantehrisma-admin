@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useContext } from 'react';
 import { ClipboardCheck, AlertTriangle, Undo2, Loader2, X, Plus, Store } from 'lucide-react';
 import Tooltip from '@/components/Tooltip';
 import PageLoader from '@/components/PageLoader';
@@ -9,14 +9,14 @@ import SearchSelect from '@/components/SearchSelect';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { periodRange, type PeriodKey } from '@/lib/period';
-import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import { useWindowSections, WindowSectionsContext, type SectionGroup } from '@/lib/WindowSectionsContext';
 import { periodSectionGroups, periodTitle } from '@/components/tabs/periodSections';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import { DateInput } from '@/components/DateTimeInput';
 import PeriodBar from './PeriodBar';
 import DataList, { DetailPanel, FinderMain, type ExportCol } from './DataList';
 import {
-  API, HEADER_BTN_H, Badge, Field, ModalShell, ModalFooter, ErrorBox, rupiah, qtyText, effectiveFor, type SectionProps,
+  API, HEADER_BTN_H, Badge, Field, ModalShell, ModalFooter, ErrorBox, rupiah, qtyText, effectiveFor, type SectionProps, type Stall,
 } from './shared';
 
 type Kind = 'opname' | 'damage' | 'lost' | 'expired' | 'other';
@@ -37,19 +37,61 @@ async function fetchAdjustments(creds: string, from: string, to: string): Promis
   return r.ok ? await r.json() as Result : { adjustments: [], hasAny: false };
 }
 
+/** State filter Opname. Dimiliki TitipJualTab (bukan AdjustmentsSection) supaya sidebar jendela terdaftar sejak tab dimount, sebelum data siap.
+ *  `docs` = dokumen yang sudah dimuat section (untuk hitungan di sidebar); undefined selama belum ada. */
+export function useAdjustmentFilters() {
+  const [period, setPeriod] = useState<PeriodKey>('month');
+  const [customFrom, setCustomFrom] = useState(todayKey());
+  const [customTo, setCustomTo] = useState(todayKey());
+  const [stallFilter, setStallFilter] = useState('');
+  const [kindFilter, setKindFilter] = useState('');
+  const [docs, setDocs] = useState<Adjustment[] | undefined>(undefined);
+  return { period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo, stallFilter, setStallFilter, kindFilter, setKindFilter, docs, setDocs };
+}
+export type AdjustmentFilters = ReturnType<typeof useAdjustmentFilters>;
+
+// Model sidebar jendela: Jenis, Lapak, Periode (state yang sama dengan filter di toolbar/PeriodBar). Jenis dan Lapak bisa digabung: klik item
+// mengganti pilihan di grupnya, klik item aktif melepasnya. Jumlah per item = dokumen pada periode terpilih dengan filter grup lain.
+// Murni perhitungan (tanpa pendaftaran): dipakai pendaftar di TitipJualTab dan kontrol filter di section. Selama data belum ada: tanpa grup Lapak, tanpa hitungan.
+function useAdjustmentSidebarModel(f: AdjustmentFilters, stalls: Stall[], docs: Adjustment[] | undefined) {
+  const { period, setPeriod, stallFilter, setStallFilter, kindFilter, setKindFilter } = f;
+  const kindCount = (k: Kind) => docs?.filter(a => a.kind === k && (!stallFilter || a.stallId === stallFilter)).length;
+  const stallCount = (id: string) => docs?.filter(a => a.stallId === id && (!kindFilter || a.kind === kindFilter)).length;
+  const groups: SectionGroup[] = [
+    { id: 'jenis', label: 'Jenis', items: (Object.keys(KIND_LABEL) as Kind[]).map(k => ({ id: `kind:${k}`, label: KIND_LABEL[k], Icon: ClipboardCheck, count: kindCount(k) })) },
+    ...(stalls.length === 0 ? [] : [{ id: 'lapak', label: 'Lapak', items: stalls.map(s => ({ id: `stall:${s.id}`, label: s.name, Icon: Store, count: stallCount(s.id) })) }]),
+    ...periodSectionGroups().map(g => ({ ...g, items: g.items.map(i => ({ ...i, id: `period:${i.id}` })) })),
+  ];
+  const activeStallName = stalls.find(s => s.id === stallFilter)?.name;
+  const filterLabel = [kindFilter && KIND_LABEL[kindFilter as Kind], stallFilter && (activeStallName ?? stallFilter)].filter(Boolean).join(' · ');
+  const pickSection = (id: string) => {
+    if (id.startsWith('kind:')) setKindFilter(k => k === id.slice(5) ? '' : id.slice(5));
+    else if (id.startsWith('stall:')) setStallFilter(s => s === id.slice(6) ? '' : id.slice(6));
+    else if (id.startsWith('period:')) setPeriod(id.slice(7) as PeriodKey);
+    else { setKindFilter(''); setStallFilter(''); }   // 'all' (chip Hapus filter): periode tetap
+  };
+  return { groups, filterLabel, pickSection, activeIds: [`period:${period}`, ...(kindFilter ? [`kind:${kindFilter}`] : []), ...(stallFilter ? [`stall:${stallFilter}`] : [])] };
+}
+
+/** Satu-satunya pemilik pendaftaran sidebar Opname. Dipasang TitipJualTab (mode 'opname') sejak data masih dimuat; tidak merender apa pun. */
+export function AdjustmentsSidebarRegistrar({ filters, stalls }: { filters: AdjustmentFilters; stalls: Stall[] }) {
+  const m = useAdjustmentSidebarModel(filters, stalls, filters.docs);
+  useWindowSections({
+    label: 'Filter Opname Titipan', groups: m.groups, activeId: `period:${filters.period}`, activeIds: m.activeIds,
+    onSelect: m.pickSection, title: m.filterLabel || periodTitle(filters.period),
+  });
+  return null;
+}
+
 // Stok opname & penyesuaian stok titipan (rusak/hilang/kadaluarsa/selisih hitung). Kerugian bisa
 // ditanggung toko (kompensasi ke penitip masuk rekap) atau penitip (tanpa pengaruh uang).
-export default function AdjustmentsSection({ creds, data, reload, can }: SectionProps) {
+export default function AdjustmentsSection({ creds, data, reload, can, filters }: SectionProps & { filters: AdjustmentFilters }) {
   const toast = useToast();
   const confirm = useConfirm();
   const headers = { 'x-admin-auth': creds, 'Content-Type': 'application/json' };
   const [result, setResult] = useState<Result | null>(null);
-  const [period, setPeriod] = useState<PeriodKey>('month');
-  const [customFrom, setCustomFrom] = useState(todayKey());
-  const [customTo, setCustomTo] = useState(todayKey());
+  const { period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo, stallFilter, setStallFilter, kindFilter, setKindFilter, setDocs } = filters;
   const { from, to } = periodRange(period, customFrom, customTo);
-  const [stallFilter, setStallFilter] = useState('');
-  const [kindFilter, setKindFilter] = useState('');
   const [modal, setModal] = useState<Kind | null>(null);
   const [voidingId, setVoidingId] = useState<string | null>(null);
 
@@ -59,6 +101,8 @@ export default function AdjustmentsSection({ creds, data, reload, can }: Section
     fetchAdjustments(creds, from, to).then(d => { if (alive) setResult(d); });
     return () => { alive = false; };
   }, [creds, from, to]);
+  // Hitungan sidebar (didaftarkan di TitipJualTab) mengikuti dokumen yang sedang ditampilkan.
+  useEffect(() => { setDocs(result?.adjustments); }, [result, setDocs]);
 
   const voidDoc = async (a: Adjustment) => {
     if (!await confirm({ message: `Batalkan ${a.docNumber}? Stok dikembalikan seperti sebelum dokumen ini${a.totalCompensation > 0 ? ' dan kompensasi ke penitip dihapus' : ''}.`, danger: true })) return;
@@ -69,30 +113,9 @@ export default function AdjustmentsSection({ creds, data, reload, can }: Section
     setVoidingId(null);
   };
 
-  // Sidebar jendela: Jenis, Lapak, Periode (state yang sama dengan filter di toolbar/PeriodBar). Jenis dan Lapak bisa digabung: klik item
-  // mengganti pilihan di grupnya, klik item aktif melepasnya. Jumlah per item = dokumen pada periode terpilih dengan filter grup lain. Dipanggil sebelum early return.
-  const docs = result?.adjustments;
-  const kindCount = (k: Kind) => docs?.filter(a => a.kind === k && (!stallFilter || a.stallId === stallFilter)).length;
-  const stallCount = (id: string) => docs?.filter(a => a.stallId === id && (!kindFilter || a.kind === kindFilter)).length;
-  const sectionGroups: SectionGroup[] = [
-    { id: 'jenis', label: 'Jenis', items: (Object.keys(KIND_LABEL) as Kind[]).map(k => ({ id: `kind:${k}`, label: KIND_LABEL[k], Icon: ClipboardCheck, count: kindCount(k) })) },
-    ...(data.stalls.length === 0 ? [] : [{ id: 'lapak', label: 'Lapak', items: data.stalls.map(s => ({ id: `stall:${s.id}`, label: s.name, Icon: Store, count: stallCount(s.id) })) }]),
-    ...periodSectionGroups().map(g => ({ ...g, items: g.items.map(i => ({ ...i, id: `period:${i.id}` })) })),
-  ];
-  const activeStallName = data.stalls.find(s => s.id === stallFilter)?.name;
-  const filterLabel = [kindFilter && KIND_LABEL[kindFilter as Kind], stallFilter && (activeStallName ?? stallFilter)].filter(Boolean).join(' · ');
-  const pickSection = (id: string) => {
-    if (id.startsWith('kind:')) setKindFilter(k => k === id.slice(5) ? '' : id.slice(5));
-    else if (id.startsWith('stall:')) setStallFilter(s => s === id.slice(6) ? '' : id.slice(6));
-    else if (id.startsWith('period:')) setPeriod(id.slice(7) as PeriodKey);
-    else { setKindFilter(''); setStallFilter(''); }   // 'all' (chip Hapus filter): periode tetap
-  };
-  const sections = useWindowSections({
-    label: 'Filter Opname Titipan', groups: sectionGroups,
-    activeId: `period:${period}`, activeIds: [`period:${period}`, ...(kindFilter ? [`kind:${kindFilter}`] : []), ...(stallFilter ? [`stall:${stallFilter}`] : [])],
-    onSelect: pickSection, title: filterLabel || periodTitle(period),
-  });
-  const inSidebar = sections.inSidebar;
+  // Pendaftaran sidebar ada di AdjustmentsSidebarRegistrar; di sini hanya kontrol filter di konten (disembunyikan saat sidebar tampil).
+  const { groups: sectionGroups, filterLabel, pickSection } = useAdjustmentSidebarModel(filters, data.stalls, result?.adjustments);
+  const inSidebar = !!useContext(WindowSectionsContext)?.sidebarVisible;
 
   if (result === null) return <PageLoader />;
 

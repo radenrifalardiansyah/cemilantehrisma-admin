@@ -1,12 +1,12 @@
 'use client';
 
 import BulkBar from '@/components/BulkBar';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useBumpData } from '@/lib/data-sync';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import {
   Blocks, Plus, Pencil, Trash2, X, Check, Loader2, ChevronUp, ChevronDown, EyeOff,
-  Search, ChevronLeft, ChevronRight,
+  Search, ChevronLeft, ChevronRight, LayoutGrid, Eye,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
@@ -23,10 +23,17 @@ import ViewToggle from '@/components/ViewToggle';
 import PageSizeSelect from '@/components/PageSizeSelect';
 import type { ModuleDoc, Action } from '@/types/rbac';
 import PageLoader from '@/components/PageLoader';
+import { useFinderList, ListChromeContext } from '@/lib/ListChromeContext';
+import FinderList, { type FinderColumn } from '@/components/FinderList';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 
 import { HEADER_BTN_H } from '@/lib/ui-constants';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
+
+type StatusFilter = 'all' | 'active' | 'inactive';
+const STATUS_LABEL: Record<StatusFilter, string> = { all: 'Semua', active: 'Aktif', inactive: 'Nonaktif' };
 
 interface EditState { id: string; name: string; icon: string; isActive: boolean }
 const EMPTY: EditState = { id: '', name: '', icon: 'Blocks', isActive: true };
@@ -35,11 +42,12 @@ function slugify(s: string) {
   return s.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 }
 
-function Checkbox({ checked, indeterminate, disabled, onChange }: {
-  checked: boolean; indeterminate?: boolean; disabled?: boolean; onChange: () => void;
+function Checkbox({ checked, indeterminate, disabled, onChange, label }: {
+  checked: boolean; indeterminate?: boolean; disabled?: boolean; onChange: () => void; label?: string;
 }) {
   return (
     <button
+      aria-label={label}
       onClick={e => { e.stopPropagation(); if (!disabled) onChange(); }}
       disabled={disabled}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors disabled:opacity-30"
@@ -74,6 +82,9 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
   const [page,        setPage]        = useState(1);
   const [pageSize,    setPageSize]    = useState(10);
   const [view, setView] = useViewMode('modules');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const inChrome = useContext(ListChromeContext) !== null;
+  const finder = useFinderList(view);
   const [selected,    setSelected]    = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting,   setExporting]   = useState(false);
@@ -143,12 +154,12 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
   };
 
   const bulkDelete = async () => {
-    if (selected.size === 0) return;
-    if (!await confirm({ message: `Hapus ${selected.size} modul yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
+    if (selectedRows.length === 0) return;
+    if (!await confirm({ message: `Hapus ${selectedRows.length} modul yang dipilih? Tindakan ini tidak bisa dibatalkan.`, danger: true })) return;
     setBulkDeleting(true);
     const r = await fetch('/api/modules/bulk-delete', {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected] }),
+      body: JSON.stringify({ ids: selectedRows.map(m => m.id) }),
     });
     if (r.ok) {
       const d = await r.json() as { deleted: number; skippedInUse: number };
@@ -316,9 +327,13 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
     }
   };
 
-  const filtered = modules.filter(m => !search
-    || m.name.toLowerCase().includes(search.toLowerCase())
-    || m.id.toLowerCase().includes(search.toLowerCase()));
+  const filtered = modules
+    .filter(m => status === 'all' || (status === 'active' ? m.isActive : !m.isActive))
+    .filter(m => !search
+      || m.name.toLowerCase().includes(search.toLowerCase())
+      || m.id.toLowerCase().includes(search.toLowerCase()));
+  // Aksi massal/export "terpilih" hanya untuk baris yang terlihat (seleksi ∩ terfilter).
+  const selectedRows = filtered.filter(m => selected.has(m.id));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage   = Math.min(page, totalPages);
   const paginated  = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -328,7 +343,7 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
   // Reordering swaps entries by position in the *full* order — locking it
   // whenever search or pagination hides part of that order keeps the
   // up/down arrows from silently producing a wrong sequence.
-  const reorderLocked = search.trim() !== '' || totalPages > 1;
+  const reorderLocked = search.trim() !== '' || status !== 'all' || totalPages > 1;
 
   const move = async (m: ModuleDoc, dir: -1 | 1) => {
     const idx    = modules.findIndex(x => x.id === m.id);
@@ -358,6 +373,77 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
     });
   };
 
+  // Isi menu di sidebar jendela: Status (Semua / Aktif / Nonaktif). Hook sebelum return loader.
+  const activeCount = modules.filter(m => m.isActive).length;
+  const sectionGroups: SectionGroup[] = [{ id: 'status', label: 'Status', items: (['all', 'active', 'inactive'] as const).map(k => ({
+    id: k, label: k === 'all' ? 'Semua modul' : STATUS_LABEL[k], Icon: k === 'all' ? LayoutGrid : k === 'active' ? Eye : EyeOff,
+    count: loading ? undefined : k === 'all' ? modules.length : k === 'active' ? activeCount : modules.length - activeCount,
+  })) }];
+  const pickSection = (id: string) => { setStatus(id as StatusFilter); setSelected(new Set()); resetPage(); };
+  const sections = useWindowSections({
+    label: 'Filter Modul', groups: sectionGroups, activeId: inChrome ? status : null, onSelect: pickSection,
+    title: status === 'all' ? undefined : STATUS_LABEL[status],
+    statusText: loading ? undefined : `${filtered.length} dari ${modules.length} modul${selectedRows.length > 0 ? ` · ${selectedRows.length} dipilih` : ''}`,
+  });
+
+  // Kolom daftar Finder/Explorer. Modul (ikon + nama, id) dan aksi tidak pernah disembunyikan; urutan dan status hilang bertahap di jendela sempit.
+  // Kolom pilih hanya ada bila boleh hapus; naik/turun memakai move() milik tab dan terkunci seperti Klasik.
+  const reorderTip = 'Kosongkan pencarian & filter halaman untuk mengubah urutan';
+  const allModuleColumns: FinderColumn<ModuleDoc>[] = [
+    { key: 'sel', srLabel: 'Pilih', width: '24px', cell: m => (
+      <Tooltip label={selected.has(m.id) ? 'Batalkan pilihan' : 'Pilih'}>
+        <span><Checkbox label={`Pilih modul ${m.name}`} checked={selected.has(m.id)} onChange={() => toggleSelect(m.id)} /></span>
+      </Tooltip>
+    ) },
+    { key: 'no', header: 'Urut', width: '32px', hideBelow: 'lg', cell: m => (
+      <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{m.order + 1}</span>
+    ) },
+    { key: 'modul', header: 'Modul', width: 'minmax(150px, 1fr)', cell: m => {
+      const Icon = resolveIcon(m.icon);
+      return (
+        <span className="flex items-center gap-2 min-w-0" style={{ opacity: m.isActive ? 1 : 0.55 }}>
+          <span className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+            <Icon size={13} />
+          </span>
+          <span className="block min-w-0">
+            <span className="block font-semibold truncate" title={m.name}>{m.name}</span>
+            <span className="block text-[11px] truncate" title={m.id} style={{ color: 'var(--text-muted)' }}>{m.id}</span>
+          </span>
+        </span>
+      );
+    } },
+    { key: 'status', header: 'Status', width: '76px', hideBelow: 'lg', cell: m => m.isActive ? <span className="badge badge-green">Aktif</span> : <span className="badge badge-gray">Nonaktif</span> },
+    { key: 'actions', srLabel: 'Aksi', width: '112px', cell: m => (
+      <div className="flex items-center gap-0.5 justify-end">
+        <Tooltip label={reorderLocked ? reorderTip : 'Naikkan'}>
+          <button aria-label={reorderLocked ? reorderTip : `Naikkan modul ${m.name}`} onClick={() => move(m, -1)} disabled={reorderLocked || reordering || modules.findIndex(x => x.id === m.id) === 0} className="btn-ghost p-1.5 disabled:opacity-20">
+            <ChevronUp size={13} />
+          </button>
+        </Tooltip>
+        <Tooltip label={reorderLocked ? reorderTip : 'Turunkan'}>
+          <button aria-label={reorderLocked ? reorderTip : `Turunkan modul ${m.name}`} onClick={() => move(m, 1)} disabled={reorderLocked || reordering || modules.findIndex(x => x.id === m.id) === modules.length - 1} className="btn-ghost p-1.5 disabled:opacity-20">
+            <ChevronDown size={13} />
+          </button>
+        </Tooltip>
+        {can('edit') && (
+          <Tooltip label="Edit">
+            <button aria-label={`Edit modul ${m.name}`} onClick={() => openEdit(m)} className="btn-ghost p-1.5" style={{ color: 'var(--accent)' }}>
+              <Pencil size={13} />
+            </button>
+          </Tooltip>
+        )}
+        {can('delete') && (
+          <Tooltip label="Hapus">
+            <button aria-label={`Hapus modul ${m.name}`} onClick={() => del(m)} disabled={deletingId === m.id} className="btn-ghost p-1.5 disabled:opacity-30" style={{ color: 'var(--danger)' }}>
+              {deletingId === m.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+            </button>
+          </Tooltip>
+        )}
+      </div>
+    ) },
+  ];
+  const moduleColumns = allModuleColumns.filter(c => c.key !== 'sel' || can('delete'));
+
   if (loading) return <PageLoader />;
 
   return (
@@ -370,7 +456,7 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
             <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
+              onChange={e => { setSearch(e.target.value); setSelected(new Set()); resetPage(); }}
               className="input text-sm w-full"
               style={{ paddingLeft: 38, height: HEADER_BTN_H }}
               placeholder="Cari nama atau ID modul…"
@@ -403,9 +489,14 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
         </div>
       </div>
 
+      {modules.length > 0 && (
+        <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={status} onSelect={pickSection}
+          selectLabel="Filter status modul" activeLabel={STATUS_LABEL[status]} />
+      )}
+
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         Urutan menentukan posisi grup di sidebar.
-        {reorderLocked && ' Kosongkan pencarian & tampilkan "Semua" pada ukuran halaman untuk mengubah urutan.'}
+        {reorderLocked && ' Kosongkan pencarian & filter status, lalu tampilkan "Semua" pada ukuran halaman untuk mengubah urutan.'}
       </p>
 
       {modules.length === 0 ? (
@@ -416,12 +507,13 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
           {can('delete') && paginated.length > 0 && (
             <div className="flex items-center gap-3 px-4 py-2.5 card" style={{ borderColor: 'var(--border-2)', background: 'var(--surface-2)' }}>
               <Checkbox
+                label={finder ? 'Pilih semua di halaman ini' : undefined}
                 checked={paginated.every(m => selected.has(m.id))}
                 indeterminate={paginated.some(m => selected.has(m.id)) && !paginated.every(m => selected.has(m.id))}
                 onChange={togglePageAll}
               />
               <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {selected.size > 0 ? `${selected.size} dipilih` : `${paginated.length} modul di halaman ini`}
+                {selectedRows.length > 0 ? `${selectedRows.length} dipilih` : `${paginated.length} modul di halaman ini`}
               </span>
             </div>
           )}
@@ -430,6 +522,9 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
             <div className="card py-12 text-center">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Tidak ada modul yang cocok.</p>
             </div>
+          ) : finder ? (
+            <FinderList label="Daftar modul" style={finder} rows={paginated} rowKey={m => m.id} columns={moduleColumns}
+              rowState={m => ({ selected: selected.has(m.id) })} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               {paginated.map((m, idx) => {
@@ -589,9 +684,9 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
       )}
 
       {/* Bulk action bar */}
-      {can('delete') && selected.size > 0 && (
-        <BulkBar count={selected.size} onExportExcel={() => exportExcel(modules.filter(m => selected.has(m.id)), 'terpilih')} exporting={exporting}
-          onExportPdf={() => exportPdf(modules.filter(m => selected.has(m.id)), 'terpilih')} exportingPdf={exportingPdf}
+      {can('delete') && selectedRows.length > 0 && (
+        <BulkBar count={selectedRows.length} onExportExcel={() => exportExcel(selectedRows, 'terpilih')} exporting={exporting}
+          onExportPdf={() => exportPdf(selectedRows, 'terpilih')} exportingPdf={exportingPdf}
           onDelete={bulkDelete} deleting={bulkDeleting} canDelete={can('delete')} onClear={() => setSelected(new Set())} />
       )}
 

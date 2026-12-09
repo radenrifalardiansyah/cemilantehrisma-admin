@@ -19,25 +19,24 @@ vi.mock('./titip-jual/StallsSection', () => ({ default: () => null }));
 vi.mock('./titip-jual/StockSection', () => ({ default: () => null }));
 vi.mock('./titip-jual/ReceiptsSection', () => ({ default: () => null }));
 vi.mock('./titip-jual/SettlementsSection', () => ({ default: () => null }));
-vi.mock('./titip-jual/AdjustmentsSection', () => ({
+// Hook state dan pendaftar sidebar tetap asli (diangkat ke TitipJualTab); hanya komponen section-nya yang diganti tiruan.
+vi.mock('./titip-jual/AdjustmentsSection', async importOriginal => ({
+  ...(await importOriginal<typeof import('./titip-jual/AdjustmentsSection')>()),
   default: (p: { reload: () => Promise<void> }) => <button id="write-opname" onClick={() => { void p.reload(); }}>tulis opname</button>,
 }));
-// Meniru WalletOverview: lapak terpilih diinisialisasi dari journalStallId saat mount (dan diganti lokal oleh pengguna).
-vi.mock('./titip-jual/WalletOverview', async () => {
-  const { useState } = await import('react');
-  return {
-    default: function WalletOverviewMock(p: { journalStallId?: string; reload: () => Promise<void> }) {
-      const [sel, setSel] = useState(p.journalStallId ?? '');
-      return (
-        <div>
-          <span id="journal-sel">{sel || '(ringkasan)'}</span>
-          <button id="journal-clear" onClick={() => setSel('')}>semua</button>
-          <button id="write-journal" onClick={() => { void p.reload(); }}>setor</button>
-        </div>
-      );
-    },
-  };
-});
+// Meniru WalletOverview: lapak terpilih = state yang diangkat ke TitipJualTab (diinisialisasi dari journalStallId, direset saat jurnal dibuka ulang; diganti lokal oleh pengguna).
+vi.mock('./titip-jual/WalletOverview', async importOriginal => ({
+  ...(await importOriginal<typeof import('./titip-jual/WalletOverview')>()),
+  default: function WalletOverviewMock(p: { state: { selected: string; setSelected: (s: string) => void }; reload: () => Promise<void> }) {
+    return (
+      <div>
+        <span id="journal-sel">{p.state.selected || '(ringkasan)'}</span>
+        <button id="journal-clear" onClick={() => p.state.setSelected('')}>semua</button>
+        <button id="write-journal" onClick={() => { void p.reload(); }}>setor</button>
+      </div>
+    );
+  },
+}));
 
 import TitipJualTab from './TitipJualTab';
 
