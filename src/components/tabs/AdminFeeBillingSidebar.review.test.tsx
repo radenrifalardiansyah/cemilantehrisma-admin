@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Review Aisha: Tagihan Admin Fee, sidebar status. Jumlah/badge terlambat dan jalur bayar yang tidak boleh berubah. Fetch di-mock.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatRp } from '@/lib/format';
 import AdminFeeBillingTab from '@/components/tabs/AdminFeeBillingTab';
 import { setupKit, click, sec, type Kit } from '@/components/tabs/sectionTestKit';
 
@@ -85,10 +86,24 @@ describe('Tagihan Admin Fee: jalur uang tidak berubah oleh filter', () => {
     await click(batal);
     expect(posts).toEqual([]);
   });
-  it('banner total belum dibayar tidak ikut tersaring (tetap tampil di filter Lunas)', async () => {
-    invoices = [INV({ id: 'a' }), INV({ id: 'b', status: 'paid' })];
+  it('filter Lunas: banner berganti ke total sudah dibayar (jumlah paid saja), banner belum dibayar tidak tampil; Semua/Belum Dibayar tetap banner belum dibayar', async () => {
+    invoices = [INV({ id: 'a' }), INV({ id: 'b', status: 'paid', totalFee: 250000 }), INV({ id: 'c', status: 'paid', totalFee: 50000 })];
+    await show();
+    expect(document.body.textContent).toContain('Total belum dibayar (1 tagihan)');
+    expect(document.body.textContent).not.toContain('Total sudah dibayar');
+    await click(sec('paid'));
+    expect(document.body.textContent).toContain('Total sudah dibayar (2 tagihan)');
+    expect(document.body.textContent).toContain(formatRp(300000));
+    expect(document.body.textContent).not.toContain('Total belum dibayar');
+    await click(sec('invoiced'));
+    expect(document.body.textContent).toContain('Total belum dibayar (1 tagihan)');
+    expect(document.body.textContent).not.toContain('Total sudah dibayar');
+  });
+  it('filter Lunas tanpa tagihan lunas: tidak ada banner total', async () => {
+    invoices = [INV({ id: 'a' })];
     await show();
     await click(sec('paid'));
-    expect(document.body.textContent).toContain('Total belum dibayar (1 tagihan)');
+    expect(document.body.textContent).not.toContain('Total sudah dibayar');
+    expect(document.body.textContent).not.toContain('Total belum dibayar');
   });
 });

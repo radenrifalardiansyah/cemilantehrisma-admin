@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { RefreshCw, Loader2, Save, Wand2, Power } from 'lucide-react';
+import { RefreshCw, Loader2, Save, Wand2, Power, Activity, QrCode, Settings, Link2, ScrollText, History } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useToast } from '@/components/Toast';
 import Tooltip from '@/components/Tooltip';
@@ -13,6 +13,7 @@ import { suggestGroup } from '@/lib/wa-forward';
 import type { Action } from '@/types/rbac';
 import { formatDate } from '@/lib/format';
 import Field from '@/components/Field';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 
 interface Overview {
   settings: { enabled: boolean; targetJid: string | null; keywords: string[]; excludeKeywords: string[]; maxPerHour: number; resyncRequested: boolean };
@@ -34,6 +35,9 @@ const STATE_LABEL: Record<string, string> = {
 const groupOption = (g: { jid: string; subject: string }): SearchSelectOption => ({ value: g.jid, label: g.subject || g.jid });
 const fmtTime = (iso: string) => formatDate(iso, 'dayTime', 'Asia/Jakarta');
 
+// Sidebar jendela: tautan lompat ke tiap kartu (murni navigasi). Icon di level modul agar identitasnya stabil.
+const SEC_STATUS = 'status', SEC_QR = 'qr', SEC_SETTINGS = 'pengaturan', SEC_LINKS = 'grup-mitra', SEC_EVENTS = 'log-worker', SEC_HISTORY = 'riwayat';
+
 // Teruskan Stok WA: worker WhatsApp (di luar Vercel) membaca grup mitra dan meneruskan pesan stok ke grup kita.
 // Halaman ini = status worker, pengaturan, pemasangan grup ↔ mitra, dan riwayat.
 export default function WaForwardTab({ creds, can }: { creds: string; can: (a: Action) => boolean }) {
@@ -54,6 +58,8 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
   const [maxPerHour, setMaxPerHour] = useState('60');
   const [saving, setSaving] = useState(false);
   const [busyLoc, setBusyLoc] = useState<string | null>(null);
+  const [activeSec, setActiveSec] = useState<string>(SEC_STATUS);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   // `toast` berganti identitas tiap toast muncul/hilang; lewat ref supaya `load` tidak ikut berubah (dulu itu memicu muat ulang
   // dan menimpa isian form yang belum disimpan).
@@ -156,6 +162,24 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
     } catch { toast.error('Gagal meminta sinkron.'); }
   };
 
+  // Isi menu di sidebar jendela: lompat ke kartu. Dipanggil tanpa syarat (sebelum return awal); hanya item QR yang bersyarat.
+  const sectionGroups: SectionGroup[] = [{ id: 'bagian', label: 'Bagian', items: [
+    { id: SEC_STATUS, label: 'Status Worker', Icon: Activity },
+    ...(qrActive ? [{ id: SEC_QR, label: 'Tautkan WhatsApp', Icon: QrCode }] : []),
+    { id: SEC_SETTINGS, label: 'Pengaturan', Icon: Settings },
+    { id: SEC_LINKS, label: 'Grup WA per Mitra', Icon: Link2 },
+    { id: SEC_EVENTS, label: 'Log Worker', Icon: ScrollText },
+    { id: SEC_HISTORY, label: 'Riwayat Diteruskan', Icon: History },
+  ] }];
+  const jumpTo = (id: string) => {
+    setActiveSec(id);
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-wa-sec="${id}"]`);
+    if (!el) return;
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  };
+  useWindowSections({ label: 'Bagian Teruskan Stok WA', groups: sectionGroups, activeId: activeSec, onSelect: jumpTo });
+
   if (loading && !data) return <PageLoader />;
   if (!data) return <div className="card m-6 py-12 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Data tidak tersedia.</div>;
 
@@ -172,11 +196,11 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
       <TopbarPortal>
         <Tooltip label="Muat ulang"><button aria-label="Muat ulang" onClick={() => { load(false); loadLogs(); }} className="btn-ghost p-2"><RefreshCw size={15} /></button></Tooltip>
       </TopbarPortal>
-      <div className="flex-1 overflow-y-auto thin-scrollbar">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up space-y-5">
 
           {/* 1. Status worker */}
-          <Section title="Status Worker" desc="Program WhatsApp yang membaca grup mitra. Harus menyala agar pesan bisa diteruskan."
+          <Section secId={SEC_STATUS} title="Status Worker" desc="Program WhatsApp yang membaca grup mitra. Harus menyala agar pesan bisa diteruskan."
             action={canEdit && (
               <div className="flex items-center gap-2">
                 <button onClick={resync} className="btn-ghost text-xs" style={{ height: 32 }}><RefreshCw size={13} /> Sinkron grup</button>
@@ -208,7 +232,7 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
           </Section>
 
           {qrActive && (
-            <Section title="Tautkan WhatsApp" desc="Worker menunggu login. Scan QR ini dari HP nomor yang akan dipakai.">
+            <Section secId={SEC_QR} title="Tautkan WhatsApp" desc="Worker menunggu login. Scan QR ini dari HP nomor yang akan dipakai.">
               <div className="p-5 flex flex-col md:flex-row items-center gap-6">
                 <div className="flex-shrink-0 rounded-xl bg-white p-3 border border-[var(--border)]" style={{ width: 304, height: 304 }}>
                   {qrImage
@@ -227,7 +251,7 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
           )}
 
           {/* 2. Pengaturan */}
-          <Section title="Pengaturan" desc="Pesan dari grup mitra yang memuat kata kunci akan diteruskan ke grup tujuan."
+          <Section secId={SEC_SETTINGS} title="Pengaturan" desc="Pesan dari grup mitra yang memuat kata kunci akan diteruskan ke grup tujuan."
             footer={canEdit && (
               <button onClick={saveSettings} disabled={saving} className="btn-primary text-sm">
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan pengaturan
@@ -268,7 +292,7 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
           </Section>
 
           {/* 3. Grup WA per mitra */}
-          <Section title="Grup WA per Mitra" desc={`${linkedCount} dari ${data.locations.length} mitra sudah dipasangkan. Mitra tanpa grup WA biarkan “Tidak ada grup”; satu grup hanya untuk satu mitra.`}>
+          <Section secId={SEC_LINKS} title="Grup WA per Mitra" desc={`${linkedCount} dari ${data.locations.length} mitra sudah dipasangkan. Mitra tanpa grup WA biarkan “Tidak ada grup”; satu grup hanya untuk satu mitra.`}>
             {data.locations.length === 0 ? (
               <p className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada mitra.</p>
             ) : (
@@ -304,7 +328,7 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
           </Section>
 
           {/* 4. Log worker */}
-          <Section title="Log Worker" desc="Kejadian terbaru dari worker: koneksi, pesan grup yang masuk (diteruskan atau dilewati + alasannya), dan error. Diperbarui otomatis tiap 10 detik.">
+          <Section secId={SEC_EVENTS} title="Log Worker" desc="Kejadian terbaru dari worker: koneksi, pesan grup yang masuk (diteruskan atau dilewati + alasannya), dan error. Diperbarui otomatis tiap 10 detik.">
             {events.length === 0 ? (
               <p className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Belum ada log dari worker.</p>
             ) : (
@@ -320,7 +344,7 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
           </Section>
 
           {/* 5. Riwayat */}
-          <Section title="Riwayat Diteruskan" desc="Pesan terbaru yang lolos filter dan dikirim ke grup tujuan."
+          <Section secId={SEC_HISTORY} title="Riwayat Diteruskan" desc="Pesan terbaru yang lolos filter dan dikirim ke grup tujuan."
             action={
               <div className="w-[220px]">
                 <SearchSelect value={logFilter} onChange={setLogFilter} placeholder="Semua mitra" searchPlaceholder="Cari mitra…"
@@ -354,11 +378,11 @@ export default function WaForwardTab({ creds, can }: { creds: string; can: (a: A
 }
 
 // Kartu bagian: judul + keterangan di kepala (aksi opsional di kanan), isi, dan footer opsional untuk tombol simpan.
-function Section({ title, desc, action, footer, children }: {
-  title: string; desc?: string; action?: React.ReactNode; footer?: React.ReactNode; children: React.ReactNode;
+function Section({ secId, title, desc, action, footer, children }: {
+  secId: string; title: string; desc?: string; action?: React.ReactNode; footer?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <section className="card">
+    <section className="card" data-wa-sec={secId} style={{ scrollMarginTop: 8 }}>
       <div className="px-5 py-4 flex flex-wrap items-center gap-3 border-b border-[var(--border-2)]">
         <div className="flex-1 min-w-[220px]">
           <h2 className="text-sm font-bold">{title}</h2>

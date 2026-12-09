@@ -28,11 +28,11 @@ interface Form {
 }
 
 const rp = formatRp;
-type StatusFilter = 'all' | 'active' | 'inactive' | 'exhausted';
+type StatusFilter = 'all' | 'active' | 'upcoming' | 'inactive' | 'exhausted';
 const FILTERS: { id: StatusFilter; label: string }[] = [
-  { id: 'all', label: 'Semua' }, { id: 'active', label: 'Aktif' }, { id: 'inactive', label: 'Nonaktif' }, { id: 'exhausted', label: 'Habis/Kedaluwarsa' },
+  { id: 'all', label: 'Semua' }, { id: 'active', label: 'Aktif' }, { id: 'upcoming', label: 'Belum mulai' }, { id: 'inactive', label: 'Nonaktif' }, { id: 'exhausted', label: 'Habis/Kedaluwarsa' },
 ];
-const STATUS_FILTER: Record<string, StatusFilter> = { Aktif: 'active', Nonaktif: 'inactive', 'Kuota habis': 'exhausted', Kedaluwarsa: 'exhausted' };
+const STATUS_FILTER: Record<string, StatusFilter> = { Aktif: 'active', 'Belum mulai': 'upcoming', Nonaktif: 'inactive', 'Kuota habis': 'exhausted', Kedaluwarsa: 'exhausted' };
 const emptyForm = (): Form => ({
   code: '', isNew: true, description: '', type: 'percent', value: '', minPurchase: '', maxDiscount: '',
   validFrom: '', validUntil: '', usageLimit: '', perCustomerLimit: '', isActive: true,

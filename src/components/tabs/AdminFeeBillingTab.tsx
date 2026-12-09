@@ -148,6 +148,7 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
   const outstanding = invoices.filter(i => i.status === 'invoiced');
   const paid = invoices.filter(i => i.status === 'paid');
   const totalOutstanding = outstanding.reduce((s, i) => s + i.totalFee, 0);
+  const totalPaid = paid.reduce((s, i) => s + i.totalFee, 0);
 
   // Isi menu di sidebar jendela: Semua / Belum Dibayar / Lunas. Jumlah dari data yang sudah dimuat; badge merah = tagihan terlambat.
   const initialLoading = loading && invoices.length === 0;
@@ -189,7 +190,17 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
       <SectionFilterControls inChrome={inChrome} inSidebar={sections.inSidebar} groups={sectionGroups} activeId={statusFilter} onSelect={id => setStatusFilter(id as StatusFilter)}
         selectLabel="Filter status tagihan" activeLabel={STATUS_LABEL[statusFilter]} />
 
-      {totalOutstanding > 0 && (
+      {/* Filter Lunas (hanya di jendela chrome): banner total berganti ke total yang sudah dibayar; total belum dibayar tidak relevan untuk daftar Lunas. */}
+      {inChrome && statusFilter === 'paid' && totalPaid > 0 && (
+        <div className="card p-4 flex items-center justify-between flex-wrap gap-3" style={{ background: 'var(--success-bg)', border: '1px solid var(--success)' }}>
+          <div>
+            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Total sudah dibayar ({paid.length} tagihan)</p>
+            <p className="text-lg font-extrabold" style={{ color: 'var(--success)' }}>{formatRp(totalPaid)}</p>
+          </div>
+        </div>
+      )}
+
+      {!(inChrome && statusFilter === 'paid') && totalOutstanding > 0 && (
         <div className="card p-4 flex items-center justify-between flex-wrap gap-3" style={{ background: 'var(--accent-bg)', border: '1px solid var(--accent)' }}>
           <div>
             <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Total belum dibayar ({outstanding.length} tagihan)</p>

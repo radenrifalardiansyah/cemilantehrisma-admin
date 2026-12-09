@@ -89,7 +89,7 @@ describe('Voucher: Finder vs Kartu dan Hapus', () => {
     expect(rowTexts()).toHaveLength(1);
     expect(rowTexts()[0]).toContain('MATI');
   });
-  it('Habis/Kedaluwarsa memuat kuota habis dan kedaluwarsa; "Belum mulai" hanya muncul di Semua (tidak di chip mana pun)', async () => {
+  it('Habis/Kedaluwarsa memuat kuota habis dan kedaluwarsa; "Belum mulai" punya chip sendiri dan hanya muncul di Semua dan chipnya', async () => {
     await open();
     expect(rowTexts().some(t => t.includes('NANTI') && t.includes('Belum mulai'))).toBe(true);
     await click(chip('Habis/Kedaluwarsa'));
@@ -101,6 +101,12 @@ describe('Voucher: Finder vs Kartu dan Hapus', () => {
       await click(chip(name));
       expect(rowTexts().some(x => x.includes('NANTI'))).toBe(false);
     }
+    await click(chip('Belum mulai'));
+    expect(chip('Belum mulai').getAttribute('aria-pressed')).toBe('true');
+    expect(rowTexts()).toHaveLength(1);
+    expect(rowTexts()[0]).toContain('NANTI');
+    await click(chip('Aktif'));
+    expect(rowTexts().some(x => x.includes('NANTI'))).toBe(false);
   });
   it('Hapus voucher belum dipakai di Finder: setelah konfirmasi memanggil DELETE untuk kodenya; yang sudah dipakai tidak mengirim apa pun', async () => {
     await open();
