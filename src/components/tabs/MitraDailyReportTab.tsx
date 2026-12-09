@@ -387,7 +387,14 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
   const mitraColumns: FinderColumn<ReportSection>[] = [
     { key: 'sel', srLabel: 'Pilih', width: '24px', cell: s => <Checkbox checked={selected.has(s.locationId)} onChange={() => toggleSelect(s.locationId)} label={`Pilih mitra ${s.locationName}`} /> },
     { key: 'no', header: 'No', width: '28px', cell: (_s, i) => <span className="tabular-nums font-bold" style={{ color: 'var(--text-muted)' }}>{rowOffset + i + 1}</span> },
-    { key: 'mitra', header: 'Mitra', width: 'minmax(170px, 1fr)', cell: s => (
+    { key: 'mitra', header: 'Mitra', width: 'minmax(170px, 1fr)', footer: (
+      <div className="min-w-0" style={{ whiteSpace: 'normal' }}>
+        <b style={{ color: 'var(--text-secondary)' }}>Total ({filtered.length} mitra)</b>
+        <div className="text-[11px] tabular break-words" style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+          Stok {filtered.reduce((a, s) => a + s.stokAwalPeriode, 0)}→{filtered.reduce((a, s) => a + s.stokAkhirPeriode, 0)} · Kirim {sum('kirim')} ({formatRp(sum('nilaiKirim'))}) · Terjual {sum('jual')} ({formatRp(sum('nilaiJual'))}) · Retur {sum('retur')} · Reject {sum('reject')} · Transfer masuk {sum('transferMasuk')} / keluar {sum('transferKeluar')} · Selisih {formatRp(sum('selisih'))}
+        </div>
+      </div>
+    ), cell: s => (
       <div className="min-w-0" style={{ whiteSpace: 'normal' }}>
         <div className="flex items-center gap-1 flex-wrap min-w-0">
           <span className="font-bold break-words min-w-0">{s.locationName}</span>
@@ -401,10 +408,10 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
         </div>
       </div>
     ) },
-    { key: 'nilaiKirim', header: 'Nilai Kirim', width: '96px', align: 'right', hideBelow: 'md', cell: s => <span className="tabular">{s.totals.nilaiKirim ? formatRp(s.totals.nilaiKirim) : '-'}</span> },
-    { key: 'nilaiJual', header: 'Nilai Terjual', width: '96px', align: 'right', hideBelow: 'md', cell: s => <span className="tabular">{s.totals.nilaiJual ? formatRp(s.totals.nilaiJual) : '-'}</span> },
-    { key: 'selisih', header: 'Selisih', width: '90px', align: 'right', hideBelow: 'lg', cell: s => <span className="tabular" style={s.totals.selisih < 0 ? { color: 'var(--danger)' } : undefined}>{s.totals.selisih ? formatRp(s.totals.selisih) : '-'}</span> },
-    { key: 'stok', header: 'Stok', width: '56px', align: 'right', hideBelow: 'lg', cell: s => <span className="tabular font-bold">{dashN(s.stokAkhirPeriode)}</span> },
+    { key: 'nilaiKirim', header: 'Nilai Kirim', width: '96px', align: 'right', hideBelow: 'md', footer: <span className="tabular">{formatRp(sum('nilaiKirim'))}</span>, cell: s => <span className="tabular">{s.totals.nilaiKirim ? formatRp(s.totals.nilaiKirim) : '-'}</span> },
+    { key: 'nilaiJual', header: 'Nilai Terjual', width: '96px', align: 'right', hideBelow: 'md', footer: <span className="tabular">{formatRp(sum('nilaiJual'))}</span>, cell: s => <span className="tabular">{s.totals.nilaiJual ? formatRp(s.totals.nilaiJual) : '-'}</span> },
+    { key: 'selisih', header: 'Selisih', width: '90px', align: 'right', hideBelow: 'lg', footer: <span className="tabular" style={sum('selisih') < 0 ? { color: 'var(--danger)' } : undefined}>{formatRp(sum('selisih'))}</span>, cell: s => <span className="tabular" style={s.totals.selisih < 0 ? { color: 'var(--danger)' } : undefined}>{s.totals.selisih ? formatRp(s.totals.selisih) : '-'}</span> },
+    { key: 'stok', header: 'Stok', width: '56px', align: 'right', hideBelow: 'lg', footer: <span className="tabular font-bold">{dashN(filtered.reduce((a, s) => a + s.stokAkhirPeriode, 0))}</span>, cell: s => <span className="tabular font-bold">{dashN(s.stokAkhirPeriode)}</span> },
     { key: 'act', srLabel: 'Aksi', width: '60px', cell: s => (
       <div className="flex items-center gap-1">
         <Tooltip label="Lihat laporan">
@@ -581,19 +588,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
           ) : finder ? (
             <FinderList label="Daftar rekap harian mitra" style={finder} rows={paginated} rowKey={s => s.locationId} columns={mitraColumns}
               rowState={s => ({ selected: selected.has(s.locationId), dim: !s.isActive })}
-              /* Pengganti baris Total tabel lama: total seluruh mitra terfilter (bukan hanya halaman ini); footer di dalam kartu daftar */
-              footer={
-                <div className="flex flex-wrap gap-x-3 gap-y-1 tabular">
-                  <b style={{ color: 'var(--text-secondary)' }}>Total ({filtered.length} mitra)</b>
-                  <span>Stok {filtered.reduce((a, s) => a + s.stokAwalPeriode, 0)}→{filtered.reduce((a, s) => a + s.stokAkhirPeriode, 0)}</span>
-                  <span>Kirim {sum('kirim')} ({formatRp(sum('nilaiKirim'))})</span>
-                  <span>Terjual {sum('jual')} ({formatRp(sum('nilaiJual'))})</span>
-                  <span>Retur {sum('retur')}</span>
-                  <span>Reject {sum('reject')}</span>
-                  <span>Transfer masuk {sum('transferMasuk')} / keluar {sum('transferKeluar')}</span>
-                  <span>Selisih {formatRp(sum('selisih'))}</span>
-                </div>
-              } />
+              />
           ) : view === 'table' ? (
             <div className="card overflow-x-auto" style={{ borderColor: 'var(--border-2)' }}>
               <table className="w-full" style={{ minWidth: 1250 }}>

@@ -19,6 +19,8 @@ export interface FinderColumn<T> {
   align?: 'right';
   hideBelow?: 'lg' | 'md';
   cell: (row: T, index: number) => ReactNode;
+  /** Sel total di footer, sejajar di bawah kolom ini (grid yang sama dengan baris). Kolom tanpa footer = sel kosong. */
+  footer?: ReactNode;
 }
 
 interface Props<T> {
@@ -31,7 +33,7 @@ interface Props<T> {
   rowState?: (row: T) => { selected?: boolean; dim?: boolean; edge?: string };
   /** Isi tambahan selebar baris di bawah sebuah baris (mis. detail yang dibuka). */
   detail?: (row: T) => ReactNode;
-  /** Baris total/ringkasan di dasar tabel (di dalam kartu daftar, menempel pada baris terakhir). */
+  /** Baris total/ringkasan selebar tabel di dasar kartu daftar. Bila ada kolom dengan `footer`, footer per kolom dipakai (sejajar kolom) dan prop ini diabaikan. */
   footer?: ReactNode;
 }
 
@@ -65,7 +67,9 @@ export default function FinderList<T>({ label, style, rows, rowKey, columns, row
           </Fragment>
         );
       })}
-      {footer && <div className="fl-foot" role="row"><div role="cell">{footer}</div></div>}
+      {columns.some(c => c.footer != null)
+        ? <div className="fl-foot fl-foot-cols" role="row">{columns.map(c => <div key={c.key} role="cell" className={cls(c)}>{c.footer}</div>)}</div>
+        : footer && <div className="fl-foot" role="row"><div role="cell">{footer}</div></div>}
     </div>
   );
 }

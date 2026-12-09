@@ -483,7 +483,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
   // HPP/pcs dan Total HPP (hideBelow 'lg') hanya muncul di daftar lebar dan selalu ada di tooltip sel produk.
   const docSub = { color: 'var(--text-muted)' } as const;
   const productColumns: FinderColumn<ProductRow>[] = [
-    { key: 'doc', header: 'Produk', width: 'minmax(150px, 2fr)', cell: p => {
+    { key: 'doc', header: 'Produk', width: 'minmax(150px, 2fr)', footer: <b>Total ({displayRows.length} produk)</b>, cell: p => {
       const meta = productMeta.get(p.productId);
       const cat = catName(meta?.category);
       return (
@@ -500,7 +500,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
         </div>
       );
     } },
-    { key: 'qty', header: 'Qty', width: '100px', align: 'right', cell: p => (
+    { key: 'qty', header: 'Qty', width: '100px', align: 'right', footer: <span className="tabular font-extrabold" style={{ color: 'var(--accent)' }}>{footerTotals.qtyTotal}</span>, cell: p => (
       <div className="min-w-0">
         <span className="block truncate tabular">
           <span className="font-extrabold" style={{ color: 'var(--accent)' }}>{p.qtyTotal}</span>
@@ -510,8 +510,13 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
       </div>
     ) },
     { key: 'hpp', header: 'HPP/pcs', width: '104px', align: 'right', hideBelow: 'lg', cell: p => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(hppPerPcs(p.cogs, p.qtyTotal, p.qtyFree))}</span> },
-    { key: 'cogs', header: 'Total HPP', width: '110px', align: 'right', hideBelow: 'lg', cell: p => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(p.cogs)}</span> },
-    { key: 'revenue', header: 'Omzet / Laba', width: '116px', align: 'right', cell: p => (
+    { key: 'cogs', header: 'Total HPP', width: '110px', align: 'right', hideBelow: 'lg', footer: <span className="tabular">{formatRp(footerTotals.cogs)}</span>, cell: p => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(p.cogs)}</span> },
+    { key: 'revenue', header: 'Omzet / Laba', width: '116px', align: 'right', footer: (
+      <div className="min-w-0">
+        <span className="font-bold tabular block truncate" style={{ color: 'var(--text-primary)' }}>{formatRp(footerTotals.revenue)}</span>
+        <span className="text-[11px] tabular block truncate" style={{ color: 'var(--success)' }}>Laba {formatRp(footerTotals.revenue - footerTotals.cogs)}</span>
+      </div>
+    ), cell: p => (
       <div className="min-w-0">
         <span className="font-bold tabular block truncate" title={formatRp(p.revenue)} style={{ color: 'var(--text-primary)' }}>{formatRp(p.revenue)}</span>
         <span className="text-[11px] tabular block truncate" title={`Laba kotor ${formatRp(p.revenue - p.cogs)}`} style={{ color: 'var(--success)' }}>Laba {formatRp(p.revenue - p.cogs)}</span>
@@ -786,15 +791,7 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
               <p className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Tidak ada produk terjual di periode ini.</p>
             </div>
           ) : finder ? (
-            <FinderList label="Daftar produk terjual" style={finder} rows={paginatedRows} rowKey={p => p.productId || p.name} columns={productColumns}
-              footer={
-                <div className="flex flex-wrap gap-x-3 gap-y-1 tabular">
-                  <span>Total ({displayRows.length} produk): {footerTotals.qtyTotal} qty</span>
-                  <span>Omzet {formatRp(footerTotals.revenue)}</span>
-                  <span>HPP {formatRp(footerTotals.cogs)}</span>
-                  <span>Laba <span style={{ color: 'var(--success)' }}>{formatRp(footerTotals.revenue - footerTotals.cogs)}</span></span>
-                </div>
-              } />
+            <FinderList label="Daftar produk terjual" style={finder} rows={paginatedRows} rowKey={p => p.productId || p.name} columns={productColumns} />
           ) : view === 'table' ? (
             <div className="card overflow-hidden" style={{ borderColor: 'var(--border-2)' }}>
               <div className="overflow-x-auto">

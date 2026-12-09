@@ -42,4 +42,23 @@ describe('FinderList: footer', () => {
     expect(host.querySelectorAll('.fl-row')).toHaveLength(2);
     expect(host.querySelectorAll('[role="columnheader"]')).toHaveLength(1);
   });
+
+  it('footer per kolom: satu sel per kolom, sejajar (grid yang sama), kolom tanpa footer = sel kosong', () => {
+    const cols: FinderColumn<Row>[] = [
+      { key: 'name', header: 'Nama', width: '1fr', footer: <b>Total</b>, cell: r => r.name },
+      { key: 'n', header: 'Jumlah', width: '80px', align: 'right', hideBelow: 'md', cell: () => '1' },
+      { key: 'v', header: 'Nilai', width: '90px', align: 'right', footer: '99', cell: () => '2' },
+    ];
+    act(() => root.render(<FinderList label="Uji" style="finder" rows={rows} rowKey={r => r.id} columns={cols} footer={<i>diabaikan</i>} />));
+    const foot = host.querySelector('.fl-list > .fl-foot')!;
+    expect(foot.classList.contains('fl-foot-cols')).toBe(true);
+    const cells = foot.querySelectorAll('[role="cell"]');
+    expect(cells).toHaveLength(3);
+    expect(cells[0].textContent).toBe('Total');
+    expect(cells[1].textContent).toBe('');
+    expect(cells[1].className).toContain('fl-hide-md');     // ikut disembunyikan bersama kolomnya
+    expect(cells[2].textContent).toBe('99');
+    expect(cells[2].className).toContain('fl-r');
+    expect(foot.textContent).not.toContain('diabaikan');
+  });
 });

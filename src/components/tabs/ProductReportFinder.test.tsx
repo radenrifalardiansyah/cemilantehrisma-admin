@@ -48,8 +48,14 @@ describe('Laporan Produk: daftar Finder/Explorer', () => {
     const list = document.querySelector('.fl-list')!;
     const foot = list.querySelector('.fl-foot')!;
     expect(list.lastElementChild).toBe(foot);
-    expect(foot.textContent).toContain('Total (2 produk): 12 qty');
-    expect(foot.textContent).toMatch(/Omzet Rp.*HPP Rp.*Laba Rp/);
+    // sejajar kolom: satu sel footer per kolom daftar, dan sel Qty memuat total qty
+    const heads = list.querySelectorAll('[role="columnheader"]');
+    const cells = foot.querySelectorAll('[role="cell"]');
+    expect(cells).toHaveLength(heads.length);
+    expect(foot.textContent).toContain('Total (2 produk)');
+    const idx = [...heads].findIndex(h => h.textContent === 'Qty');
+    expect(cells[idx].textContent).toBe('12');
+    expect(foot.textContent).toMatch(/Rp.*Laba Rp/);
     expect(document.body.textContent!.split('Total (2 produk)').length - 1).toBe(1);   // tidak ada baris total kedua di luar daftar
     kit.cleanup(); setup();
     await kit.show(tab, { ...L, chrome: false });
