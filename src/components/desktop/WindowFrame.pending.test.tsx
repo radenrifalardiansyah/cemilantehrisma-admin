@@ -44,7 +44,7 @@ describe('sidebar jendela: kerangka selama tab lazy belum mendaftar', () => {
     expect(nav().dataset.kind).not.toBe('pending'); expect(document.querySelector('[data-menu-tab="pos"]')).not.toBeNull();
   });
   it('tab yang memang tidak mendaftar: langsung daftar menu, tanpa kerangka', () => {
-    render('opname-report', <p>isi</p>);
+    render('wa-forward', <p>isi</p>);
     expect(document.querySelector('[data-kind="pending"]')).toBeNull(); expect(document.querySelector('[data-menu-tab="pos"]')).not.toBeNull();
   });
   it('tab yang hanya mendaftar untuk pemilik menunya (Admin Fee): menu tidak ada di chrome -> langsung daftar menu; ada -> kerangka', () => {

@@ -1,17 +1,25 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Wallet, BookOpen, Plus, ArrowLeft, HandCoins } from 'lucide-react';
+import { Wallet, BookOpen, Plus, ArrowLeft, HandCoins, Store, Tag, ListFilter } from 'lucide-react';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import { periodSectionGroups } from '@/components/tabs/periodSections';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
+import { WALLET_CATEGORIES, WALLET_CATEGORY_LABEL, WALLET_KIND_LABEL } from '@/lib/stall-wallet';
 import Tooltip from '@/components/Tooltip';
+import type { PeriodKey } from '@/lib/period';
 import DataList, { FinderMain, type ExportCol } from './DataList';
-import JournalSection, { EntryModal } from './JournalSection';
+import JournalSection, { EntryModal, useJournalFilters } from './JournalSection';
 import { API, Badge, HEADER_BTN_H, rupiah, type SectionProps, type Stall } from './shared';
 
+const JOURNAL_ALL = '*';
 // Dompet Lapak: satu dompet per lapak, TERPISAH dari dompet toko. Tampilan ringkasan seperti halaman Dompet
 // (total saldo + kartu per lapak); membuka sebuah lapak menampilkan jurnal kas (riwayat + saldo berjalan).
 export default function WalletOverview(props: SectionProps) {
   const { creds, data, reload, can, journalStallId } = props;
+  // '' = ringkasan dompet; id lapak = jurnal lapak itu; JOURNAL_ALL = jurnal semua lapak (hanya dari sidebar jendela; Klasik memakai filter Lapak di jurnal).
   const [selected, setSelected] = useState(journalStallId ?? '');
+  const jf = useJournalFilters(journalStallId ?? '');
   const [adding, setAdding] = useState<string | null>(null);
   const [owed, setOwed] = useState<number | null>(null);
 
@@ -29,8 +37,48 @@ export default function WalletOverview(props: SectionProps) {
 
   const total = data.stalls.filter(s => s.isActive).reduce((a, s) => a + s.balance, 0);
   const current = data.stalls.find(s => s.id === selected);
+  const inJournal = !!selected && (selected === JOURNAL_ALL || !!current);
 
-  if (selected && current) {
+  // Sidebar jendela. Grup Dompet (navigasi: ringkasan, jurnal semua lapak, jurnal per lapak) selalu ada; di jurnal ditambah filter Jenis, Kategori,
+  // Periode yang memakai state jurnal (jf) yang sama dengan toolbar. Lapak aktif = jf.stallFilter, jadi tetap sinkron dengan filter Lapak di toolbar
+  // bila sidebar muncul/hilang saat jendela diubah ukurannya. Jenis dan Kategori bisa digabung; klik item aktif melepasnya.
+  // Dipanggil sebelum return awal.
+  const sectionGroups: SectionGroup[] = [
+    { id: 'dompet', label: 'Dompet', items: [
+      { id: 'overview', label: 'Semua dompet', Icon: Wallet, count: data.stalls.length },
+      ...(data.stalls.length === 0 ? [] : [{ id: 'stall:*', label: 'Jurnal semua lapak', Icon: BookOpen }]),
+      ...data.stalls.map(s => ({ id: `stall:${s.id}`, label: s.name, Icon: Store })),
+    ] },
+    ...(!inJournal ? [] : [
+      { id: 'jenis', label: 'Jenis', items: Object.entries(WALLET_KIND_LABEL).map(([value, label]) => ({ id: `kind:${value}`, label, Icon: ListFilter })) },
+      { id: 'kategori', label: 'Kategori', items: WALLET_CATEGORIES.map(c => ({ id: `cat:${c.value}`, label: c.label, Icon: Tag })) },
+      ...periodSectionGroups().map(g => ({ ...g, items: g.items.map(i => ({ ...i, id: `period:${i.id}` })) })),
+    ]),
+  ];
+  const stallItemId = `stall:${jf.stallFilter || '*'}`;
+  const activeIds = !inJournal ? ['overview'] : [stallItemId, `period:${jf.period}`, ...(jf.kindFilter ? [`kind:${jf.kindFilter}`] : []), ...(jf.categoryFilter ? [`cat:${jf.categoryFilter}`] : [])];
+  const filterLabel = [jf.kindFilter && (WALLET_KIND_LABEL[jf.kindFilter] ?? jf.kindFilter), jf.categoryFilter && (WALLET_CATEGORY_LABEL[jf.categoryFilter] ?? jf.categoryFilter)].filter(Boolean).join(' · ');
+  const openJournal = (stallId: string) => {   // stallId '' = semua lapak
+    if (!inJournal) jf.reset(stallId); else jf.setStallFilter(stallId);
+    setSelected(stallId || JOURNAL_ALL);
+  };
+  const pickSection = (id: string) => {
+    if (id === 'overview') setSelected('');
+    else if (id.startsWith('stall:')) openJournal(id.slice(6) === '*' ? '' : id.slice(6));
+    else if (id.startsWith('kind:')) jf.setKindFilter(k => k === id.slice(5) ? '' : id.slice(5));
+    else if (id.startsWith('cat:')) jf.setCategoryFilter(c => c === id.slice(4) ? '' : id.slice(4));
+    else if (id.startsWith('period:')) jf.setPeriod(id.slice(7) as PeriodKey);
+    else { jf.setKindFilter(''); jf.setCategoryFilter(''); }   // 'all' (chip Hapus filter): lapak dan periode tetap
+  };
+  const sections = useWindowSections({
+    label: 'Filter Dompet Lapak', groups: sectionGroups, activeId: activeIds[0], activeIds, onSelect: pickSection,
+    title: inJournal ? (data.stalls.find(s => s.id === jf.stallFilter)?.name ?? 'Semua lapak') : undefined,
+  });
+  const inSidebar = sections.inSidebar;
+
+  if (inJournal) {
+    // Dengan sidebar, lapak yang ditampilkan mengikuti filter jurnal (diganti dari sidebar); tanpa sidebar tetap lapak yang dibuka dari ringkasan.
+    const shown = inSidebar ? data.stalls.find(s => s.id === jf.stallFilter) : current;
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-3">
@@ -38,11 +86,13 @@ export default function WalletOverview(props: SectionProps) {
             <ArrowLeft size={13} /> Semua Dompet
           </button>
           <div className="min-w-0">
-            <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{current.name}</p>
-            <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>Saldo dompet {rupiah(current.balance)}</p>
+            <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{shown?.name ?? 'Semua lapak'}</p>
+            <p className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>{shown ? `Saldo dompet ${rupiah(shown.balance)}` : `Saldo semua lapak aktif ${rupiah(total)}`}</p>
           </div>
         </div>
-        <JournalSection {...props} journalStallId={selected} />
+        <SectionFilterControls inChrome={inSidebar} inSidebar groups={sectionGroups} activeId={filterLabel ? 'f' : 'all'} onSelect={pickSection}
+          selectLabel="Filter jurnal" activeLabel={filterLabel} />
+        <JournalSection {...props} filters={jf} inSidebar={inSidebar} />
       </div>
     );
   }
@@ -93,7 +143,7 @@ export default function WalletOverview(props: SectionProps) {
         actions={s => (
           <>
             <Tooltip label="Lihat jurnal kas">
-              <button aria-label="Lihat jurnal kas" onClick={() => setSelected(s.id)} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}><BookOpen size={13} /></button>
+              <button aria-label="Lihat jurnal kas" onClick={() => { jf.reset(s.id); setSelected(s.id); }} className="btn-ghost p-2" style={{ color: 'var(--accent)' }}><BookOpen size={13} /></button>
             </Tooltip>
             {can('edit') && (
               <Tooltip label="Catat kas (tambah/ambil)">

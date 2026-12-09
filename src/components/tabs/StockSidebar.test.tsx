@@ -84,16 +84,7 @@ suite('Gudang', 'Gudang', 'Sub-menu Gudang', () => <StockTab creds="x" />, ['sto
 suite('Titip Jual', 'Titip Jual', 'Sub-menu Titip Jual', () => <TitipJualTab creds="x" can={() => true} mode="main" />, ['products', 'consignors', 'stalls', 'stock', 'receipts', 'settlements'], ['Produk', 'Penitip', 'Lapak', 'Stok per Lapak', 'Terima & Retur', 'Rekap & Bayar'], 1);
 suite('Lapak Sendiri', 'Lapak Sendiri', 'Sub-menu Lapak Sendiri', () => <StallOwnTab creds="x" can={() => true} />, ['shipments', 'prices', 'settlements'], ['Kirim & Retur', 'Harga di Lapak', 'Setoran Lapak'], 1);
 
-describe('Titip Jual: mode opname/journal tidak mendaftar sidebar', () => {
-  for (const mode of ['opname', 'journal'] as const) {
-    it(`mode ${mode}: tanpa sidebar isi (fallback daftar menu), judul hanya nama menu`, async () => {
-      await show(<TitipJualTab creds="x" can={() => true} mode={mode} />, 'Titip Jual');
-      expect(document.querySelector('nav[aria-label="Sub-menu Titip Jual"]')).toBeNull();
-      expect(document.querySelector('[data-sec]')).toBeNull();
-      expect(title()).toBe('Titip Jual');
-    });
-  }
-});
+// Mode opname/journal kini mendaftar sidebar sendiri (Jenis/Lapak/Periode, Dompet): diuji di TitipJualJournalOpnameSidebar.test.tsx.
 
 describe('Gudang: memilih "Stok" di sidebar kembali ke daftar gudang', () => {
   it('dari tampilan stok satu gudang, klik Stok di sidebar menampilkan daftar gudang lagi; chip di Klasik tidak mereset', async () => {

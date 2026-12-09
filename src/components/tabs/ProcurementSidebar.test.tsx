@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Laporan PO / GR / Opname: filter status di sidebar jendela (PO dan GR); opname tanpa filter status -> tanpa sidebar isi. Tab NYATA di WindowFrame.
+// Laporan PO / GR / Opname: filter status di sidebar jendela (PO dan GR); opname: sidebar Periode (tanpa filter status). Tab NYATA di WindowFrame.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProcurementReportTab from '@/components/tabs/ProcurementReportTab';
 import { setupKit, click, sec, secLabel, type Kit } from '@/components/tabs/sectionTestKit';
@@ -110,11 +110,11 @@ describe('Laporan GR dan Opname', () => {
     expect(rowCount()).toBe(2);
     expect(chip()).toContain('Filter: Approved');
   });
-  it('Opname: tanpa filter status -> tanpa sidebar isi (fallback daftar menu), judul hanya nama menu', async () => {
+  it('Opname: tanpa filter status/Filter; sidebar-nya berisi Periode (lihat OpnameReportSidebar.test.tsx), judul = menu / periode', async () => {
     await kit.show(<ProcurementReportTab creds="x" kind="opname" />, { label: 'Laporan Opname' });
-    expect(document.querySelector('[data-sec]')).toBeNull();
     expect(document.querySelector('nav[aria-label^="Filter Laporan"]')).toBeNull();
-    expect(document.querySelector('.dsk-title')!.textContent).toBe('Laporan Opname');
+    expect(document.querySelector('nav[aria-label="Periode Laporan Stok Opname"]')).not.toBeNull();
+    expect(document.querySelector('.dsk-title')!.textContent).toBe('Laporan Opname / Bulan Ini');
     expect(document.querySelector('.dsk-chip')).toBeNull();
   });
 });

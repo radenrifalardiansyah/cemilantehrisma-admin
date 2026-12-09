@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { ClipboardCheck, AlertTriangle, Undo2, Loader2, X, Plus } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, Undo2, Loader2, X, Plus, Store } from 'lucide-react';
 import Tooltip from '@/components/Tooltip';
 import PageLoader from '@/components/PageLoader';
 import FilterSelect from '@/components/FilterSelect';
@@ -9,6 +9,10 @@ import SearchSelect from '@/components/SearchSelect';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { periodRange, type PeriodKey } from '@/lib/period';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
+import { periodSectionGroups, periodTitle } from '@/components/tabs/periodSections';
+import SectionFilterControls from '@/components/tabs/SectionFilterControls';
+import { DateInput } from '@/components/DateTimeInput';
 import PeriodBar from './PeriodBar';
 import DataList, { DetailPanel, FinderMain, type ExportCol } from './DataList';
 import {
@@ -65,6 +69,31 @@ export default function AdjustmentsSection({ creds, data, reload, can }: Section
     setVoidingId(null);
   };
 
+  // Sidebar jendela: Jenis, Lapak, Periode (state yang sama dengan filter di toolbar/PeriodBar). Jenis dan Lapak bisa digabung: klik item
+  // mengganti pilihan di grupnya, klik item aktif melepasnya. Jumlah per item = dokumen pada periode terpilih dengan filter grup lain. Dipanggil sebelum early return.
+  const docs = result?.adjustments;
+  const kindCount = (k: Kind) => docs?.filter(a => a.kind === k && (!stallFilter || a.stallId === stallFilter)).length;
+  const stallCount = (id: string) => docs?.filter(a => a.stallId === id && (!kindFilter || a.kind === kindFilter)).length;
+  const sectionGroups: SectionGroup[] = [
+    { id: 'jenis', label: 'Jenis', items: (Object.keys(KIND_LABEL) as Kind[]).map(k => ({ id: `kind:${k}`, label: KIND_LABEL[k], Icon: ClipboardCheck, count: kindCount(k) })) },
+    ...(data.stalls.length === 0 ? [] : [{ id: 'lapak', label: 'Lapak', items: data.stalls.map(s => ({ id: `stall:${s.id}`, label: s.name, Icon: Store, count: stallCount(s.id) })) }]),
+    ...periodSectionGroups().map(g => ({ ...g, items: g.items.map(i => ({ ...i, id: `period:${i.id}` })) })),
+  ];
+  const activeStallName = data.stalls.find(s => s.id === stallFilter)?.name;
+  const filterLabel = [kindFilter && KIND_LABEL[kindFilter as Kind], stallFilter && (activeStallName ?? stallFilter)].filter(Boolean).join(' · ');
+  const pickSection = (id: string) => {
+    if (id.startsWith('kind:')) setKindFilter(k => k === id.slice(5) ? '' : id.slice(5));
+    else if (id.startsWith('stall:')) setStallFilter(s => s === id.slice(6) ? '' : id.slice(6));
+    else if (id.startsWith('period:')) setPeriod(id.slice(7) as PeriodKey);
+    else { setKindFilter(''); setStallFilter(''); }   // 'all' (chip Hapus filter): periode tetap
+  };
+  const sections = useWindowSections({
+    label: 'Filter Opname Titipan', groups: sectionGroups,
+    activeId: `period:${period}`, activeIds: [`period:${period}`, ...(kindFilter ? [`kind:${kindFilter}`] : []), ...(stallFilter ? [`stall:${stallFilter}`] : [])],
+    onSelect: pickSection, title: filterLabel || periodTitle(period),
+  });
+  const inSidebar = sections.inSidebar;
+
   if (result === null) return <PageLoader />;
 
   const items = result.adjustments
@@ -85,14 +114,25 @@ export default function AdjustmentsSection({ creds, data, reload, can }: Section
 
   return (
     <div className="space-y-4">
-      {result.hasAny && <PeriodBar period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />}
+      {/* Sidebar tampil: preset periode ada di sidebar, di konten tinggal tanggal Custom. */}
+      {result.hasAny && (!inSidebar
+        ? <PeriodBar period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />
+        : period === 'custom' && (
+          <div className="flex items-center gap-2 w-full min-w-0">
+            <DateInput value={customFrom} onChange={setCustomFrom} height={36} className="flex-1 min-w-0" />
+            <span className="text-xs whitespace-nowrap shrink-0" style={{ color: 'var(--text-muted)' }}>s/d</span>
+            <DateInput value={customTo} onChange={setCustomTo} height={36} className="flex-1 min-w-0" />
+          </div>
+        ))}
+      <SectionFilterControls inChrome={inSidebar} inSidebar groups={sectionGroups} activeId={filterLabel ? 'f' : 'all'} onSelect={pickSection}
+        selectLabel="Filter opname" activeLabel={filterLabel} />
       <DataList<Adjustment>
         creds={creds} items={items} totalCount={result.hasAny ? Math.max(result.adjustments.length, 1) : 0} getId={a => a.id} noun="dokumen"
         searchText={a => `${a.docNumber} ${a.stallName} ${KIND_LABEL[a.kind]} ${a.items.map(i => `${i.productName} ${i.consignorName}`).join(' ')}`}
-        searchPlaceholder="Cari no. dokumen, lapak, atau produk…" viewKey="consign-adjustments" resetKey={`${stallFilter}|${kindFilter}`}
+        searchPlaceholder="Cari no. dokumen, lapak, atau produk…" viewKey="consign-adjustments" resetKey={`${stallFilter}|${kindFilter}|${from}|${to}`}
         addLabel={can('create') ? 'Opname Stok' : undefined} onAdd={can('create') ? () => setModal('opname') : undefined}
         emptyHint="Opname = hitung stok fisik lalu samakan dengan sistem. Selisih, barang rusak, hilang, atau kadaluarsa dicatat di sini."
-        filters={(
+        filters={inSidebar ? undefined : (
           <>
             <FilterSelect searchable={false} value={kindFilter} onChange={setKindFilter}
               options={[{ value: '', label: 'Semua jenis' }, ...(Object.keys(KIND_LABEL) as Kind[]).map(k => ({ value: k, label: KIND_LABEL[k] }))]} />

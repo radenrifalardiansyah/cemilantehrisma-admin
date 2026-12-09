@@ -144,6 +144,9 @@ export default function DataList<T>(p: Props<T>) {
   const [pageState, setPageState] = useState({ page: 1, key: '' });
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Filter pemanggil berubah (resetKey, termasuk dari sidebar jendela) -> seleksi dikosongkan (pola setState saat render, tanpa kedip).
+  const [selKey, setSelKey] = useState(p.resetKey ?? '');
+  if (selKey !== (p.resetKey ?? '')) { setSelKey(p.resetKey ?? ''); setSelected(new Set()); }
   const [exporting, setExporting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);

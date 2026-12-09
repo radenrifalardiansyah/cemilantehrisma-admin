@@ -23,6 +23,7 @@ import { ListChromeContext, useFinderList } from '@/lib/ListChromeContext';
 import FinderList, { type FinderColumn } from '@/components/FinderList';
 import { WindowSectionsContext, useWindowSections, type SectionIcon } from '@/lib/WindowSectionsContext';
 import SectionFilterControls from '@/components/tabs/SectionFilterControls';
+import { periodSectionGroups, periodTitle } from '@/components/tabs/periodSections';
 
 // Tiga laporan Operasional > Laporan dengan kerangka yang sama: Laporan PO, Laporan GR, Laporan Stok
 // Opname. Data diambil per periode dari /api/reports/* (hanya baris periode itu, bukan seluruh
@@ -52,8 +53,7 @@ const STATUS_ICON: Record<string, SectionIcon> = {
   approved: CircleCheck, dibatalkan: CircleX,
 };
 
-// Mendaftarkan filter status ke sidebar jendela (hanya untuk laporan PO/GR; opname tak punya filter status sehingga komponen ini tidak dipasang
-// dan sidebar jatuh ke daftar menu). Jumlah dari baris periode termuat; tanpa angka selagi memuat atau bila baris mencapai batas server.
+// Mendaftarkan filter status ke sidebar jendela (hanya untuk laporan PO/GR; opname tak punya filter status, ia memakai ReportPeriodSections). Jumlah dari baris periode termuat; tanpa angka selagi memuat atau bila baris mencapai batas server.
 function ReportStatusSections({ kind, statuses, rows, loaded, statusFilter, onPick }: {
   kind: ReportKind; statuses: Record<string, { label: string }>; rows: { status: string }[]; loaded: boolean; statusFilter: string; onPick: (id: string) => void;
 }) {
@@ -68,6 +68,14 @@ function ReportStatusSections({ kind, statuses, rows, loaded, statusFilter, onPi
     ],
     activeId: statusFilter, onSelect: onPick,
     title: statusFilter === 'semua' ? undefined : statuses[statusFilter]?.label,
+  });
+  return null;
+}
+
+// Sidebar Periode untuk Laporan Stok Opname (satu-satunya filter di header-nya selain cari): preset periode, sama dengan pill lama.
+function ReportPeriodSections({ period, onPick }: { period: PeriodKey; onPick: (id: PeriodKey) => void }) {
+  useWindowSections({
+    label: 'Periode Laporan Stok Opname', groups: periodSectionGroups(), activeId: period, onSelect: id => onPick(id as PeriodKey), title: periodTitle(period),
   });
   return null;
 }
@@ -97,6 +105,7 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
   // Sidebar jendela menampung filter status (PO/GR): kontrol header disembunyikan selagi sidebar tampil.
   const sectionsHost = useContext(WindowSectionsContext);
   const statusInSidebar = kind !== 'opname' && !!sectionsHost && sectionsHost.sidebarVisible;
+  const periodInSidebar = kind === 'opname' && !!sectionsHost && sectionsHost.sidebarVisible; // opname: preset periode pindah ke sidebar
 
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState('');
@@ -250,9 +259,10 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
   const statusMap = kind === 'po' ? PO_STATUS : GR_STATUS;
   const pickStatus = (id: string) => { setStatusFilter(id); setPage(1); };
   // Dipasang di indeks pertama Fragment pada kedua return supaya pendaftaran sidebar tidak terputus saat muatan awal selesai.
+  const pickPeriod = (id: PeriodKey) => { setPeriod(id); setPage(1); };
   const sectionsEl = kind !== 'opname'
     ? <ReportStatusSections kind={kind} statuses={statusMap} rows={(data?.rows ?? []) as { status: string }[]} loaded={!loading && data !== null} statusFilter={statusFilter} onPick={pickStatus} />
-    : null;
+    : <ReportPeriodSections period={period} onPick={pickPeriod} />;
   if (!booted) return <>{sectionsEl}<PageLoader /></>;
 
   const isEmptyPeriod = !loading && data !== null && data.rows.length === 0;
@@ -330,8 +340,8 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
         </Tooltip>
       </TopbarPortal>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {PERIOD_OPTIONS.map(p => (
+      {(!periodInSidebar || period === 'custom') && <div className="flex flex-wrap items-center gap-2">
+        {!periodInSidebar && PERIOD_OPTIONS.map(p => (
           <button key={p.id} onClick={() => { setPeriod(p.id); setPage(1); }} className="px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
             style={period === p.id ? { background: 'linear-gradient(135deg,#E8821A,#C96018)', color: 'white' } : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
             {p.label}
@@ -344,7 +354,7 @@ export default function ProcurementReportTab({ creds, kind }: { creds: string; k
             <DateInput value={customTo} onChange={v => { setCustomTo(v); setPage(1); }} height={36} />
           </div>
         )}
-      </div>
+      </div>}
 
       <SectionFilterControls inChrome={inChrome && kind !== 'opname'} inSidebar groups={[]} activeId={statusFilter} onSelect={pickStatus}
         selectLabel="Filter status" activeLabel={statusMap[statusFilter]?.label ?? statusFilter} allId="semua" />

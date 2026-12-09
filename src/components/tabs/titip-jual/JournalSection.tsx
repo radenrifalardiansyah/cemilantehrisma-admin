@@ -9,6 +9,7 @@ import PageLoader from '@/components/PageLoader';
 import { useToast } from '@/components/Toast';
 import { periodRange, type PeriodKey } from '@/lib/period';
 import { WALLET_CATEGORIES, WALLET_CATEGORY_LABEL, WALLET_KIND_LABEL } from '@/lib/stall-wallet';
+import { DateInput } from '@/components/DateTimeInput';
 import PeriodBar from './PeriodBar';
 import DataList, { FinderMain, type ExportCol } from './DataList';
 import { API, Badge, Field, ModalShell, ModalFooter, ErrorBox, StatCard, rupiah, type SectionProps } from './shared';
@@ -28,17 +29,27 @@ async function fetchJournal(creds: string, from: string, to: string, stallId: st
   return r.ok ? await r.json() as Journal : null;
 }
 
-// Jurnal kas dompet lapak: semua pergerakan uang (penjualan, bayar penitip, kas manual, selisih shift)
-// dengan saldo berjalan per lapak, filter periode/lapak/jenis, dan export. Terpisah total dari kas toko.
-export default function JournalSection({ creds, data, reload, can, journalStallId }: SectionProps) {
-  const [journal, setJournal] = useState<Journal | null>(null);
+/** State filter jurnal. Dimiliki WalletOverview (bukan JournalSection) karena sidebar jendela didaftarkan di satu tempat; Klasik tetap sama: filter di toolbar. */
+export function useJournalFilters(initialStallId: string) {
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState(todayKey());
   const [customTo, setCustomTo] = useState(todayKey());
-  const { from, to } = periodRange(period, customFrom, customTo);
-  const [stallFilter, setStallFilter] = useState(journalStallId ?? '');
+  const [stallFilter, setStallFilter] = useState(initialStallId);
   const [kindFilter, setKindFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  /** Kembali ke bawaan (periode bulan ini, tanpa jenis/kategori) untuk lapak tertentu: dipanggil saat jurnal dibuka dari ringkasan. */
+  const reset = (stallId: string) => { setPeriod('month'); setCustomFrom(todayKey()); setCustomTo(todayKey()); setStallFilter(stallId); setKindFilter(''); setCategoryFilter(''); };
+  return { period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo, stallFilter, setStallFilter, kindFilter, setKindFilter, categoryFilter, setCategoryFilter, reset };
+}
+export type JournalFilters = ReturnType<typeof useJournalFilters>;
+
+// Jurnal kas dompet lapak: semua pergerakan uang (penjualan, bayar penitip, kas manual, selisih shift)
+// dengan saldo berjalan per lapak, filter periode/lapak/jenis, dan export. Terpisah total dari kas toko.
+// `inSidebar` = sidebar jendela menampilkan filter Lapak/Jenis/Kategori/Periode; kontrol di konten disembunyikan (kecuali tanggal Custom).
+export default function JournalSection({ creds, data, reload, can, filters, inSidebar }: SectionProps & { filters: JournalFilters; inSidebar: boolean }) {
+  const [journal, setJournal] = useState<Journal | null>(null);
+  const { period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo, stallFilter, setStallFilter, kindFilter, setKindFilter, categoryFilter, setCategoryFilter } = filters;
+  const { from, to } = periodRange(period, customFrom, customTo);
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => { setJournal(await fetchJournal(creds, from, to, stallFilter)); }, [creds, from, to, stallFilter]);
@@ -76,7 +87,15 @@ export default function JournalSection({ creds, data, reload, can, journalStallI
 
   return (
     <div className="space-y-4">
-      <PeriodBar period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />
+      {!inSidebar
+        ? <PeriodBar period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />
+        : period === 'custom' && (
+          <div className="flex items-center gap-2 w-full min-w-0">
+            <DateInput value={customFrom} onChange={setCustomFrom} height={36} className="flex-1 min-w-0" />
+            <span className="text-xs whitespace-nowrap shrink-0" style={{ color: 'var(--text-muted)' }}>s/d</span>
+            <DateInput value={customTo} onChange={setCustomTo} height={36} className="flex-1 min-w-0" />
+          </div>
+        )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard icon={<BookOpen size={16} />} label="Saldo awal periode" value={rupiah(s.openingBalance)} color="var(--text-secondary)" bg="var(--surface-2)" />
@@ -91,7 +110,7 @@ export default function JournalSection({ creds, data, reload, can, journalStallI
         searchPlaceholder="Cari keterangan, lapak, atau petugas…" viewKey="consign-journal" resetKey={`${stallFilter}|${kindFilter}|${categoryFilter}|${from}|${to}`}
         addLabel={can('edit') ? 'Catat Kas' : undefined} onAdd={can('edit') ? () => setAdding(true) : undefined}
         emptyHint="Belum ada pergerakan kas pada periode ini."
-        filters={(
+        filters={inSidebar ? undefined : (
           <>
             <FilterSelect value={stallFilter} onChange={setStallFilter} searchPlaceholder="Cari lapak…"
               options={[{ value: '', label: 'Semua lapak' }, ...data.stalls.map(x => ({ value: x.id, label: x.name }))]} />
