@@ -45,9 +45,10 @@ export default function FinderList<T>({ label, style, rows, rowKey, columns, row
     '--fl-cols-lg': tracks(columns.filter(c => c.hideBelow !== 'lg')),
     '--fl-cols-md': tracks(columns.filter(c => !c.hideBelow)),
   } as CSSProperties;
+  const hasColFooter = columns.some(c => c.footer != null);
   const cls = (c: FinderColumn<T>) => `fl-cell${c.align === 'right' ? ' fl-r' : ''}${c.hideBelow ? ` fl-hide-${c.hideBelow}` : ''}`;
   return (
-    <div className="fl-list" data-style={style} role="table" aria-label={label} aria-rowcount={rows.length + 1} style={vars}>
+    <div className="fl-list" data-style={style} role="table" aria-label={label} aria-rowcount={rows.length + 1 + (hasColFooter || footer ? 1 : 0)} style={vars}>
       <div className="fl-head" role="row">
         {columns.map(c => (
           <div key={c.key} role="columnheader" className={cls(c)}>
@@ -67,7 +68,7 @@ export default function FinderList<T>({ label, style, rows, rowKey, columns, row
           </Fragment>
         );
       })}
-      {columns.some(c => c.footer != null)
+      {hasColFooter
         ? <div className="fl-foot fl-foot-cols" role="row">{columns.map(c => <div key={c.key} role="cell" className={cls(c)}>{c.footer}</div>)}</div>
         : footer && <div className="fl-foot" role="row"><div role="cell">{footer}</div></div>}
     </div>

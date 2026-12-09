@@ -145,7 +145,7 @@ export default function TitipJualTab({ creds, can, mode, journalStallId = '', jo
       <div className="flex-1 overflow-y-auto thin-scrollbar">
         <div className="p-4 lg:p-6 animate-fade-up">
           {mode === 'opname' && <AdjustmentsSection {...props} filters={adjFilters} />}
-          {mode === 'journal' && <WalletOverview {...props} state={journal} />}
+          {mode === 'journal' && <WalletOverview key={journalKey} {...props} state={journal} />}
           {mode === 'main' && sub === 'products' && <ProductsSection {...props} />}
           {mode === 'main' && sub === 'consignors' && <ConsignorsSection {...props} />}
           {mode === 'main' && sub === 'stalls' && <StallsSection {...props} />}

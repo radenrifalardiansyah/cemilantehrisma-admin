@@ -468,8 +468,8 @@ body:has(.dsk-root[data-skin="mac"]) .chat-panel { top: 34px; bottom: auto; righ
 .dsk-win[data-chrome="sidebar"] .fl-row { min-height: 48px; border-bottom: 1px solid var(--border-2); transition: background .12s; }
 .dsk-win[data-chrome="sidebar"] .fl-list > .fl-row:last-child, .dsk-win[data-chrome="sidebar"] .fl-list > :last-child > .fl-row:last-child { border-bottom: 0; }
 .dsk-win[data-chrome="sidebar"] .fl-row[data-alt="true"] { background: transparent; }
-.dsk-win[data-chrome="sidebar"] .fl-foot-cols { display: grid; grid-template-columns: var(--fl-cols); align-items: center; column-gap: 8px; padding: 8px 10px; }
 .dsk-win[data-chrome="sidebar"] .fl-foot { padding: 10px; border-top: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.dsk-win[data-chrome="sidebar"] .fl-foot-cols { display: grid; grid-template-columns: var(--fl-cols); align-items: center; column-gap: 8px; padding: 8px 10px; }
 .dsk-win[data-chrome="sidebar"] .fl-list > .fl-row:has(+ .fl-foot), .dsk-win[data-chrome="sidebar"] .fl-list > .fl-detail:has(+ .fl-foot) { border-bottom: 0; }
 .dsk-win[data-chrome="sidebar"] .fl-row:hover { background: var(--border-2); }
 .dsk-win[data-chrome="sidebar"] .fl-row[data-edge="true"] { box-shadow: inset 3px 0 0 var(--fl-edge); }

@@ -349,17 +349,24 @@ export default function ModulesTab({ creds, can, onChanged }: ModulesTabProps) {
     const idx    = modules.findIndex(x => x.id === m.id);
     const target = idx + dir;
     if (idx === -1 || target < 0 || target >= modules.length) return;
+    const prev = modules;
     const next = modules.slice();
     [next[idx], next[target]] = [next[target], next[idx]];
-    setModules(next);
+    setModules(next.map((mm, i) => ({ ...mm, order: i })));   // kolom Urut ikut urutan baru
     setReordering(true);
-    const rr = await fetch('/api/modules/reorder', {
-      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orders: next.map((mm, i) => ({ id: mm.id, order: i })) }),
-    });
-    if (rr.ok) bumpData('menus', 'modules-tab');
-    onChanged?.();
-    setReordering(false);
+    try {
+      const rr = await fetch('/api/modules/reorder', {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orders: next.map((mm, i) => ({ id: mm.id, order: i })) }),
+      });
+      if (rr.ok) bumpData('menus', 'modules-tab');
+      else setModules(prev);   // server menolak: kembali ke urutan semula
+      onChanged?.();
+    } catch {
+      setModules(prev);        // jaringan gagal
+    } finally {
+      setReordering(false);
+    }
   };
 
   const togglePageAll = () => {
