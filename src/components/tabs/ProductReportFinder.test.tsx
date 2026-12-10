@@ -41,7 +41,7 @@ describe('Laporan Produk: daftar Finder/Explorer', () => {
   it('lebar sempit: nama, kategori, qty, gratis, kanal, omzet dan laba tanpa sel fl-hide-*; baris total tampil', async () => {
     await kit.show(tab, L);
     const v = narrowText(document.querySelector('.fl-row')!);
-    for (const x of ['Teh Melati', 'Teh', '6', '+1 gratis', 'K3', 'O2', 'M1', 'Rp', 'Laba']) expect(v).toContain(x);
+    for (const x of ['Teh Melati', 'Teh', '6', '+1 gratis', 'Kasir 3', 'Online 2', 'Mitra 1', 'Rp', 'Laba']) expect(v).toContain(x);
   });
   it('total di FOOTER dalam .fl-list (bukan teks lepas); Klasik tetap punya baris total lama', async () => {
     await kit.show(tab, L);

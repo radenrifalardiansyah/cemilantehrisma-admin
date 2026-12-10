@@ -500,13 +500,13 @@ export default function ProductReportTab({ creds, can, canWallet, isSuperAdmin }
         </div>
       );
     } },
-    { key: 'qty', header: 'Qty', width: '100px', align: 'right', footer: <span className="tabular font-extrabold" style={{ color: 'var(--accent)' }}>{footerTotals.qtyTotal}</span>, cell: p => (
+    { key: 'qty', header: 'Qty', width: '170px', align: 'right', footer: <span className="tabular font-extrabold" style={{ color: 'var(--accent)' }}>{footerTotals.qtyTotal}</span>, cell: p => (
       <div className="min-w-0">
         <span className="block truncate tabular">
           <span className="font-extrabold" style={{ color: 'var(--accent)' }}>{p.qtyTotal}</span>
           {p.qtyFree > 0 && <span className="text-[11px]" style={docSub}> +{p.qtyFree} gratis</span>}
         </span>
-        <span className="text-[11px] tabular block truncate" style={docSub} title={`Kasir ${p.qtyPos} · Online ${p.qtyOnline} · Mitra ${p.qtyConsignment}`}>K{p.qtyPos} · O{p.qtyOnline} · M{p.qtyConsignment}</span>
+        <span className="text-[11px] tabular block" style={docSub}>Kasir {p.qtyPos} · Online {p.qtyOnline} · Mitra {p.qtyConsignment}</span>
       </div>
     ) },
     { key: 'hpp', header: 'HPP/pcs', width: '104px', align: 'right', hideBelow: 'lg', cell: p => <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{formatRp(hppPerPcs(p.cogs, p.qtyTotal, p.qtyFree))}</span> },
