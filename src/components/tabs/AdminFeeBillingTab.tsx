@@ -209,7 +209,7 @@ export default function AdminFeeBillingTab({ creds }: { creds: string }) {
         </div>
       )}
 
-      {totalOutstanding > 0 && paymentInfo && (paymentInfo.bankName || paymentInfo.accountNumber) && (
+      {!(inChrome && statusFilter === 'paid') && totalOutstanding > 0 && paymentInfo && (paymentInfo.bankName || paymentInfo.accountNumber) && (
         <div className="card p-4 flex items-center gap-3 flex-wrap" style={{ border: '1px solid var(--success)' }}>
           <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>
             <Building2 size={16} />

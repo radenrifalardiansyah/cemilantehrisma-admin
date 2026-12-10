@@ -14,13 +14,15 @@ const INV = (o: Record<string, unknown>) => ({ id: 'i', invoiceNo: 'INV', period
 
 let kit: Kit;
 let invoices: unknown[] = [];
+let paymentInfo: Record<string, string> | null = null;
 const posts: { url: string; method?: string }[] = [];
 beforeEach(() => {
-  posts.length = 0;
+  posts.length = 0; paymentInfo = null;
   kit = setupKit({ '/api/settings': { settings: {} }, '/api/admin-fee/payment-info': {} });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url).split('?')[0];
     if (init?.method === 'POST') { posts.push({ url: path, method: init.method }); return { ok: true, json: async () => ({}) }; }
+    if (path === '/api/admin-fee/payment-info') return { ok: true, json: async () => (paymentInfo ? { paymentInfo } : {}) };
     if (path === '/api/admin-fee/invoices') return { ok: true, json: async () => ({ invoices }) };
     return { ok: true, json: async () => ({}) };
   }));
@@ -105,5 +107,21 @@ describe('Tagihan Admin Fee: jalur uang tidak berubah oleh filter', () => {
     await click(sec('paid'));
     expect(document.body.textContent).not.toContain('Total sudah dibayar');
     expect(document.body.textContent).not.toContain('Total belum dibayar');
+  });
+  it('kartu "Transfer Biaya Admin ke" tampil di Semua/Belum Dibayar tetapi disembunyikan di filter Lunas (hanya jendela chrome)', async () => {
+    paymentInfo = { bankName: 'BCA', accountNumber: '123456', accountHolder: 'PT Contoh' };
+    invoices = [INV({ id: 'a' }), INV({ id: 'b', status: 'paid', totalFee: 250000 })];
+    await show();
+    expect(document.body.textContent).toContain('Transfer Biaya Admin ke');
+    await click(sec('paid'));
+    expect(document.body.textContent).not.toContain('Transfer Biaya Admin ke');
+    await click(sec('invoiced'));
+    expect(document.body.textContent).toContain('Transfer Biaya Admin ke');
+  });
+  it('Klasik (tanpa chrome): kartu Transfer tetap tampil selama ada tagihan belum dibayar', async () => {
+    paymentInfo = { bankName: 'BCA', accountNumber: '123456', accountHolder: 'PT Contoh' };
+    invoices = [INV({ id: 'a' })];
+    await show({ chrome: false });
+    expect(document.body.textContent).toContain('Transfer Biaya Admin ke');
   });
 });
