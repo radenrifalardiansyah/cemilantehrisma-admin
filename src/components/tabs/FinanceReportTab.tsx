@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { useWindowSections } from '@/lib/WindowSectionsContext';
+import { periodSectionGroups, periodTitle } from '@/components/tabs/periodSections';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import ExcelJS from 'exceljs';
 import { pdf } from '@react-pdf/renderer';
@@ -853,11 +854,16 @@ export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string
   // `booted` mencegah loader penuh menutup filter saat periode diganti (itu cukup loader di area konten).
   const [booted, setBooted] = useState(false);
   useEffect(() => { if (!loading) setBooted(true); }, [loading]);
-  // Sidebar jendela: Laba Rugi / Jurnal Kas (tanpa angka). onSelect = setSubView seperti tombol. Dipanggil sebelum early return.
+  // Sidebar jendela: Laba Rugi / Jurnal Kas (tanpa angka) + grup Periode (sama seperti Laporan Produk). onSelect = setSubView / setPeriod seperti tombolnya.
+  // Id sub-view dan id periode tidak bentrok. Tanggal kustom tetap di konten. Dipanggil sebelum early return.
+  const periodIds: ReadonlySet<string> = new Set(PERIOD_OPTIONS.map(p => p.id));
+  const subViewLabel = FIN_SUB_VIEWS.find(t => t.id === subView)?.label;
   const sections = useWindowSections({
     label: 'Sub-menu Laporan Keuangan',
-    groups: [{ id: 'laporan', items: FIN_SUB_VIEWS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon })) }],
-    activeId: subView, onSelect: id => setSubView(id as 'laba-rugi' | 'jurnal'), title: FIN_SUB_VIEWS.find(t => t.id === subView)?.label,
+    groups: [{ id: 'laporan', items: FIN_SUB_VIEWS.map(t => ({ id: t.id, label: t.label, Icon: t.Icon })) }, ...periodSectionGroups()],
+    activeId: subView, activeIds: [subView, period],
+    onSelect: id => { if (periodIds.has(id)) setPeriod(id as PeriodKey); else setSubView(id as 'laba-rugi' | 'jurnal'); },
+    title: `${subViewLabel ?? ''} · ${periodTitle(period) ?? ''}`,
   });
 
   if (!booted) return <PageLoader />;
@@ -949,8 +955,8 @@ export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string
       )}
 
       {/* Pemilih periode */}
-      <div className="flex flex-wrap items-center gap-2">
-        {PERIOD_OPTIONS.map(p => (
+      {(!sections.inSidebar || period === 'custom') && <div className="flex flex-wrap items-center gap-2">
+        {!sections.inSidebar && PERIOD_OPTIONS.map(p => (
           <button key={p.id} onClick={() => setPeriod(p.id)}
             className="px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
             style={period === p.id ? { background: 'linear-gradient(135deg,#E8821A,#C96018)', color: 'white' } : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
@@ -964,7 +970,7 @@ export default function FinanceReportTab({ creds, onOpenOrder }: { creds: string
             <DateInput value={customTo} onChange={setCustomTo} height={36} />
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Sub-view switcher (di sidebar jendela bila tampil) */}
       {!sections.inSidebar && (

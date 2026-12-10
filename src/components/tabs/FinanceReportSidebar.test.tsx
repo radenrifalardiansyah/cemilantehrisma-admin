@@ -53,20 +53,21 @@ const LABEL = 'Laporan Keuangan'; const NAV = 'Sub-menu Laporan Keuangan';
 const IDS = ['laba-rugi', 'jurnal'];
 const NAMES = ['Laba Rugi', 'Jurnal Kas'];
 const SECOND = 1;
+const PERIODS = ['Hari Ini', '7 Hari', '30 Hari', 'Bulan Ini', 'Tahun Ini', 'Custom'];
 const ui = () => <FinanceReportTab creds="x" />;
 
 describe('Laporan Keuangan: sub-tab di sidebar jendela', () => {
   it('sidebar berisi sub-tab, pill tersembunyi, klik mengganti sub-tab dan judul', async () => {
     await show(ui(), LABEL);
-    expect(labels(NAV)).toEqual(NAMES);
+    expect(labels(NAV)).toEqual([...NAMES, ...PERIODS]);
     expect(counts(NAV)).toBe(0);
     expect(pills(NAMES[SECOND])).toHaveLength(0);
     expect(sec(IDS[0]).getAttribute('aria-current')).toBe('true');
-    expect(title()).toBe(`${LABEL} / ${NAMES[0]}`);
+    expect(title()).toBe(`${LABEL} / ${NAMES[0]} · Bulan Ini`);
     await click(sec(IDS[SECOND]));
     expect(sec(IDS[SECOND]).getAttribute('aria-current')).toBe('true');
     expect(sec(IDS[0]).getAttribute('aria-current')).toBeNull();
-    expect(title()).toBe(`${LABEL} / ${NAMES[SECOND]}`);
+    expect(title()).toBe(`${LABEL} / ${NAMES[SECOND]} · Bulan Ini`);
   });
   it('Klasik: pill tampil, tanpa sidebar isi', async () => {
     await show(ui(), LABEL, { chrome: false });
@@ -79,5 +80,32 @@ describe('Laporan Keuangan: sub-tab di sidebar jendela', () => {
     expect(pills(NAMES[SECOND])).toHaveLength(1);
     await click(pills(NAMES[SECOND])[0]);
     expect((pills(NAMES[SECOND])[0].className + pills(NAMES[SECOND])[0].getAttribute('style')).match(/active|white|surface\)/)).toBeTruthy();
+  });
+  it('grup Periode di sidebar (sama seperti Laporan Produk): pill periode tersembunyi, memilih mengganti periode, sub-tab tetap', async () => {
+    await show(ui(), LABEL);
+    expect(pills('7 Hari')).toHaveLength(0);                         // pill periode di konten hanya saat sidebar tidak tampil
+    expect(sec('month').getAttribute('aria-current')).toBe('true');
+    expect(sec('laba-rugi').getAttribute('aria-current')).toBe('true'); // sub-tab dan periode aktif bersamaan
+    await click(sec('7d'));
+    expect(sec('7d').getAttribute('aria-current')).toBe('true');
+    expect(sec('month').getAttribute('aria-current')).toBeNull();
+    expect(sec('laba-rugi').getAttribute('aria-current')).toBe('true');
+    expect(title()).toBe(`${LABEL} / Laba Rugi · 7 Hari`);
+  });
+  it('Custom: input tanggal tetap tampil di konten walau sidebar ada', async () => {
+    await show(ui(), LABEL);
+    await click(sec('custom'));
+    expect(title()).toBe(`${LABEL} / Laba Rugi · Custom`);
+    expect(document.body.textContent).toContain('s/d');
+  });
+  it('Klasik: pill periode tampil seperti semula', async () => {
+    await show(ui(), LABEL, { chrome: false });
+    expect(pills('7 Hari').length).toBeGreaterThan(0);
+  });
+  it('sidebar tersembunyi (sempit): pill periode tampil lagi dan bisa dipakai', async () => {
+    await show(ui(), LABEL, { width: 600 });
+    expect(pills('7 Hari')).toHaveLength(1);
+    await click(pills('7 Hari')[0]);
+    expect(pills('7 Hari')).toHaveLength(1);
   });
 });
