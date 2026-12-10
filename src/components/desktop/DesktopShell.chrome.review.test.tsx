@@ -7,6 +7,7 @@ import DesktopShell, { type DesktopActions } from './DesktopShell';
 import { useWindowManager } from './use-window-manager';
 import type { DesktopGroup, DesktopItem } from './types';
 import { DEFAULT_APPEARANCE } from '@/lib/appearance';
+import { SECTIONS_GRACE_MS } from './section-tabs';
 
 vi.mock('next/image', () => ({ default: () => null }));
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,14 +41,17 @@ beforeEach(() => {
   HTMLElement.prototype.getClientRects = function () { return [{}] as unknown as DOMRectList; };
   if (!window.matchMedia) window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; });
+afterEach(() => { vi.useRealTimers(); act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; });
 
 describe('DesktopShell: sidebar jendela memakai onPickMenu terbaru', () => {
   it('setelah prop onPickMenu berganti, klik sidebar memanggil handler yang baru (bukan yang lama)', () => {
+    vi.useFakeTimers();
     const lama = vi.fn(); const baru = vi.fn();
     act(() => root.render(<Harness onPick={lama} />));
     act(() => root.render(<Harness onPick={lama} nonce={1} />));
     act(() => root.render(<Harness onPick={baru} nonce={1} />));
+    // Konten contoh ('menus' di sini = <div> biasa) tidak mendaftar sidebar: setelah masa tunggu sidebar jatuh ke daftar menu.
+    act(() => { vi.advanceTimersByTime(SECTIONS_GRACE_MS + 10); });
     act(() => { document.querySelector<HTMLElement>('.dsk-win nav [data-menu-tab="orders"]')!.click(); });
     expect(baru).toHaveBeenCalledTimes(1);
     expect(lama).not.toHaveBeenCalled();

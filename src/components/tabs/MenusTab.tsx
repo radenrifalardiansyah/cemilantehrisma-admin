@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
 import EmptyAddCard from '../EmptyAddCard';
-import { ListTree, Plus, Pencil, Trash2, X, Check, Loader2, ChevronUp, ChevronDown, EyeOff, CornerDownRight } from 'lucide-react';
+import { Boxes, ListTree, Plus, Pencil, Trash2, X, Check, Loader2, ChevronUp, ChevronDown, EyeOff, CornerDownRight } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import Tooltip from '@/components/Tooltip';
@@ -12,6 +12,7 @@ import SearchableSelect from '@/components/SearchableSelect';
 import { resolveIcon } from '@/lib/icon-registry';
 import { FEATURE_KEYS } from '@/lib/permissions';
 import type { ModuleDoc, MenuDoc, Action } from '@/types/rbac';
+import { useWindowSections, type SectionGroup } from '@/lib/WindowSectionsContext';
 import PageLoader from '@/components/PageLoader';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
@@ -262,10 +263,23 @@ export default function MenusTab({ creds, can, onChanged }: MenusTabProps) {
     );
   };
 
+  // Isi menu di sidebar jendela: satu item per Modul (jumlah menu), klik = lompat ke kartu modulnya. Murni navigasi; dipanggil tanpa syarat sebelum return awal.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [activeMod, setActiveMod] = useState('');
+  const sectionGroups: SectionGroup[] = [{ id: 'modul', label: 'Modul', items: modules.map(mod => ({ id: mod.id, label: mod.name, Icon: Boxes, count: menus.filter(m => m.moduleId === mod.id).length })) }];
+  const jumpTo = (id: string) => {
+    setActiveMod(id);
+    const el = rootRef.current?.querySelector<HTMLElement>(`[data-menu-mod="${id}"]`);
+    if (!el) return;
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  };
+  useWindowSections({ label: 'Modul Struktur Menu', groups: sectionGroups, activeId: activeMod || modules[0]?.id || '', onSelect: jumpTo });
+
   if (loading) return <PageLoader />;
 
   return (
-    <div className="p-4 lg:p-6 space-y-5">
+    <div ref={rootRef} className="p-4 lg:p-6 space-y-5">
       <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
         Struktur menu sidebar — label, ikon, urutan, dan pengelompokan sepenuhnya dapat diatur. Setiap menu mengarah ke satu screen aplikasi yang sudah ada.
       </p>
@@ -273,7 +287,7 @@ export default function MenusTab({ creds, can, onChanged }: MenusTabProps) {
       {modules.map(mod => {
         const tops = topOf(mod.id);
         return (
-          <div key={mod.id} className="card overflow-hidden" style={{ borderColor: 'var(--border-2)', opacity: mod.isActive ? 1 : 0.6 }}>
+          <div key={mod.id} data-menu-mod={mod.id} className="card overflow-hidden" style={{ borderColor: 'var(--border-2)', opacity: mod.isActive ? 1 : 0.6, scrollMarginTop: 8 }}>
             <div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: '1px solid var(--border-2)', background: 'var(--surface-2)' }}>
               <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>{mod.name}</p>
               {can('create') && (
