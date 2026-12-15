@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  availableForSource, validatePriveAmount, matchSourceFilter, splitAssignable, sourceLabel,
+  availableForSource, validatePriveAmount, matchSourceFilter, splitAssignable, sourceLabel, summarizeSources,
 } from './capital-ui';
 
 describe('availableForSource', () => {
@@ -50,5 +50,20 @@ describe('splitAssignable & sourceLabel', () => {
     expect(sourceLabel({ isAdjustment: true })).toBe('–');
     expect(sourceLabel({ sourceName: null })).toBe('Tanpa sumber');
     expect(sourceLabel({ sourceName: 'X' })).toBe('X');
+  });
+});
+
+describe('summarizeSources', () => {
+  const sources = [{ modal: 1685000, prive: 685000 }, { modal: 649735, prive: 453466 }];
+  it('total dipinjam, dikembalikan, sisa; tanpa penyesuaian net = sisa', () =>
+    expect(summarizeSources(sources, [])).toEqual({ borrowed: 2334735, returned: 1138466, remaining: 1196269, adjustment: 0, adjustmentCount: 0, net: 1196269 }));
+  it('hanya penyesuaian tanpa sumber yang dihitung (modal +, prive -)', () => {
+    const r = summarizeSources(sources, [
+      { type: 'modal', amount: 500, isAdjustment: true, sourceId: null },
+      { type: 'prive', amount: 200, isAdjustment: true, sourceId: null },
+      { type: 'modal', amount: 999, isAdjustment: true, sourceId: 's1' },
+      { type: 'modal', amount: 999, sourceId: null },
+    ]);
+    expect([r.adjustment, r.adjustmentCount, r.net]).toEqual([300, 2, 1196569]);
   });
 });

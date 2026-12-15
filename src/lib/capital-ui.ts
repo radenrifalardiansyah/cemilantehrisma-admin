@@ -56,3 +56,14 @@ export function splitAssignable(entries: { id: string; isAdjustment?: boolean }[
 /** Label sumber untuk ekspor. */
 export const sourceLabel = (e: { sourceName?: string | null; isAdjustment?: boolean }) =>
   e.isAdjustment && !e.sourceName ? '–' : (e.sourceName || 'Tanpa sumber');
+
+/** Total Sumber Modal. `adjustment` = penyesuaian tanpa sumber ("Nolkan Saldo"; modal +, prive -), yang tidak
+ *  masuk sumber mana pun; `net` = sisa semua sumber + penyesuaian = Saldo Modal Bersih. */
+export function summarizeSources(sources: Pick<CapitalSourceSummary, 'modal' | 'prive'>[], entries: EntryLike[]) {
+  const borrowed = sources.reduce((s, x) => s + x.modal, 0);
+  const returned = sources.reduce((s, x) => s + x.prive, 0);
+  const adj = entries.filter(e => e.isAdjustment && !e.sourceId);
+  const adjustment = adj.reduce((s, e) => s + (e.type === 'modal' ? e.amount : -e.amount), 0);
+  const remaining = borrowed - returned;
+  return { borrowed, returned, remaining, adjustment, adjustmentCount: adj.length, net: remaining + adjustment };
+}

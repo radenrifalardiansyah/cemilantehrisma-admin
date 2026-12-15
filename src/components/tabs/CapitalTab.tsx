@@ -40,7 +40,7 @@ import SectionFilterControls from '@/components/tabs/SectionFilterControls';
 import type { Action } from '@/types/rbac';
 import {
   ALL_FILTER, availableForSource, filterKeyOf, matchSourceFilter,
-  splitAssignable, sourceLabel, validatePriveAmount, type CapitalSourceSummary,
+  splitAssignable, sourceLabel, validatePriveAmount, type CapitalSourceSummary, summarizeSources
 } from '@/lib/capital-ui';
 
 
@@ -417,6 +417,7 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
   const totalModal = entries.filter(e => e.type === 'modal').reduce((s, e) => s + e.amount, 0);
   const totalPrive = entries.filter(e => e.type === 'prive').reduce((s, e) => s + e.amount, 0);
   const saldoModal = totalModal - totalPrive;
+  const sourceTotals = summarizeSources(sources, entries);
 
   // Catatan penyeimbang tanpa dompet (walletId: null) — computeWalletBalance hanya menjumlahkan
   // entri yang wallet_id-nya cocok dengan dompet tertentu, jadi entri tanpa dompet tidak pernah
@@ -755,10 +756,10 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
                     </div>
                     <p className="text-lg font-extrabold tabular leading-none mt-2" style={{ color: minus ? 'var(--danger)' : 'var(--text-primary)' }}>
                       {formatRp(src.remaining)}
-                      <span className="text-[11px] font-medium ml-1.5" style={{ color: 'var(--text-muted)' }}>{minus ? 'sisa (minus)' : 'sisa'}</span>
+                      <span className="text-[11px] font-medium ml-1.5" style={{ color: 'var(--text-muted)' }}>{minus ? 'sisa (minus)' : 'sisa'} dari {formatRp(src.modal)}</span>
                     </p>
                     <div className="flex items-center gap-3 mt-2 text-[11px] tabular flex-wrap" style={{ color: 'var(--text-muted)' }}>
-                      <span>Masuk <b style={{ color: 'var(--success)' }}>{formatRp(src.modal)}</b></span>
+                      <span>Total dipinjam <b style={{ color: 'var(--success)' }}>{formatRp(src.modal)}</b></span>
                       <span>Dikembalikan <b style={{ color: 'var(--danger)' }}>{formatRp(src.prive)}</b></span>
                     </div>
                     {none && (
@@ -770,6 +771,22 @@ export default function CapitalTab({ creds, can = () => true }: { creds: string;
                 );
               })}
             </div>
+            <dl aria-label="Total sumber modal" className="card p-4 space-y-2 text-xs tabular" style={{ color: 'var(--text-muted)' }}>
+              {[
+                { label: 'Total dipinjam (semua sumber)', val: formatRp(sourceTotals.borrowed), color: 'var(--success)' },
+                { label: 'Sudah dikembalikan', val: formatRp(sourceTotals.returned), color: 'var(--danger)' },
+                { label: 'Sisa belum dikembalikan', val: formatRp(sourceTotals.remaining), color: 'var(--text-primary)' },
+                { label: `Penyesuaian tanpa sumber (${sourceTotals.adjustmentCount} catatan)`, val: formatRp(sourceTotals.adjustment), color: sourceTotals.adjustment ? 'var(--warning)' : 'var(--text-muted)' },
+              ].map(t => (
+                <div key={t.label} className="flex items-center justify-between gap-3">
+                  <dt>{t.label}</dt><dd className="font-bold flex-shrink-0" style={{ color: t.color }}>{t.val}</dd>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-3 pt-2" style={{ borderTop: '1px solid var(--border-2)' }}>
+                <dt className="font-bold" style={{ color: 'var(--text-primary)' }}>Saldo Modal Bersih (sisa + penyesuaian)</dt>
+                <dd className="font-extrabold flex-shrink-0" style={{ color: 'var(--accent)' }}>{formatRp(sourceTotals.net)}</dd>
+              </div>
+            </dl>
             <Pagination total={sources.length} safePage={srcSafePage} totalPages={srcTotalPages} pageSize={srcPageSize} unit="sumber"
               onPageSize={n => { setSrcPageSize(n); setSrcPage(1); }} onGoPage={n => setSrcPage(Math.max(1, Math.min(n, srcTotalPages)))} />
             </div>

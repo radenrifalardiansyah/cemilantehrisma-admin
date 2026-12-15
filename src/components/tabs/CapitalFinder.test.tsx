@@ -100,3 +100,19 @@ describe('Modal & Prive: daftar Finder/Explorer', () => {
     expect(boxes().every(b => !b.hasAttribute('aria-label'))).toBe(true);
   });
 });
+
+describe('Modal & Prive: total Sumber Modal', () => {
+  it('menampilkan dipinjam, dikembalikan, sisa, penyesuaian tanpa sumber, dan saldo', async () => {
+    kit.cleanup();
+    kit = setupKit({
+      '/api/capital': { entries: [en('m', 'modal', 900000, '', 's1'), en('p', 'prive', 300000, '', 's1'), { ...en('a', 'modal', 50000, '', null), isAdjustment: true }] },
+      '/api/capital-sources': { sources: [{ ...src('s1', 'Sumber s1'), modal: 900000, prive: 300000, remaining: 600000 }] },
+      '/api/wallets': { wallets: [] },
+    });
+    await kit.show(tab, L);
+    const rows = [...document.querySelectorAll('dl[aria-label="Total sumber modal"] > div')].map(d => d.textContent!.replace(/\s/g, ''));
+    expect(rows).toHaveLength(5);
+    ['900.000', '300.000', '600.000', '50.000', '650.000'].forEach((v, i) => expect(rows[i]).toMatch(new RegExp(`Rp${v.replace('.', '\\.')}$`)));
+    expect(rows[3]).toContain('Penyesuaiantanpasumber(1catatan)');
+  });
+});
