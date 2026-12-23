@@ -290,8 +290,15 @@ function detectLocationColumn(header: string): LocationTemplateKey | null {
   return null;
 }
 
-interface LocationStats { totalKirim: number; totalSold: number; totalRetur: number; totalReject: number; totalRevenue: number }
-const EMPTY_LOCATION_STATS: LocationStats = { totalKirim: 0, totalSold: 0, totalRetur: 0, totalReject: 0, totalRevenue: 0 };
+interface LocationStats {
+  totalKirim: number; totalSold: number; totalRetur: number; totalReject: number; totalRevenue: number;
+  // Kirim Stok berstatus DRAFT (belum di-approve, belum mengubah stok) — SEMUA draft yang masih menunggu,
+  // tidak mengikuti filter periode, supaya draft lama tidak terlewat. Tidak ikut Dikirim/Selisih/%.
+  draftCount: number; draftQty: number; draftValue: number;
+}
+const EMPTY_LOCATION_STATS: LocationStats = { totalKirim: 0, totalSold: 0, totalRetur: 0, totalReject: 0, totalRevenue: 0, draftCount: 0, draftQty: 0, draftValue: 0 };
+// Batas baca draft untuk ringkasan per lokasi (draft biasanya sedikit; di atas ini angka bisa kurang).
+const LOCATION_DRAFT_LIMIT = 1000;
 
 // Filter periode untuk statistik lokasi (sama seperti di tab Laporan).
 type LocationPeriodKey = 'today' | '7d' | '30d' | 'month' | 'year' | 'custom';
@@ -361,6 +368,18 @@ function LocationStatTiles({ stockQty, stockValue, stats, dense = false, fluid =
         <p className={tileLabelCls} style={{ color: 'var(--text-muted)' }}>Jual/Retur/Reject</p>
         <p className={tileValueCls} style={{ color: 'var(--text-primary)' }}>{stats.totalSold} / {stats.totalRetur} / {stats.totalReject}</p>
       </div>
+      {stats.draftCount > 0 && (
+        <div className="col-span-full flex items-center justify-between gap-2 flex-wrap px-3 py-1.5 rounded-lg min-w-0"
+          style={{ background: 'var(--accent-bg)', border: '1px dashed var(--accent-border)' }}
+          title="Kirim Stok berstatus Draft (semua tanggal) — belum mengubah stok dan belum dihitung di Dikirim/Selisih sampai di-approve.">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold min-w-0" style={{ color: 'var(--accent-dark)' }}>
+            <Clock size={11} className="flex-shrink-0" /> Draft kirim belum di-approve · {stats.draftCount} dokumen
+          </span>
+          <span className="text-xs font-bold tabular whitespace-nowrap" style={{ color: 'var(--accent-dark)' }}>
+            {stats.draftQty} pcs · {formatRp(stats.draftValue)}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -519,14 +538,24 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const loadLocationStats = async (ls: ConsignmentLocation[]) => {
     const { from, to } = locationPeriodRange(locationPeriod, locationCustomFrom, locationCustomTo);
     const qs = `from=${from}&to=${to}`;
-    const [sr, rr] = await Promise.all([
+    const [sr, rr, dr] = await Promise.all([
       fetch(`${API}/api/consignment/send?${qs}`, { headers }),
       fetch(`${API}/api/consignment/recap?${qs}`, { headers }),
+      // Draft tanpa batas tanggal: yang masih menunggu approve tetap tampil walau dibuat di luar periode.
+      fetch(`${API}/api/consignment/send?status=draft&limit=${LOCATION_DRAFT_LIMIT}`, { headers }),
     ]);
     const sendData  = sr.ok ? (await sr.json() as { shipments: Shipment[] }).shipments : [];
     const recapData = rr.ok ? (await rr.json() as { recaps: Recap[] }).recaps : [];
+    const draftData = dr.ok ? (await dr.json() as { shipments: Shipment[] }).shipments : [];
     const stats: Record<string, LocationStats> = {};
     for (const l of ls) stats[l.id] = { ...EMPTY_LOCATION_STATS };
+    for (const s of draftData) {
+      if (shipmentStatusOf(s) !== 'draft' || !s.locationId || !stats[s.locationId]) continue;
+      const st = stats[s.locationId];
+      st.draftCount += 1;
+      st.draftQty   += s.items.reduce((q, it) => q + it.qty, 0);
+      st.draftValue += s.items.reduce((v, it) => v + it.subtotal, 0);
+    }
     for (const s of approvedShipments(sendData)) {
       if (!s.locationId || !stats[s.locationId]) continue;
       stats[s.locationId].totalKirim += s.items.reduce((ss, it) => ss + it.subtotal, 0);
@@ -1428,7 +1457,8 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
       bumpMitra();
       toast.success('Pengiriman ditolak.');
       setRejectTarget(null); setRejectReason('');
-      await loadShipments();
+      // Draft berkurang → ringkasan draft di tab Lokasi ikut diperbarui.
+      await Promise.all([loadShipments(), loadLocationStats(locations)]);
     } catch {
       toast.error('Gagal menolak pengiriman — periksa koneksi internet.');
     } finally {
