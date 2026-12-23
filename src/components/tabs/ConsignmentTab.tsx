@@ -1046,6 +1046,22 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const [sendNote,       setSendNote]       = useState('');
   const [sendSeq,        setSendSeq]        = useState(''); // urutan pengiriman (opsional) untuk WA Rencana Kirim
   const [sendExtraCosts, setSendExtraCosts] = useState<ExtraCostRow[]>([]);
+  // Stok per produk di gudang asal terpilih (panduan di form; validasi sebenarnya saat approve). null = belum dimuat.
+  // Disimpan bersama warehouseId-nya: ganti gudang / buka ulang form langsung jatuh ke "memuat" tanpa setState di effect.
+  const [sendWsLoaded, setSendWsLoaded] = useState<{ warehouseId: string; n: number; stocks: Record<string, number> } | null>(null);
+  const [sendWsReq, setSendWsReq] = useState(0); // naik tiap form dibuka → stok dimuat ulang (angka terkini)
+  const sendWsStock = showSendForm && sendWarehouseId && sendWsLoaded?.warehouseId === sendWarehouseId && sendWsLoaded.n === sendWsReq
+    ? sendWsLoaded.stocks : null;
+  useEffect(() => {
+    if (!showSendForm || !sendWarehouseId) return;
+    let cancelled = false;
+    const n = sendWsReq;
+    fetch(`${API}/api/consignment/warehouse-stock?warehouseId=${encodeURIComponent(sendWarehouseId)}`, { headers })
+      .then(r => r.ok ? r.json() as Promise<{ stocks: { productId: string; stockQty: number }[] }> : null)
+      .then(d => { if (!cancelled && d) setSendWsLoaded({ warehouseId: sendWarehouseId, n, stocks: Object.fromEntries(d.stocks.map(x => [x.productId, x.stockQty])) }); })
+      .catch(() => { /* info saja — gagal muat tidak menghalangi input */ });
+    return () => { cancelled = true; };
+  }, [showSendForm, sendWarehouseId, sendWsReq]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sendDate,       setSendDate]       = useState(() => toLocalDateTimeInput(new Date()));
   const [sending,        setSending]        = useState(false);
   const [shipments,        setShipments]        = useState<Shipment[]>([]);
@@ -1125,6 +1141,27 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     ? [...walletOptions, { value: current, label: `${wallets.find(w => w.id === current)?.name ?? 'Dompet'} (nonaktif)`, sublabel: undefined }]
     : walletOptions;
 
+  // Stok tersedia untuk dikirim per produk = min(stok gudang asal, stok toko) — dua-duanya divalidasi saat approve.
+  // Edit pengiriman APPROVED: stoknya sudah terpotong oleh pengiriman ini, jadi qty lamanya dikembalikan dulu.
+  const sendAvailableOf = (productId: string): { available: number; wsQty: number; limitedByStore: boolean } | null => {
+    if (!sendWsStock) return null;
+    const editedApproved = editingShipment && shipmentStatusOf(editingShipment) === 'approved';
+    const oldQty = editedApproved ? editingShipment.items.filter(it => it.productId === productId).reduce((q, it) => q + it.qty, 0) : 0;
+    const wsQty = (sendWsStock[productId] ?? 0) + (editedApproved && editingShipment.warehouseId === sendWarehouseId ? oldQty : 0);
+    const storeQty = products.find(p => p.id === productId)?.stockQty;
+    const store = storeQty == null ? Infinity : storeQty + oldQty;
+    return { available: Math.min(wsQty, store), wsQty, limitedByStore: store < wsQty };
+  };
+  // Qty yang sudah diinput per produk (baris ganda produk yang sama dijumlah, seperti validasi server).
+  const sendQtyByProduct = sendRows.reduce<Record<string, number>>((m, r) => {
+    if (r.productId) m[r.productId] = (m[r.productId] ?? 0) + (parseFloat(r.qty) || 0);
+    return m;
+  }, {});
+  const sendShortProducts = Object.keys(sendQtyByProduct).filter(pid => {
+    const a = sendAvailableOf(pid);
+    return a !== null && sendQtyByProduct[pid] > a.available;
+  });
+
   const sendTotal = sendRows.reduce((s, r) => s + (parseFloat(r.qty) || 0) * (parseFloat(r.hargaTitip) || 0), 0);
   const sendTotalQty = sendRows.reduce((s, r) => s + (parseFloat(r.qty) || 0), 0);
   // Tanggal wajib valid — `new Date('').toISOString()` melempar RangeError saat submit, jadi tombol
@@ -1136,6 +1173,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     setEditingShipment(null); setSendLocationId(''); setSendWarehouseId(''); setSendRows([{ ...EMPTY_SEND_ROW }]); setSendNote(''); setSendSeq('');
     setSendExtraCosts([]);
     setSendDate(toLocalDateTimeInput(new Date()));
+    setSendWsReq(n => n + 1);
     setShowSendForm(true);
   };
   const openSendForLocation = (l: ConsignmentLocation) => {
@@ -1159,6 +1197,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     setSendNote(s.note ?? '');
     setSendSeq(s.deliverySeq ? String(s.deliverySeq) : '');
     setSendExtraCosts((s.extraCosts ?? []).map(c => ({ type: c.type, label: c.label, amount: String(c.amount), walletId: c.walletId })));
+    setSendWsReq(n => n + 1);
     setSendDate(s.createdAt?.seconds ? toLocalDateTimeInput(new Date(s.createdAt.seconds * 1000)) : toLocalDateTimeInput(new Date()));
     setShowSendForm(true);
   };
@@ -2506,6 +2545,13 @@ _${storeHeader.name}_`.trim();
     locations.filter(l => l.isActive !== false || l.id === currentId).map(l => ({ value: l.id, label: l.isActive === false ? `${l.name} (nonaktif)` : l.name }));
   const locationOptions = locations.map(l => ({ value: l.id, label: l.name }));
   const productOptions  = products.map(p => ({ value: p.id, label: p.name, imageUrl: p.imageUrls?.[0], emoji: p.emoji }));
+  // Form Kirim Stok: pilihan produk menampilkan stok tersedia di gudang asal (setelah gudang dipilih & stok dimuat).
+  const sendProductOptions = sendWsStock
+    ? productOptions.map(o => {
+        const a = sendAvailableOf(o.value);
+        return { ...o, sublabel: a ? `Stok ${a.available} pcs` : undefined };
+      })
+    : productOptions;
   const fieldLabel: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 5, display: 'block' };
 
   // ── Riwayat per lokasi (data turunan untuk modal) ─────────────
@@ -4106,7 +4152,7 @@ _${storeHeader.name}_`.trim();
                         <div className="flex items-center gap-2 mb-2">
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <SearchSelect value={row.productId} onChange={id => updateSendRow(i, { productId: id })}
-                              options={productOptions} placeholder="– Produk –" searchPlaceholder="Cari produk…" />
+                              options={sendProductOptions} placeholder="– Produk –" searchPlaceholder="Cari produk…" />
                           </div>
                           <Tooltip label="Hapus baris">
                             <button onClick={() => removeSendRow(i)} disabled={sendRows.length === 1}
@@ -4127,6 +4173,27 @@ _${storeHeader.name}_`.trim();
                               placeholder="0" style={{ textAlign: 'right' }} />
                           </div>
                         </div>
+                        {row.productId && (() => {
+                          if (!sendWarehouseId) return <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>Pilih gudang asal untuk melihat stok.</p>;
+                          const a = sendAvailableOf(row.productId);
+                          if (!a) return <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>Memuat stok gudang…</p>;
+                          const used = sendQtyByProduct[row.productId] ?? 0;
+                          const sisa = a.available - used;
+                          const dup = sendRows.filter(r => r.productId === row.productId).length > 1;
+                          return (
+                            <div className="flex items-center justify-between gap-2 flex-wrap mt-2 px-2.5 py-1.5 rounded-lg text-[11px] tabular"
+                              style={{ background: sisa < 0 ? 'var(--danger-bg)' : 'var(--surface-2)' }}>
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                Stok tersedia <b style={{ color: 'var(--text-primary)' }}>{a.available} pcs</b>
+                                {a.limitedByStore && <> (gudang {a.wsQty}, dibatasi stok toko)</>}
+                              </span>
+                              <span style={{ color: sisa < 0 ? 'var(--danger)' : sisa === 0 ? 'var(--accent-dark)' : 'var(--success)' }}>
+                                {sisa < 0 ? <>Kurang <b>{-sisa} pcs</b></> : <>Sisa setelah kirim <b>{sisa} pcs</b></>}
+                                {dup && <span style={{ color: 'var(--text-muted)' }}> · gabungan {used} pcs dari beberapa baris</span>}
+                              </span>
+                            </div>
+                          );
+                        })()}
                         {qty > 0 && harga > 0 && (
                           <p className="text-xs tabular mt-2" style={{ color: 'var(--text-muted)' }}>Subtotal: {formatRp(qty * harga)}</p>
                         )}
@@ -4210,6 +4277,15 @@ _${storeHeader.name}_`.trim();
                 <textarea rows={4} value={sendNote} onChange={e => setSendNote(e.target.value)} placeholder="Catatan tambahan (opsional)" className="input" style={{ resize: 'vertical' }} />
               </Field>
 
+              {sendShortProducts.length > 0 && (
+                <div className="flex items-start gap-2 px-4 py-2.5 rounded-xl text-xs" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+                  <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
+                  <span>
+                    Qty melebihi stok gudang asal: <b>{sendShortProducts.map(pid => products.find(p => p.id === pid)?.name ?? pid).join(', ')}</b>.
+                    {' '}Draft tetap bisa disimpan, tetapi approve akan ditolak sampai stoknya cukup.
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between px-4 py-3 rounded-xl" style={{ background: 'var(--accent-bg)' }}>
                 <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Total Item</span>
                 <span className="text-lg font-extrabold tabular" style={{ color: 'var(--text-primary)' }}>{sendTotalQty} pcs</span>
