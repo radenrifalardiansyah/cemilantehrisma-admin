@@ -21,13 +21,10 @@ interface Props {
   tray?: HTMLElement | null;
 }
 
-// Was 25s — writes a `presence/status` doc on every beat for every logged-in session
-// regardless of whether the chat panel is open, so this is a direct write-quota multiplier.
+// 90 dtk, hanya saat admin dipakai (useVisiblePolling: terlihat, fokus, tidak idle). Badge belum dibaca ikut di respons heartbeat
+// (dulu polling /api/chat/unread terpisah tiap 45 dtk): chat yang tidak dipakai tidak menambah pemanggilan fungsi Vercel.
 // Paired with PRESENCE_ONLINE_WINDOW_MS in lib/chat.ts (kept at ~1.5x this value).
-const HEARTBEAT_MS = 60_000;
-// Was 20s — /api/chat/unread does an N+1 read (all users + 2 doc reads per other user) on
-// every call, so this poll's frequency directly multiplies Firestore read volume.
-const UNREAD_POLL_MS = 45_000;
+const HEARTBEAT_MS = 90_000;
 const CLOSE_ANIM_MS = 160; // matches .animate-scale-out duration in globals.css
 
 type Account = { username: string; role: string; avatar: string | null; lastLoginAt: SerializedTimestamp | null };
@@ -93,7 +90,7 @@ export default function ChatWidget({ username, creds, avatar, canKick, onForceLo
       .catch(() => {});
   }, [creds]);
 
-  // Heartbeat juga membawa (a) deteksi "sesi ini masih valid?" — kalau 401, akun ini baru saja
+  // Heartbeat juga membawa badge belum dibaca, (a) deteksi "sesi ini masih valid?" — kalau 401, akun ini baru saja
   // di-kick admin atau login barunya disetujui dari sesi lain — dan (b) "ada yang mau login ke
   // akun ini?" (lihat api/chat/heartbeat/route.ts). Keduanya numpang di poll 60 detik yang
   // memang sudah jalan untuk presence, bukan poll terpisah, supaya tidak menambah beban
@@ -107,15 +104,15 @@ export default function ChatWidget({ username, creds, avatar, canKick, onForceLo
           return;
         }
         if (res.ok) {
-          const d = await res.json().catch(() => null) as { pendingLoginRequest?: PendingLoginRequest | null } | null;
+          const d = await res.json().catch(() => null) as { pendingLoginRequest?: PendingLoginRequest | null; unreadRoomIds?: string[] | null } | null;
           onPendingLoginRequest(d?.pendingLoginRequest ?? null);
+          if (Array.isArray(d?.unreadRoomIds)) setUnreadRoomIds(d.unreadRoomIds);
         }
       })
       .catch(() => {});
   }, [creds, onForceLogout, onPendingLoginRequest]);
 
   useVisiblePolling(heartbeat, HEARTBEAT_MS, [heartbeat]);
-  useVisiblePolling(fetchUnread, UNREAD_POLL_MS, [fetchUnread]);
 
   const unreadCount = unreadRoomIds.length;
 

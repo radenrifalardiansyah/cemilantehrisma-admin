@@ -43,8 +43,9 @@ import { formatRp } from '@/lib/format';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
 import { useBumpData, useOnDataRevision } from '@/lib/data-sync';
-// wallets/balances/transfers are all Postgres-backed and cheap to re-fetch — safe to poll.
-const WALLETS_POLL_MS = 60_000;
+// 3 request per putaran (dompet, saldo, transfer): 3 menit, bukan 60 dtk, untuk menghemat Fluid Active CPU Vercel. Perubahan dari jendela
+// lain di perangkat yang sama tetap langsung muncul lewat data-sync; dari perangkat lain menunggu putaran berikutnya.
+const WALLETS_POLL_MS = 3 * 60_000;
 
 
 function todayISO() {

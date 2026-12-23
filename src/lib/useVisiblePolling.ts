@@ -2,32 +2,42 @@
 
 import { useEffect, useRef } from 'react';
 import { useWindowVisible } from '@/components/desktop/window-visible';
+import { useUserActive } from '@/lib/user-activity';
 
-// Pauses polling while the tab/window is hidden and immediately re-fires + resumes when it
-// becomes visible again. Chat's heartbeat/unread/presence polls used to run full-speed forever
-// once mounted (AppShell keeps ChatWidget mounted for the whole session), so a dashboard left
-// open in a background tab all day kept hammering Firestore for status nobody was looking at.
+// Polling yang hanya berjalan saat pengguna MEMAKAI admin: tab terlihat, jendela browser fokus, dan ada aktivitas dalam 5 menit terakhir
+// (lihat user-activity.ts). Admin yang dibiarkan terbuka seharian tidak lagi menghabiskan Fluid Active CPU Vercel.
 //
-// Mode jendela: jendela yang DIKECILKAN (komponen tetap terpasang) juga berhenti polling dan langsung memuat ulang
-// begitu dibuka lagi — satu jendela tersembunyi tidak lagi menghabiskan request Vercel/Supabase.
+// Mode jendela: jendela yang DIKECILKAN (komponen tetap terpasang) juga berhenti polling.
+//
+// Saat aktif kembali: fn dijalankan segera HANYA bila putaran terakhir sudah lebih lama dari intervalMs; bila belum, putaran berikutnya
+// dijadwalkan pada sisa waktunya. Jadi berpindah jendela berkali-kali tidak menambah request. Perubahan `deps` (mis. sub-tab diganti)
+// tetap menjalankan fn segera, seperti sebelumnya.
 export function useVisiblePolling(fn: () => void, intervalMs: number, deps: unknown[]) {
   const windowVisible = useWindowVisible();
+  const userActive = useUserActive();
   const fnRef = useRef(fn);
   useEffect(() => { fnRef.current = fn; });
+  const lastRun = useRef(0);
+  const prevDeps = useRef<unknown[] | null>(null);
 
   useEffect(() => {
-    let id: ReturnType<typeof setInterval> | null = null;
-    const tick = () => fnRef.current();
-    const start = () => { if (!id) id = setInterval(tick, intervalMs); };
-    const stop = () => { if (id) { clearInterval(id); id = null; } };
-    const onVisibility = () => {
-      if (document.hidden || !windowVisible) stop();
-      else { tick(); start(); }
-    };
+    const depsChanged = prevDeps.current === null || prevDeps.current.length !== deps.length || deps.some((d, i) => !Object.is(d, prevDeps.current![i]));
+    prevDeps.current = deps;
+    if (!windowVisible || !userActive) return;
 
-    if (!document.hidden && windowVisible) { tick(); start(); }
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const tick = () => { lastRun.current = Date.now(); fnRef.current(); };
+    const startInterval = () => { interval = setInterval(tick, intervalMs); };
+
+    const wait = depsChanged ? 0 : Math.max(0, intervalMs - (Date.now() - lastRun.current));
+    let first: ReturnType<typeof setTimeout> | null = null;
+    if (wait === 0) { tick(); startInterval(); }
+    else first = setTimeout(() => { first = null; tick(); startInterval(); }, wait);
+
+    return () => {
+      if (first) clearTimeout(first);
+      if (interval) clearInterval(interval);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, windowVisible]);
+  }, [...deps, windowVisible, userActive, intervalMs]);
 }

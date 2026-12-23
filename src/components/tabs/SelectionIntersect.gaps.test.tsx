@@ -39,9 +39,15 @@ describe('Pesanan: muat ulang di latar belakang mengeluarkan baris terpilih dari
     await click(sec('status:baru'));
     await click(boxes()[0]);
     expect(text()).toContain('2 dipilih');                                  // Alfa + Beta
-    // Beta diselesaikan pihak lain (tetap belum lunas), lalu polling/visibilitychange memuat ulang.
+    // Beta diselesaikan pihak lain (tetap belum lunas), lalu polling memuat ulang: tab disembunyikan, lewat satu interval polling, lalu terlihat lagi
+    // (useVisiblePolling memuat segera hanya bila data sudah basi).
     routes['/api/orders'] = { orders: [od('a', 'Pesanan Alfa', {}), od('b', 'Pesanan Beta', { paymentStatus: 'belum_lunas', status: 'selesai' }), od('c', 'Pesanan Gamma', { status: 'selesai' })] };
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 60)); });
+    const setVis = (v: 'visible' | 'hidden') => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); };
+    await act(async () => { setVis('hidden'); });
+    const realNow = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(realNow + 5 * 60_000);
+    await act(async () => { setVis('visible'); await new Promise(r => setTimeout(r, 60)); });
+    vi.mocked(Date.now).mockRestore();
   };
   it('jumlah terpilih dan tombol Tandai Lunas hanya menghitung baris yang masih terlihat', async () => {
     await setup();

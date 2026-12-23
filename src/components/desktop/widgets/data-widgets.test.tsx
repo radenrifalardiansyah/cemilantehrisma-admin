@@ -9,6 +9,8 @@ import OrdersPendingWidget from './OrdersPendingWidget';
 import LowStockWidget, { mergeLowRows } from './LowStockWidget';
 import WalletBalanceWidget from './WalletBalanceWidget';
 import type { WidgetProps } from './registry';
+import { resetSummaryHubsForTests, SUMMARY_POLL_MS } from './use-widget-summary';
+import { IDLE_AFTER_MS, resetUserActivityForTests } from '@/lib/user-activity';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,6 +18,7 @@ let host: HTMLDivElement; let root: Root;
 let calls: string[]; let body: Record<string, unknown>; let httpOk: boolean; let hold: ((v: unknown) => void) | null;
 beforeEach(() => {
   vi.useFakeTimers();
+  resetSummaryHubsForTests();
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
   calls = []; httpOk = true; hold = null; body = {};
@@ -53,6 +56,7 @@ describe.each(CASES)('$name', c => {
     let release!: () => void;
     vi.stubGlobal('fetch', vi.fn((url: string) => { calls.push(url); return new Promise(res => { release = () => res({ ok: true, json: async () => ({ sections: c.data }) }); }); }));
     await act(async () => { root.render(c.ui()); });
+    await flush();                                                    // poller bersama memulai putaran pertama di tik berikutnya
     expect(document.querySelector('.dsk-wg-skel')).not.toBeNull();   // belum ada data: skeleton ringan
     await act(async () => { release(); await vi.advanceTimersByTimeAsync(0); });
     expect(document.querySelector('.dsk-wg-skel')).toBeNull();
@@ -64,7 +68,7 @@ describe.each(CASES)('$name', c => {
     body = c.data;
     await mount(c.ui());
     httpOk = false;
-    await flush(60_000);
+    await flush(SUMMARY_POLL_MS);
     expect(calls).toHaveLength(2);
     for (const t of c.shows) expect(text()).toContain(t);
     expect(text()).toContain('gagal memuat');
@@ -91,7 +95,7 @@ describe.each(CASES)('$name', c => {
     body = c.data;
     await mount(c.ui());
     body = { [c.section]: { error: true } };
-    await flush(60_000);
+    await flush(SUMMARY_POLL_MS);
     for (const t of c.shows) expect(text()).toContain(t);
     expect(text()).toContain('gagal memuat');
   });
@@ -107,19 +111,26 @@ describe.each(CASES)('$name', c => {
     expect(openTab).toHaveBeenCalledWith(c.tab);
   });
 
-  it('polling 60 dtk saat active; berhenti saat active=false dan lanjut segera saat aktif lagi', async () => {
+  it('polling 2 menit saat active; berhenti saat active=false; aktif lagi: data tersimpan tampil segera, request hanya bila sudah basi', async () => {
     body = c.data;
     await mount(c.ui());
     expect(calls).toHaveLength(1);
-    await flush(60_000);
+    await flush(SUMMARY_POLL_MS - 1000);
+    expect(calls).toHaveLength(1);
+    await flush(1000);
     expect(calls).toHaveLength(2);
     await act(async () => { root.render(c.ui({ active: false })); });
-    await flush(180_000);
+    await act(async () => { root.render(c.ui({ active: true })); });
+    await flush();
+    expect(calls).toHaveLength(2);                                    // belum basi: tanpa request
+    for (const t of c.shows) expect(text()).toContain(t);
+    await act(async () => { root.render(c.ui({ active: false })); });
+    await flush(SUMMARY_POLL_MS * 2);
     expect(calls).toHaveLength(2);
     expect(vi.getTimerCount()).toBe(0);
     await act(async () => { root.render(c.ui({ active: true })); });
     await flush();
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(3);                                    // basi: dimuat segera
   });
 
   it('tidak memuat bila tidak active sejak awal', async () => {
@@ -185,6 +196,66 @@ describe.each(SYNC)('data-sync: $name', s => {
     await click(document.getElementById('bump'));
     await flush(300);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('poller bersama widget', () => {
+  it('beberapa widget = satu request berisi semua section, juga tiap putaran polling', async () => {
+    body = { ...SALES, ...ORDERS, ...WALLET };
+    await mount(<><SalesTodayWidget {...props()} /><OrdersPendingWidget {...props()} /><WalletBalanceWidget {...props()} /></>);
+    expect(calls).toEqual(['/api/widgets/summary?sections=sales%2Corders%2Cwallets']);
+    expect(text()).toContain('Pesanan website'); expect(text()).toContain('Kas');
+    await flush(SUMMARY_POLL_MS);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toBe(calls[0]);
+  });
+
+  it('bump data-sync yang mengenai beberapa widget digabung jadi satu request', async () => {
+    body = { ...SALES, ...ORDERS, ...WALLET };
+    await mount(<DataSyncProvider enabled><Bumper domain="wallets" /><SalesTodayWidget {...props()} /><OrdersPendingWidget {...props()} /><WalletBalanceWidget {...props()} /></DataSyncProvider>);
+    expect(calls).toHaveLength(1);
+    await click(document.getElementById('bump'));
+    await flush(300);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('widget yang ditambah belakangan memakai request sendiri sekali, lalu ikut putaran bersama', async () => {
+    body = { ...SALES, ...ORDERS };
+    await mount(<SalesTodayWidget {...props()} />);
+    await act(async () => { root.render(<><SalesTodayWidget {...props()} /><OrdersPendingWidget {...props()} /></>); });
+    await flush();
+    expect(calls).toEqual(['/api/widgets/summary?sections=sales', '/api/widgets/summary?sections=sales%2Corders']);
+    await flush(SUMMARY_POLL_MS);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toBe('/api/widgets/summary?sections=sales%2Corders');
+  });
+
+  it('berhenti saat pengguna idle 5 menit; aktivitas berikutnya memuat segera bila basi', async () => {
+    resetUserActivityForTests(IDLE_AFTER_MS);
+    body = SALES;
+    await mount(<SalesTodayWidget {...props()} />);
+    expect(calls).toHaveLength(1);
+    await flush(IDLE_AFTER_MS * 4);
+    expect(calls.length).toBeLessThanOrEqual(3);                      // 0, 2, 4 menit lalu idle di menit 5
+    const before = calls.length;
+    await flush(IDLE_AFTER_MS * 4);
+    expect(calls).toHaveLength(before);
+    await act(async () => { window.dispatchEvent(new Event('pointerdown')); });
+    await flush();
+    expect(calls).toHaveLength(before + 1);
+  });
+
+  it('berhenti saat jendela browser blur, lanjut saat fokus', async () => {
+    body = SALES;
+    await mount(<SalesTodayWidget {...props()} />);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await act(async () => { window.dispatchEvent(new Event('blur')); });
+    await flush(SUMMARY_POLL_MS * 3);
+    expect(calls).toHaveLength(1);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await flush();
+    expect(calls).toHaveLength(2);
   });
 });
 
