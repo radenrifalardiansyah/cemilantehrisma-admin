@@ -13,7 +13,7 @@ import MitraInvoicePDF from '@/lib/pdf/MitraInvoicePDF';
 import type { MitraInvoiceData } from '@/lib/pdf/MitraInvoicePDF';
 import type { StoreHeader } from '@/lib/pdf/ShipmentNotePDF';
 import type { RecapNoteItem } from '@/lib/pdf/RecapNotePDF';
-import { buildMitraInvoiceData, buildOutstandingInvoiceData, type InvoiceLocation, type InvoiceRecap, type InvoiceShipment, type InvoiceTransfer } from '@/lib/mitra-invoice';
+import { buildMitraInvoiceData, buildOutstandingInvoiceData, inScope, type ReceivableScope, type InvoiceLocation, type InvoiceRecap, type InvoiceShipment, type InvoiceTransfer } from '@/lib/mitra-invoice';
 import { mitraPdfPath } from '@/lib/mitra-pdf-link';
 import { signPdfTarget } from '@/lib/signed-pdf-link';
 import { buildMitraReceivableWa, buildReceivablesWaSummary, type WaReceivableMitra, type WaStore } from '@/lib/receivables-wa';
@@ -119,20 +119,23 @@ export async function renderMitraInvoicePdf(opts: {
 
 // PDF "semua sisa piutang" untuk satu atau beberapa mitra dalam SATU file (tiap mitra halaman baru). Mitra tanpa
 // piutang dilewati. `cache` publik hanya untuk link WA bertanda tangan (/m/u).
-// `billedOnly`: hanya rekap Ditagihkan (link /m/b di WA Piutang Mitra).
-export async function renderOutstandingInvoicesPdf(locationIds: string[], cache: 'public' | 'private', opts: { billedOnly?: boolean } = {}): Promise<NextResponse> {
+// `scope`: 'billed' = hanya rekap Ditagihkan (link /m/b), 'unbilled' = hanya belum ditagih (link /m/n), kosong = semua.
+export async function renderOutstandingInvoicesPdf(locationIds: string[], cache: 'public' | 'private', opts: { scope?: ReceivableScope } = {}): Promise<NextResponse> {
   const { settings, inputs } = await loadMitraInvoiceInputs(locationIds);
   const bank = bankOf(settings);
   const pages = inputs.flatMap(i => { const d = buildOutstandingInvoiceData({ ...i, bank }, opts); return d ? [d] : []; });
-  if (pages.length === 0) return new NextResponse(opts.billedOnly ? 'Tidak ada tagihan (rekap ditagihkan) untuk mitra ini.' : 'Tidak ada sisa piutang untuk mitra ini.', { status: 404 });
+  if (pages.length === 0) {
+    const what = opts.scope === 'billed' ? 'rekap Ditagihkan' : opts.scope === 'unbilled' ? 'rekap belum ditagih' : 'sisa piutang';
+    return new NextResponse(`Tidak ada ${what} untuk mitra ini.`, { status: 404 });
+  }
   const name = pages.length === 1 ? `tagihan-${pages[0].docNo}.pdf` : `tagihan-piutang-${pages.length}-mitra.pdf`;
   return pdfResponse(await storeHeaderOf(settings), pages, name, cache);
 }
 
-// Pesan WA Piutang Mitra: per mitra (ke nomor mitra) + satu ringkasan gabungan. Yang DITAGIH hanya rekap berstatus
-// Ditagihkan (link PDF bertanda tangan /m/b/<mitra>, dihitung ulang saat dibuka); rekap belum ditagih disebut terpisah
-// sebagai info (tidak masuk Sisa Tagihan). Mitra tanpa rekap Ditagihkan dilewati (dilaporkan di `skipped`).
-export async function buildReceivablesWaPayload(locationIds: string[], origin: string, now = new Date()) {
+// Pesan WA Piutang Mitra: per mitra (ke nomor mitra) + satu ringkasan gabungan, untuk SATU cakupan: 'billed' = rekap
+// Ditagihkan (WA tagihan, link /m/b) atau 'unbilled' = rekap belum ditagih (WA terpisah, link /m/n). Link PDF bertanda
+// tangan dihitung ulang saat dibuka. Mitra tanpa rekap pada cakupan itu dilewati (dilaporkan di `skipped`).
+export async function buildReceivablesWaPayload(locationIds: string[], origin: string, scope: ReceivableScope = 'billed', now = new Date()) {
   const { settings, inputs } = await loadMitraInvoiceInputs(locationIds);
   const store: WaStore = { name: settings.storeName?.trim() || 'Cemilan Teh Risma', bank: bankOf(settings) };
   const toWa = (r: MitraInvoiceInput['recaps'][number]) => ({
@@ -143,22 +146,22 @@ export async function buildReceivablesWaPayload(locationIds: string[], origin: s
   const skipped: string[] = [];
   const mitras = inputs.flatMap(i => {
     const unpaid = i.recaps.filter(r => r.paymentStatus === 'belum_lunas');
-    const billed = unpaid.filter(r => !!r.invoice);
-    if (billed.length === 0) { if (unpaid.length > 0) skipped.push(i.location.name); return []; }
-    const sig = signPdfTarget({ kind: 'b', id: i.location.id });
-    const pdfUrl = sig ? `${origin}${mitraPdfPath({ kind: 'b', id: i.location.id })}/${sig}` : null;
+    const picked = unpaid.filter(r => inScope(r, scope));
+    if (picked.length === 0) { if (unpaid.length > 0) skipped.push(i.location.name); return []; }
+    const kind = scope === 'billed' ? 'b' : 'n';
+    const sig = signPdfTarget({ kind, id: i.location.id });
+    const pdfUrl = sig ? `${origin}${mitraPdfPath({ kind, id: i.location.id })}/${sig}` : null;
     const m: WaReceivableMitra = {
       locationName: i.location.name, contactName: i.location.contactName, pdfUrl,
-      unbilled: unpaid.filter(r => !r.invoice).map(toWa),
-      recaps: billed.map(toWa),
+      recaps: picked.map(toWa),
     };
     return [{ locationId: i.location.id, locationName: i.location.name, phone: i.contactPhone?.trim() || null, mitra: m }];
   });
   const generatedAt = now.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   return {
-    messages: mitras.map(x => ({ locationId: x.locationId, locationName: x.locationName, phone: x.phone, text: buildMitraReceivableWa(store, x.mitra) })),
-    summary: mitras.length > 0 ? buildReceivablesWaSummary(store, mitras.map(x => x.mitra), generatedAt) : '',
+    messages: mitras.map(x => ({ locationId: x.locationId, locationName: x.locationName, phone: x.phone, text: buildMitraReceivableWa(store, x.mitra, scope) })),
+    summary: mitras.length > 0 ? buildReceivablesWaSummary(store, mitras.map(x => x.mitra), generatedAt, scope) : '',
     signed: mitras.every(x => !!x.mitra.pdfUrl),
-    skipped, // mitra yang punya piutang tapi belum ada rekap Ditagihkan
+    skipped, // mitra yang punya piutang tapi tidak ada rekap pada cakupan ini
   };
 }

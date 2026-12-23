@@ -13,8 +13,7 @@ export interface WaReceivableRecap {
 }
 export interface WaReceivableMitra {
   locationName: string; contactName?: string | null;
-  recaps: WaReceivableRecap[];    // rekap yang DITAGIH (belum lunas & berstatus Ditagihkan)
-  unbilled?: WaReceivableRecap[]; // rekap belum lunas yang belum ditagih — info terpisah, tidak masuk Sisa Tagihan
+  recaps: WaReceivableRecap[]; // rekap belum lunas pada cakupan pesan (Ditagihkan ATAU belum ditagih)
   pdfUrl: string | null;
 }
 export interface WaStore { name: string; bank?: { name: string; accountNumber: string; accountHolder?: string } }
@@ -62,18 +61,16 @@ const productLines = (t: MitraTally) => t.products.map(p =>
 const invoiceLine = (t: MitraTally) => t.invoices.length === 0 ? [] : [
   `Invoice : ${t.invoices.map(i => `${i.no}${i.date ? ` (${formatInvoiceDate(i.date)})` : ''}`).join(', ')}`,
 ];
-// Rekap belum ditagih — dipisah dari tagihan (tidak dijumlah ke Sisa Tagihan).
-const unbilledLines = (recaps: WaReceivableRecap[] | undefined, compact: boolean): string[] => {
-  if (!recaps || recaps.length === 0) return [];
-  const t = tallyMitraReceivable(recaps);
-  const head = `${t.recapCount} rekap${t.periodText ? ` · ${t.periodText}` : ''} · ${formatRp(t.remaining)}`;
-  return compact
-    ? [`Belum ditagihkan (terpisah) : ${head}`]
-    : [SEP, '_Belum ditagihkan (terpisah, tidak termasuk tagihan di atas):_', `Rekap : ${head}`];
+// Dua jenis WA terpisah: 'billed' = tagihan (rekap Ditagihkan), 'unbilled' = rekap penjualan yang belum ditagihkan.
+export type WaScope = 'billed' | 'unbilled';
+const WA_TEXT: Record<WaScope, { intro: (name: string) => string; total: string; pdf: string; title: string; totalAll: string }> = {
+  billed: { intro: n => `Berikut tagihan konsinyasi *${n}* yang belum dibayar:`, total: 'Sisa Tagihan', pdf: 'Rincian tagihan (PDF):', title: 'Tagihan Piutang Mitra', totalAll: 'Total sisa' },
+  unbilled: { intro: n => `Berikut rekap penjualan konsinyasi *${n}* yang belum ditagihkan:`, total: 'Total Belum Ditagih', pdf: 'Rincian rekap (PDF):', title: 'Rekap Belum Ditagihkan', totalAll: 'Total belum ditagih' },
 };
 
 // WA ke nomor mitra (per baris Piutang Mitra).
-export function buildMitraReceivableWa(store: WaStore, m: WaReceivableMitra): string {
+export function buildMitraReceivableWa(store: WaStore, m: WaReceivableMitra, scope: WaScope = 'billed'): string {
+  const txt = WA_TEXT[scope];
   const t = tallyMitraReceivable(m.recaps);
   const bank = store.bank?.accountNumber
     ? [`Transfer ke:`, `${store.bank.name} ${store.bank.accountNumber}${store.bank.accountHolder ? ` a.n. ${store.bank.accountHolder}` : ''}`, SEP]
@@ -81,23 +78,22 @@ export function buildMitraReceivableWa(store: WaStore, m: WaReceivableMitra): st
   return [
     `*${store.name.toUpperCase()}*`, SEP, '',
     `Halo *${m.contactName || m.locationName}*!`,
-    `Berikut tagihan konsinyasi *${m.locationName}* yang belum dibayar:`, '',
+    txt.intro(m.locationName), '',
     `Rekap : ${t.recapCount} rekap${t.periodText ? ` · ${t.periodText}` : ''}`,
     ...invoiceLine(t),
     ...productLines(t),
     `Total : ${t.pcs} pcs · ${formatRp(t.rp)}${t.retur > 0 ? ` · retur ${t.retur} pcs` : ''}`,
     ...(t.paid > 0 ? [`Sudah dibayar : ${formatRp(t.paid)}`] : []),
-    SEP, `*Sisa Tagihan : ${formatRp(t.remaining)}*`,
-    ...unbilledLines(m.unbilled, false),
-    SEP,
+    SEP, `*${txt.total} : ${formatRp(t.remaining)}*`, SEP,
     ...bank,
-    ...(m.pdfUrl ? ['Rincian tagihan (PDF):', m.pdfUrl, ''] : []),
+    ...(m.pdfUrl ? [txt.pdf, m.pdfUrl, ''] : []),
     'Terima kasih!', `_${store.name}_`,
   ].join('\n');
 }
 
 // WA ringkasan beberapa mitra (aksi massal) — satu pesan, tujuan dipilih sendiri (kontak/grup).
-export function buildReceivablesWaSummary(store: WaStore, mitras: WaReceivableMitra[], generatedAt: string): string {
+export function buildReceivablesWaSummary(store: WaStore, mitras: WaReceivableMitra[], generatedAt: string, scope: WaScope = 'billed'): string {
+  const txt = WA_TEXT[scope];
   const sorted = [...mitras].sort((a, b) => a.locationName.localeCompare(b.locationName, 'id', { numeric: true, sensitivity: 'base' }));
   let total = 0, totalPcs = 0;
   const blocks = sorted.map((m, i) => {
@@ -110,14 +106,13 @@ export function buildReceivablesWaSummary(store: WaStore, mitras: WaReceivableMi
       ...productLines(t),
       `Total : ${t.pcs} pcs · ${formatRp(t.rp)}${t.retur > 0 ? ` · retur ${t.retur} pcs` : ''}`,
       ...(t.paid > 0 ? [`Sudah dibayar : ${formatRp(t.paid)}`] : []),
-      `Sisa tagihan : *${formatRp(t.remaining)}*`,
-      ...unbilledLines(m.unbilled, true),
+      `${txt.total} : *${formatRp(t.remaining)}*`,
       ...(m.pdfUrl ? [`PDF : ${m.pdfUrl}`] : []),
     ].join('\n');
   });
   return [
-    `*${store.name.toUpperCase()}*`, SEP, '*Tagihan Piutang Mitra*', `Dibuat: ${generatedAt}`, '',
+    `*${store.name.toUpperCase()}*`, SEP, `*${txt.title}*`, `Dibuat: ${generatedAt}`, '',
     blocks.join('\n\n'), '', SEP,
-    `*Total sisa ${sorted.length} mitra : ${formatRp(total)}*`, `Barang terjual : ${totalPcs} pcs`,
+    `*${txt.totalAll} ${sorted.length} mitra : ${formatRp(total)}*`, `Barang terjual : ${totalPcs} pcs`,
   ].join('\n');
 }

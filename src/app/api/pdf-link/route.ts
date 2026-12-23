@@ -4,8 +4,8 @@ import { mitraPdfPath, type MitraPdfTarget } from '@/lib/mitra-pdf-link';
 import { signPdfTarget } from '@/lib/signed-pdf-link';
 
 // Membuat tautan PDF publik bertanda tangan (/m/<jenis>/<kode>/<tt>) untuk pesan WA. Hanya pengguna dengan izin lihat fitur terkait.
-// Body: { kind: 's'|'o'|'p'|'v'|'u'|'b', id } | { kind: 'r', ids: string[] } | { kind: 'i', id, from?, to? }.
-const FEATURE: Record<MitraPdfTarget['kind'], string> = { s: 'consignment', r: 'consignment', i: 'consignment', v: 'consignment', u: 'consignment', b: 'consignment', o: 'orders', p: 'materials' };
+// Body: { kind: 's'|'o'|'p'|'v'|'u'|'b'|'n', id } | { kind: 'r', ids: string[] } | { kind: 'i', id, from?, to? }.
+const FEATURE: Record<MitraPdfTarget['kind'], string> = { s: 'consignment', r: 'consignment', i: 'consignment', v: 'consignment', u: 'consignment', b: 'consignment', n: 'consignment', o: 'orders', p: 'materials' };
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

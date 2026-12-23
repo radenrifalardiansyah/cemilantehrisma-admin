@@ -78,5 +78,20 @@ describe('Piutang Mitra: WA hanya untuk rekap Ditagihkan', () => {
     await act(async () => { root.render(<MitraReceivablesPanel creds="x" canEdit onChanged={() => {}} />); });
     expect(btn('Kirim tagihan WA Mitra A').disabled).toBe(false);
     expect(btn('Kirim tagihan WA Mitra B').disabled).toBe(true);
+    // WA terpisah rekap belum ditagih hanya untuk mitra yang punya rekap belum ditagih.
+    expect(host.querySelector('button[aria-label="Kirim rekap belum ditagih WA Mitra A"]')).toBeNull();
+    expect(btn('Kirim rekap belum ditagih WA Mitra B').disabled).toBe(false);
+  });
+
+  it('WA belum ditagih mengirim scope unbilled', async () => {
+    const fetchMock = vi.fn(async (url: string) => url.includes('/receivables/wa')
+      ? { ok: true, json: async () => ({ messages: [{ phone: '0812', text: 'x', locationName: 'Mitra B' }], summary: '' }) }
+      : { ok: true, json: async () => ({ mitras: [{ items: [item('r2', 'L2', 'Mitra B')] }] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('open', vi.fn(() => ({ location: { href: '' }, close: () => {} })));
+    await act(async () => { root.render(<MitraReceivablesPanel creds="x" canEdit onChanged={() => {}} />); });
+    await click(btn('Kirim rekap belum ditagih WA Mitra B'));
+    const call = fetchMock.mock.calls.find(c => String(c[0]).includes('/receivables/wa'))!;
+    expect(JSON.parse(String((call as unknown as [string, { body: string }])[1].body))).toEqual({ locationIds: ['L2'], scope: 'unbilled' });
   });
 });

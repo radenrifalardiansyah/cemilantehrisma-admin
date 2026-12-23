@@ -147,18 +147,19 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
 
   // WA: per mitra → ke nomor mitra; massal → satu pesan ringkasan, kontak/grup dipilih sendiri. Jendela dibuka SAAT
   // klik (sebelum await) supaya tidak diblokir pemblokir popup, lalu diarahkan setelah pesan siap.
-  const sendWa = async (ids: string[], busyKey: string, mode: 'mitra' | 'summary') => {
+  // scope: 'billed' = WA tagihan (rekap Ditagihkan), 'unbilled' = WA terpisah rekap belum ditagih.
+  const sendWa = async (ids: string[], busyKey: string, mode: 'mitra' | 'summary', scope: 'billed' | 'unbilled' = 'billed') => {
     if (ids.length === 0) return;
     const popup = window.open('', '_blank');
     setWaBusy(busyKey);
     let url: string | null = null;
     try {
       const res = await fetch('/api/consignment/receivables/wa', {
-        method: 'POST', headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' }, body: JSON.stringify({ locationIds: ids }),
+        method: 'POST', headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' }, body: JSON.stringify({ locationIds: ids, scope }),
       });
       const d = await res.json().catch(() => null) as { messages?: { phone: string | null; text: string; locationName: string }[]; summary?: string; skipped?: string[]; error?: string } | null;
       if (!res.ok || !d?.messages) { toast.error(d?.error ?? 'Gagal menyusun pesan WA.'); return; }
-      if (d.skipped && d.skipped.length > 0) toast.error(`${d.skipped.length} mitra dilewati karena belum ada rekap Ditagihkan: ${d.skipped.join(', ')}.`);
+      if (d.skipped && d.skipped.length > 0) toast.error(`${d.skipped.length} mitra dilewati karena tidak ada rekap ${scope === 'billed' ? 'Ditagihkan' : 'belum ditagih'}: ${d.skipped.join(', ')}.`);
       if (mode === 'summary') url = waComposeUrl(d.summary ?? '');
       else {
         const m = d.messages[0];
@@ -190,6 +191,15 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
           {waBusy === g.locationId ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
         </button>
       </Tooltip>
+      {/* WA terpisah untuk rekap belum ditagih (amber) — hanya muncul bila mitra punya rekap belum ditagih. */}
+      {g.unbilledCount > 0 && (
+        <Tooltip label={`Kirim rekap belum ditagih (${g.unbilledCount}) via WhatsApp`}>
+          <button aria-label={`Kirim rekap belum ditagih WA ${g.locationName}`} onClick={() => void sendWa([g.locationId], `n:${g.locationId}`, 'mitra', 'unbilled')} disabled={waBusy !== null}
+            className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 disabled:opacity-40" style={{ background: 'var(--accent-bg)', color: 'var(--accent-dark)' }}>
+            {waBusy === `n:${g.locationId}` ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
+          </button>
+        </Tooltip>
+      )}
     </>
   );
 
@@ -522,8 +532,17 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
             className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl flex-shrink-0 whitespace-nowrap disabled:opacity-40"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
             {waBusy === 'bulk' ? <Loader2 size={13} className="animate-spin" /> : <MessageCircle size={13} />}
-            Kirim WA{selectedMitras.filter(m => m.billedCount > 0).length < selectedMitras.length ? ` (${selectedMitras.filter(m => m.billedCount > 0).length})` : ''}
+            WA Tagihan{selectedMitras.filter(m => m.billedCount > 0).length < selectedMitras.length ? ` (${selectedMitras.filter(m => m.billedCount > 0).length})` : ''}
           </button>
+          {selectedMitras.some(m => m.unbilledCount > 0) && (
+            <button onClick={() => void sendWa(selectedMitras.filter(m => m.unbilledCount > 0).map(m => m.locationId), 'bulk-n', 'summary', 'unbilled')} disabled={waBusy !== null}
+              title="Ringkasan rekap belum ditagih mitra terpilih"
+              className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl flex-shrink-0 whitespace-nowrap disabled:opacity-40"
+              style={{ background: 'rgba(232,130,26,0.35)', color: '#fff' }}>
+              {waBusy === 'bulk-n' ? <Loader2 size={13} className="animate-spin" /> : <MessageCircle size={13} />}
+              WA Belum Ditagih{selectedMitras.filter(m => m.unbilledCount > 0).length < selectedMitras.length ? ` (${selectedMitras.filter(m => m.unbilledCount > 0).length})` : ''}
+            </button>
+          )}
           <button onClick={() => setSelected(new Set())} className="text-xs font-medium opacity-60 hover:opacity-100 transition-opacity flex-shrink-0 whitespace-nowrap px-1">
             Batal
           </button>

@@ -98,22 +98,28 @@ export function buildMitraInvoiceData(input: {
 
 const wibKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ });
 
+// Cakupan tagihan Piutang Mitra: rekap Ditagihkan saja / belum ditagih saja / semua (kosong).
+export type ReceivableScope = 'billed' | 'unbilled';
+export const inScope = (r: { invoice?: { no: string } | null }, scope?: ReceivableScope) =>
+  !scope || (scope === 'billed' ? !!r.invoice : !r.invoice);
+
 // Tagihan "semua sisa piutang" satu mitra (Piutang Mitra: PDF per baris / cetak massal / link WA): SEMUA rekap belum
 // lunas (sudah maupun belum ditagihkan), dengan ringkasan kirim & rekap lunas sejak rekap belum lunas tertua.
 // Nomor dokumen PTG-<KODE>-<YYYYMMDD> supaya tidak tertukar dengan nomor invoice tersimpan. null = tidak ada piutang.
-// `billedOnly`: hanya rekap berstatus Ditagihkan (link PDF di WA Piutang Mitra). Bila semuanya dari SATU invoice,
-// dokumen memakai nomor, tanggal tagih, dan catatan invoice itu.
+// `scope`: 'billed' = hanya rekap Ditagihkan (link PDF WA tagihan; bila semuanya dari SATU invoice, dokumen memakai
+// nomor, tanggal tagih, dan catatan invoice itu), 'unbilled' = hanya rekap belum ditagih (link PDF WA belum ditagih),
+// kosong = semua sisa piutang.
 export function buildOutstandingInvoiceData(input: {
   location: InvoiceLocation; shipments: InvoiceShipment[]; recaps: InvoiceRecap[]; transfers?: InvoiceTransfer[];
   bank?: MitraInvoiceData['bank']; now?: Date;
-}, opts: { billedOnly?: boolean } = {}): MitraInvoiceData | null {
-  const unpaid = input.recaps.filter(r => r.paymentStatus === 'belum_lunas' && (!opts.billedOnly || !!r.invoice));
+}, opts: { scope?: ReceivableScope } = {}): MitraInvoiceData | null {
+  const unpaid = input.recaps.filter(r => r.paymentStatus === 'belum_lunas' && inScope(r, opts.scope));
   if (unpaid.length === 0) return null;
   const now = input.now ?? new Date();
   const oldest = Math.min(...unpaid.map(r => r.createdAt?.seconds ?? Math.floor(now.getTime() / 1000)));
   const today = wibKey(now);
   const invNos = new Set(unpaid.map(r => r.invoice?.no).filter(Boolean));
-  const single = opts.billedOnly && invNos.size === 1 ? unpaid[0].invoice! : null;
+  const single = opts.scope === 'billed' && invNos.size === 1 ? unpaid[0].invoice! : null;
   return buildMitraInvoiceData({
     ...input, now, from: wibKey(new Date(oldest * 1000)), to: today,
     invoice: single

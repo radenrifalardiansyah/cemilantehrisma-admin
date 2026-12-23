@@ -27,8 +27,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ p: s
   if (t.kind === 'o') return orderPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
   if (t.kind === 'p') return materialPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
   if (t.kind === 'v') return savedInvoicePdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
-  if (t.kind === 'u' || t.kind === 'b') {
-    try { return await renderOutstandingInvoicesPdf([t.id], 'public', { billedOnly: t.kind === 'b' }); }
+  if (t.kind === 'u' || t.kind === 'b' || t.kind === 'n') {
+    try { return await renderOutstandingInvoicesPdf([t.id], 'public', { scope: t.kind === 'b' ? 'billed' : t.kind === 'n' ? 'unbilled' : undefined }); }
     catch (err) { console.error('[m/u] tagihan piutang', err); return new NextResponse('Gagal membuka tagihan.', { status: 500 }); }
   }
   if (t.kind === 'r') {

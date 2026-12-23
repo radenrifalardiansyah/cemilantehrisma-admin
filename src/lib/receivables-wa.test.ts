@@ -24,8 +24,8 @@ describe('WA tagihan piutang', () => {
     expect(t.invoices.map(i => i.no)).toEqual(['INV-BGM1-20261210']);
   });
 
-  it('pesan per mitra: yang ditagih hanya rekap Ditagihkan; belum ditagih dipisah dan tidak masuk sisa tagihan', () => {
-    const text = buildMitraReceivableWa(store, { locationName: 'BGM 1', contactName: 'Bu Ani', recaps: [recaps[0]], unbilled: [recaps[1]], pdfUrl: 'https://x/m/b/abc/sig' });
+  it('WA tagihan: hanya rekap Ditagihkan, tanpa menyebut rekap belum ditagih', () => {
+    const text = buildMitraReceivableWa(store, { locationName: 'BGM 1', contactName: 'Bu Ani', recaps: [recaps[0]], pdfUrl: 'https://x/m/b/abc/sig' }, 'billed');
     expect(text).toContain('Halo *Bu Ani*!');
     // Produk hanya dari rekap Ditagihkan (Keripik 20 pcs, bukan 32).
     expect(text).toContain(`• Keripik   20 pcs · ${rp(100000)}`);
@@ -33,29 +33,40 @@ describe('WA tagihan piutang', () => {
     expect(text).toContain('Invoice : INV-BGM1-20261210 (10 Des 2026)');
     expect(text).toContain(`Sudah dibayar : ${rp(50000)}`);
     expect(text).toContain(`*Sisa Tagihan : ${rp(100000)}*`);
-    // Bagian terpisah, sesudah Sisa Tagihan.
-    expect(text).toContain('_Belum ditagihkan (terpisah, tidak termasuk tagihan di atas):_');
-    expect(text).toContain(`Rekap : 1 rekap · 5 Des 2026 · ${rp(60000)}`);
-    expect(text.indexOf('Sisa Tagihan')).toBeLessThan(text.indexOf('Belum ditagihkan'));
+    expect(text).not.toContain('Belum ditagih');
     expect(text).toContain('BCA 123 a.n. Risma');
     expect(text).toContain('https://x/m/b/abc/sig');
   });
 
-  it('tanpa rekap belum ditagih: tidak ada bagian terpisah', () => {
-    const text = buildMitraReceivableWa(store, { locationName: 'BGM 1', recaps: [recaps[0]], pdfUrl: null });
-    expect(text).not.toContain('Belum ditagihkan');
+  it('WA terpisah rekap belum ditagih: kalimat, total, dan link sendiri', () => {
+    const text = buildMitraReceivableWa(store, { locationName: 'BGM 1', contactName: 'Bu Ani', recaps: [recaps[1]], pdfUrl: 'https://x/m/n/abc/sig' }, 'unbilled');
+    expect(text).toContain('Berikut rekap penjualan konsinyasi *BGM 1* yang belum ditagihkan:');
+    expect(text).toContain(`• Keripik   12 pcs · ${rp(60000)}`);
+    expect(text).toContain(`*Total Belum Ditagih : ${rp(60000)}*`);
+    expect(text).not.toContain('Sisa Tagihan');
+    expect(text).not.toContain('Invoice :');
+    expect(text).toContain('Rincian rekap (PDF):');
+    expect(text).toContain('https://x/m/n/abc/sig');
   });
 
-  it('ringkasan massal: per mitra + link PDF masing-masing; total hanya yang ditagih, belum ditagih dipisah', () => {
+  it('ringkasan massal tagihan: per mitra + link PDF masing-masing + total', () => {
     const text = buildReceivablesWaSummary(store, [
       { locationName: 'BGM 2', recaps: [{ ...recaps[1], invoice: { no: 'INV-2', date: '2026-12-11' } }], pdfUrl: 'https://x/2' },
-      { locationName: 'BGM 1', recaps: [recaps[0]], unbilled: [recaps[1]], pdfUrl: 'https://x/1' },
-    ], '23 Desember 2026');
+      { locationName: 'BGM 1', recaps: [recaps[0]], pdfUrl: 'https://x/1' },
+    ], '23 Desember 2026', 'billed');
     expect(text.indexOf('*1. BGM 1*')).toBeLessThan(text.indexOf('*2. BGM 2*'));
+    expect(text).toContain('*Tagihan Piutang Mitra*');
     expect(text).toContain('PDF : https://x/1');
     expect(text).toContain('PDF : https://x/2');
-    expect(text).toContain(`Belum ditagihkan (terpisah) : 1 rekap · 5 Des 2026 · ${rp(60000)}`);
+    expect(text).not.toContain('Belum ditagih');
     expect(text).toContain(`*Total sisa 2 mitra : ${rp(160000)}*`);
+  });
+
+  it('ringkasan massal belum ditagih: judul & total sendiri', () => {
+    const text = buildReceivablesWaSummary(store, [{ locationName: 'BGM 1', recaps: [recaps[1]], pdfUrl: 'https://x/n1' }], '23 Desember 2026', 'unbilled');
+    expect(text).toContain('*Rekap Belum Ditagihkan*');
+    expect(text).toContain(`Total Belum Ditagih : *${rp(60000)}*`);
+    expect(text).toContain(`*Total belum ditagih 1 mitra : ${rp(60000)}*`);
   });
 });
 
@@ -96,7 +107,7 @@ describe('PDF hanya rekap Ditagihkan (link WA /m/b)', () => {
     const d = buildOutstandingInvoiceData({ ...base, recaps: [
       recap('r1', '2026-12-01', 100_000, { no: 'INV-A', date: '2026-12-10', note: 'Termin 1' }),
       recap('r2', '2026-12-05', 50_000, null),
-    ] }, { billedOnly: true })!;
+    ] }, { scope: 'billed' })!;
     expect(d.total).toBe(100_000);
     expect(d.docNo).toBe('INV-A');
     expect(d.date).toBe('10 Desember 2026');
@@ -107,10 +118,24 @@ describe('PDF hanya rekap Ditagihkan (link WA /m/b)', () => {
     const d = buildOutstandingInvoiceData({ ...base, recaps: [
       recap('r1', '2026-12-01', 100_000, { no: 'INV-A', date: '2026-12-10' }),
       recap('r2', '2026-12-05', 50_000, { no: 'INV-B', date: '2026-12-11' }),
-    ] }, { billedOnly: true })!;
+    ] }, { scope: 'billed' })!;
     expect(d.total).toBe(150_000);
     expect(d.docNo).toBe('PTG-BGM1-20261223');
-    expect(buildOutstandingInvoiceData({ ...base, recaps: [recap('r2', '2026-12-05', 50_000, null)] }, { billedOnly: true })).toBeNull();
+    expect(buildOutstandingInvoiceData({ ...base, recaps: [recap('r2', '2026-12-05', 50_000, null)] }, { scope: 'billed' })).toBeNull();
+  });
+});
+
+describe('PDF hanya rekap belum ditagih (link WA /m/n)', () => {
+  it('hanya rekap tanpa invoice; nomor PTG', () => {
+    const r = (id: string, revenue: number, invoice: { no: string } | null) => ({
+      id, createdAt: at('2026-12-05T10:00:00'), items: [], totalSold: 1, totalRetur: 0, totalReject: 0, totalRevenue: revenue, paymentStatus: 'belum_lunas', invoice,
+    });
+    const d = buildOutstandingInvoiceData({ location: { id: 'L1', name: 'BGM 1', code: 'BGM1' }, shipments: [], now: new Date('2026-12-23T10:00:00+07:00'),
+      recaps: [r('r1', 100_000, { no: 'INV-A' }), r('r2', 50_000, null)] }, { scope: 'unbilled' })!;
+    expect(d.total).toBe(50_000);
+    expect(d.docNo).toBe('PTG-BGM1-20261223');
+    expect(canonicalTarget({ kind: 'n', id: 'L1' })).toBe('n:L1');
+    expect(parseMitraPdfPath(['n', 'L1', 'sig'])?.target).toEqual({ kind: 'n', id: 'L1' });
   });
 });
 
