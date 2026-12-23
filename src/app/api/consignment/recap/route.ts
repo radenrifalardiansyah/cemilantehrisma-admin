@@ -50,8 +50,10 @@ async function fetchRecaps(from: string | null, to: string | null, limit: number
   // paid_amount/has_payments = pembayaran sebagian aktif (consignment_recap_payments) → dibayar, sisa piutang, status turunan.
   const sel = sql`select r.*,
     coalesce((select sum(p.amount) from consignment_recap_payments p where p.recap_id = r.id and not p.voided), 0) as paid_amount,
-    exists(select 1 from consignment_recap_payments p where p.recap_id = r.id and not p.voided) as has_payments
-    from consignment_recaps r`;
+    exists(select 1 from consignment_recap_payments p where p.recap_id = r.id and not p.voided) as has_payments,
+    inv.invoice_no as invoice_no, inv.billed_date as invoice_billed_date, inv.note as invoice_note
+    from consignment_recaps r
+    left join consignment_invoices inv on inv.id = r.invoice_id`;
   if (from && to) {
     rows = await sql<RecapRow[]>`${sel} where r.created_at >= ${wibDayStart(from).toDate()} and r.created_at <= ${wibDayEnd(to).toDate()} order by r.created_at desc`;
   } else if (from) {

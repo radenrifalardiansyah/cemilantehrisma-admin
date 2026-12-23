@@ -9,7 +9,7 @@ import {
   Store, Send, ClipboardList, Plus, Pencil, Trash2, X, Check, Loader2, RefreshCw,
   Clock, AlertTriangle, Phone, MapPin, StickyNote,
   Search, ChevronRight, Upload,
-  History, Warehouse, Ban, MessageCircle, PackageCheck, PieChart, ScanLine, FileText, CircleCheck, CircleX, HandCoins, ArrowRightLeft,
+  History, Warehouse, Ban, MessageCircle, PackageCheck, PieChart, ScanLine, FileText, CircleCheck, CircleX, HandCoins, ArrowRightLeft, Receipt,
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon, DeliveryFormIcon } from '@/components/FileTypeIcons';
 import ImageUploadBox from '@/components/ImageUploadBox';
@@ -33,6 +33,8 @@ import Tooltip from '@/components/Tooltip';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import type { PosProduct } from '@/lib/pos-types';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import RecapBillingDialog, { type BillingAction, type SavedInvoice } from '@/components/tabs/RecapBillingDialog';
+import { canBillRecap, formatInvoiceDate, isRecapBilled, type RecapInvoiceInfo } from '@/lib/recap-invoices';
 import {
   SHIPMENT_EXTRA_COST_TYPES, SHIPMENT_EXTRA_COST_TYPE_ORDER, SHIPMENT_EXTRA_COST_MAX_ROWS, totalExtraCosts,
   type ShipmentExtraCost, type ShipmentExtraCostType,
@@ -253,6 +255,7 @@ interface Recap {
   paymentStatus?: 'lunas' | 'belum_lunas';
   // Pembayaran sebagian (cicilan): dibayar, sisa piutang, status turunan. Kosong pada rekap lunas lama tanpa cicilan.
   paidAmount?: number; hasPayments?: boolean; remaining?: number; paymentState?: 'belum_lunas' | 'sebagian' | 'lunas';
+  invoice?: RecapInvoiceInfo | null; // status Ditagihkan (invoice tempat rekap ini ditagihkan)
   warehouseId?: string; warehouseName?: string;
   createdAt?: { seconds: number };
   walletId?: string | null;
@@ -1891,6 +1894,14 @@ _${storeHeader.name}_`.trim();
 
   const [recapSearch,   setRecapSearch]   = useState('');
   const [recapOnlyBelumLunas, setRecapOnlyBelumLunas] = useState(false);
+  // Filter status tagih: semua / ditagihkan (punya invoice, belum lunas) / belum ditagih (belum lunas, tanpa invoice).
+  const [recapBillingFilter, setRecapBillingFilter] = useState<'semua' | 'ditagihkan' | 'belum_ditagih'>('semua');
+  // Dialog Tandai Ditagihkan / Buat Invoice (aksi massal, per baris, atau dari riwayat lokasi).
+  const [billingDialog, setBillingDialog] = useState<{
+    title: string; subtitle?: string; recaps: Recap[]; actions: BillingAction[];
+    period?: { from?: string; to?: string }; source: 'rekap' | 'history';
+  } | null>(null);
+  const [unbillingRecaps, setUnbillingRecaps] = useState(false);
   const [recapPeriod,     setRecapPeriod]     = useState<PeriodKey>('month');
   const [recapCustomFrom, setRecapCustomFrom] = useState('');
   const [recapCustomTo,   setRecapCustomTo]   = useState('');
@@ -2459,11 +2470,14 @@ _${storeHeader.name}_`.trim();
 
   const filteredRecaps = recaps.filter(r => {
     if (recapOnlyBelumLunas && r.paymentStatus !== 'belum_lunas') return false;
+    if (recapBillingFilter === 'ditagihkan' && !isRecapBilled(r)) return false;
+    if (recapBillingFilter === 'belum_ditagih' && !canBillRecap(r)) return false;
     if (!recapSearch) return true;
     const q = recapSearch.toLowerCase();
     return r.locationName.toLowerCase().includes(q)
       || r.items.some(it => it.productName.toLowerCase().includes(q))
-      || (r.note ?? '').toLowerCase().includes(q);
+      || (r.note ?? '').toLowerCase().includes(q)
+      || (!!r.invoice && r.invoice.no.toLowerCase().includes(q));
   });
   // Hanya rekap tercentang yang masih tampil di filter aktif (centang tersembunyi dari filter lama tidak ikut dicetak/dikirim/dihapus).
   const selectedRecapRows = filteredRecaps.filter(r => selectedRecaps.has(r.id));
@@ -2490,11 +2504,50 @@ _${storeHeader.name}_`.trim();
   };
 
   // Badge status bayar sebuah rekap: Belum Lunas / Sebagian (sudah ada cicilan). Rekap lunas tidak diberi badge (seperti dulu).
+  // + badge "Ditagihkan" bila rekap belum lunas sudah masuk invoice (judul: nomor, tanggal tagih, catatan).
   const recapStatusBadge = (r: Recap, extra = '') => {
     if (r.paymentStatus !== 'belum_lunas') return null;
-    return r.paymentState === 'sebagian'
+    const pay = r.paymentState === 'sebagian'
       ? <span className={`badge badge-blue ${extra}`}>Sebagian</span>
       : <span className={`badge badge-amber ${extra}`}>Belum Lunas</span>;
+    if (!r.invoice) return pay;
+    return <>{pay}<span className={`badge badge-purple ${extra}`} title={`${r.invoice.no} · ditagih ${formatInvoiceDate(r.invoice.date)}${r.invoice.note ? ` · ${r.invoice.note}` : ''}`}>
+      <Receipt size={9} /> Ditagihkan · {formatInvoiceDate(r.invoice.date)}
+    </span></>;
+  };
+
+  // ── Status Ditagihkan ────────────────────────────────────────
+  const billableSelectedRecaps = selectedRecapRows.filter(canBillRecap);
+  const billedSelectedRecaps = selectedRecapRows.filter(isRecapBilled);
+  const openBillRecaps = (rows: Recap[]) => setBillingDialog({
+    title: 'Tandai Ditagihkan', recaps: rows, actions: ['save'], source: 'rekap',
+    subtitle: 'Rekap belum lunas ditandai sudah ditagihkan (satu invoice per mitra). Status bayar & saldo tidak berubah.',
+  });
+  const unbillRecaps = async (rows: Recap[]) => {
+    const ids = rows.filter(isRecapBilled).map(r => r.id);
+    if (ids.length === 0) return;
+    const nos = [...new Set(rows.filter(isRecapBilled).map(r => r.invoice!.no))].join(', ');
+    if (!await confirm({ title: 'Batal Ditagihkan', message: `Lepaskan ${ids.length} rekap dari invoice ${nos}? Rekap kembali berstatus belum ditagih. Invoice yang tidak berisi rekap lagi ikut dihapus.` })) return;
+    setUnbillingRecaps(true);
+    try {
+      const res = await fetch(`${API}/api/consignment/invoices/unbill`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ recapIds: ids }) });
+      const d = await res.json().catch(() => ({})) as { unbilled?: number; error?: string };
+      if (!res.ok) { toast.error(d.error ?? 'Gagal membatalkan tagihan.'); return; }
+      toast.success(`${d.unbilled ?? 0} rekap dibatalkan dari tagihan.`);
+      setSelectedRecaps(new Set());
+      await loadRecaps();
+    } catch {
+      toast.error('Gagal membatalkan tagihan — periksa koneksi internet.');
+    } finally {
+      setUnbillingRecaps(false);
+    }
+  };
+  // Link kecil per baris (di bawah/samping "Bayar"): Tagihkan / Batal tagih. Hanya rekap belum lunas & izin edit.
+  const recapBillingLink = (r: Recap, cls: string) => {
+    if (r.paymentStatus !== 'belum_lunas' || !can('edit')) return null;
+    return isRecapBilled(r)
+      ? <button onClick={() => void unbillRecaps([r])} disabled={unbillingRecaps} aria-label={`Batal ditagihkan rekap ${r.locationName}`} className={cls} style={{ color: 'var(--text-muted)' }}>Batal tagih</button>
+      : <button onClick={() => openBillRecaps([r])} aria-label={`Tandai ditagihkan rekap ${r.locationName}`} className={cls} style={{ color: '#7C3AED' }}>Tagihkan</button>;
   };
   // Tombol ikon "Lihat Detail" (sama dengan Pesanan / Hutang Supplier): dialog pembayaran + riwayat. Hanya untuk rekap yang
   // belum lunas atau punya cicilan — rekap lunas lama tanpa cicilan tidak punya apa-apa untuk ditampilkan.
@@ -2741,12 +2794,25 @@ _${storeHeader.name}_`.trim();
     }
   };
 
-  // Invoice tagihan ke mitra — ringkasan kirim & rekap + rincian rekap BELUM LUNAS; total tagihan
-  // = jumlah pendapatan rekap yang belum dibayar.
-  const exportInvoicePdf = async () => {
+  // Invoice tagihan ke mitra: tombol Invoice/WA membuka dialog pilih rekap belum lunas (periode aktif) yang ditagihkan,
+  // dengan nomor invoice, tanggal tagih, dan catatan. Setelah disimpan rekap berstatus Ditagihkan, lalu PDF/WA dibuat
+  // dari invoice tersimpan itu (hanya rekap terpilih yang ditagih).
+  const openInvoiceDialog = (primary: 'pdf' | 'wa') => {
     if (!historyLocation) return;
-    if (historyRecaps.length === 0) { toast.error('Belum ada rekap untuk ditagihkan.'); return; }
     if (invoiceFrom && invoiceTo && invoiceFrom > invoiceTo) { toast.error('Tanggal "dari" tidak boleh setelah "sampai".'); return; }
+    const unpaid = periodRecaps.filter(r => r.paymentStatus === 'belum_lunas');
+    if (unpaid.length === 0) { toast.error(invoiceFrom || invoiceTo ? 'Tidak ada rekap belum lunas pada periode ini.' : 'Tidak ada tagihan — semua rekap mitra ini sudah lunas.'); return; }
+    if (primary === 'wa' && !historyLocation.contactPhone?.trim()) { toast.error(`Nomor WhatsApp untuk "${historyLocation.name}" belum diisi di data lokasi.`); return; }
+    setBillingDialog({
+      title: `Buat Invoice — ${historyLocation.name}`,
+      subtitle: 'Centang rekap yang ditagihkan. Rekap terpilih berstatus Ditagihkan; status bayar tidak berubah.',
+      recaps: unpaid, actions: primary === 'pdf' ? ['wa', 'pdf'] : ['pdf', 'wa'], source: 'history',
+      period: { from: invoiceFrom || undefined, to: invoiceTo || undefined },
+    });
+  };
+
+  const exportInvoicePdf = async (inv: SavedInvoice, ctx: { billedDate: string; note: string }) => {
+    if (!historyLocation) return;
     setExportingInvoice(true);
     try {
       const bankNo = storeInfo.storeBankAccountNumber?.trim();
@@ -2762,48 +2828,45 @@ _${storeHeader.name}_`.trim();
       } catch { toast.error('Data transfer gagal dimuat, invoice dibuat tanpa informasi transfer.'); }
       const data: MitraInvoiceData = buildMitraInvoiceData({
         location: historyLocation, shipments: historyShipments, recaps: historyRecaps, transfers, now, from: invoiceFrom || undefined, to: invoiceTo || undefined,
+        invoice: { no: inv.invoiceNo, date: ctx.billedDate, note: ctx.note || undefined, recapIds: inv.recapIds },
         bank: bankNo ? { name: storeInfo.storeBankName?.trim() || 'Bank', accountNumber: bankNo, accountHolder: storeInfo.storeBankAccountHolder?.trim() || undefined } : undefined,
       });
       const blob = await pdf(<MitraInvoicePDF store={storeHeader} data={data} />).toBlob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `invoice-${historyLocation.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${toISODate(now)}.pdf`;
+      a.download = `${inv.invoiceNo.replace(/[^a-z0-9-]+/gi, '-')}-${historyLocation.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      toast.error('Gagal membuat invoice PDF.');
+      toast.error('Invoice tersimpan, tetapi gagal membuat PDF. Buka lagi dari Piutang Mitra.');
     } finally {
       setExportingInvoice(false);
     }
   };
 
-  // Kirim invoice tagihan ke mitra via WA: ringkasan angka + link PDF publik yang dihitung ulang
-  // server tiap dibuka (/api/consignment/invoice/[locationId]/pdf).
-  const sendInvoiceWhatsApp = () => {
-    if (!historyLocation) return;
-    const phone = historyLocation.contactPhone?.trim();
-    if (!phone) { toast.error(`Nomor WhatsApp untuk "${historyLocation.name}" belum diisi di data lokasi.`); return; }
-    if (invoiceFrom && invoiceTo && invoiceFrom > invoiceTo) { toast.error('Tanggal "dari" tidak boleh setelah "sampai".'); return; }
-    const fromSec = invoiceFrom ? new Date(`${invoiceFrom}T00:00:00+07:00`).getTime() / 1000 : -Infinity;
-    const toSec = invoiceTo ? new Date(`${invoiceTo}T23:59:59+07:00`).getTime() / 1000 : Infinity;
-    const unpaid = historyRecaps.filter(r => r.paymentStatus === 'belum_lunas' && (r.createdAt?.seconds ?? 0) >= fromSec && (r.createdAt?.seconds ?? 0) <= toSec);
-    const total = unpaid.reduce((q, r) => q + r.totalRevenue, 0);
-    if (total <= 0) { toast.error(invoiceFrom || invoiceTo ? 'Tidak ada tagihan pada periode ini.' : 'Tidak ada tagihan — semua rekap mitra ini sudah lunas.'); return; }
-    const pdfUrl = '@@PDF@@';
+  // Kirim invoice tersimpan ke mitra via WA: ringkasan rekap yang ditagih + link PDF publik bertanda tangan (/m/v/...),
+  // dihitung ulang server tiap dibuka (pembayaran yang masuk mengurangi sisa tagihan).
+  const sendInvoiceWhatsApp = async (inv: SavedInvoice, ctx: { billedDate: string; note: string; popup: Window | null }) => {
+    const phone = historyLocation?.contactPhone?.trim();
+    if (!historyLocation || !phone) { ctx.popup?.close(); toast.error('Nomor WhatsApp mitra belum diisi — invoice tetap tersimpan.'); return; }
+    const billed = historyRecaps.filter(r => inv.recapIds.includes(r.id));
+    const total = billed.reduce((q, r) => q + (r.remaining ?? r.totalRevenue), 0);
     const SEP = '─────────────────────';
     const bankNo = storeInfo.storeBankAccountNumber?.trim();
-    const message = `*${storeHeader.name.toUpperCase()}*
+    const buildMessage = (pdfUrl: string) => `*${storeHeader.name.toUpperCase()}*
 ${SEP}
 
 Halo *${historyLocation.contactName || historyLocation.name}*!
-Berikut tagihan konsinyasi untuk *${historyLocation.name}*${invoiceFrom || invoiceTo ? ` (periode ${invoiceFrom || 'awal'} s/d ${invoiceTo || 'sekarang'})` : ''}:
+Berikut tagihan konsinyasi untuk *${historyLocation.name}*:
 
-Rekap belum dibayar : ${unpaid.length} rekap
-Barang terjual : ${unpaid.reduce((q, r) => q + r.totalSold, 0)} pcs
-${SEP}
+No. Invoice : ${inv.invoiceNo}
+Tanggal : ${formatInvoiceDate(ctx.billedDate)}
+Rekap ditagihkan : ${billed.length} rekap
+Barang terjual : ${billed.reduce((q, r) => q + r.totalSold, 0)} pcs
+${ctx.note ? `Catatan : ${ctx.note}\n` : ''}${SEP}
 *Total Tagihan : ${formatRp(total)}*
 ${SEP}
 ${bankNo ? `Transfer ke:\n${storeInfo.storeBankName?.trim() || 'Bank'} ${bankNo}${storeInfo.storeBankAccountHolder?.trim() ? ` a.n. ${storeInfo.storeBankAccountHolder.trim()}` : ''}\n${SEP}\n` : ''}Rincian invoice (PDF):
@@ -2811,10 +2874,31 @@ ${pdfUrl}
 
 Terima kasih!
 _${storeHeader.name}_`.trim();
-    void openWhatsAppAfter(async () => {
-      const u = await fetchSignedPdfUrl(headers, { kind: 'i', id: historyLocation.id, from: invoiceFrom || '', to: invoiceTo || '' });
-      return u ? `https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(message.split('@@PDF@@').join(u))}` : null;
-    }, () => toast.error('Gagal membuat tautan PDF. Coba lagi.'));
+    const u = await fetchSignedPdfUrl(headers, { kind: 'v', id: inv.id });
+    if (!u) { ctx.popup?.close(); toast.error('Invoice tersimpan, tetapi gagal membuat tautan PDF. Kirim ulang dari Piutang Mitra.'); return; }
+    const waUrl = `https://wa.me/${normalizePhone(phone)}?text=${encodeURIComponent(buildMessage(u))}`;
+    if (ctx.popup) ctx.popup.location.href = waUrl; else window.open(waUrl, '_blank');
+  };
+
+  // Hasil dialog Ditagihkan/Invoice: muat ulang rekap (dan riwayat lokasi), lalu PDF/WA bila diminta.
+  const onBillingSaved = async (invoices: SavedInvoice[], action: BillingAction, ctx: { billedDate: string; note: string; popup: Window | null }) => {
+    const source = billingDialog?.source;
+    setBillingDialog(null);
+    setSelectedRecaps(new Set());
+    const count = invoices.reduce((t, i) => t + i.recapIds.length, 0);
+    toast.success(`${count} rekap ditandai Ditagihkan (${invoices.map(i => i.invoiceNo).join(', ')}).`);
+    if (source === 'history' && historyLocation) {
+      // Data riwayat lokasi dimuat ulang supaya status Ditagihkan langsung terlihat & PDF memakai data terbaru.
+      setHistoryRecaps(prev => prev.map(r => {
+        const inv = invoices.find(i => i.recapIds.includes(r.id));
+        return inv ? { ...r, invoice: { id: inv.id, no: inv.invoiceNo, date: ctx.billedDate, note: ctx.note } } : r;
+      }));
+      const inv = invoices[0];
+      if (inv && action === 'pdf') await exportInvoicePdf(inv, ctx);
+      if (inv && action === 'wa') await sendInvoiceWhatsApp(inv, ctx);
+      else ctx.popup?.close();
+    } else ctx.popup?.close();
+    await loadRecaps();
   };
 
   // PDF riwayat lokasi — satu dokumen berisi ringkasan + linimasa lengkap (kirim & rekap).
@@ -3038,7 +3122,10 @@ _${storeHeader.name}_`.trim();
       <div className="flex flex-col items-end min-w-0">
         <span className="font-bold tabular" style={{ color: r.paymentState === 'sebagian' ? 'var(--warning, #D97706)' : 'var(--success)' }}>{formatRp(r.paymentStatus === 'belum_lunas' && r.remaining !== undefined ? r.remaining : r.totalRevenue)}</span>
         {r.paymentStatus === 'belum_lunas' && can('edit') && (
-          <button onClick={() => setPayRecap(r)} aria-label={`Bayar rekap ${r.locationName}`} className="text-[11px] font-semibold rounded px-1.5 leading-5 hover:underline" style={{ color: 'var(--success)' }}>Bayar</button>
+          <div className="flex items-center">
+            <button onClick={() => setPayRecap(r)} aria-label={`Bayar rekap ${r.locationName}`} className="text-[11px] font-semibold rounded px-1.5 leading-5 hover:underline" style={{ color: 'var(--success)' }}>Bayar</button>
+            {recapBillingLink(r, 'text-[11px] font-semibold rounded px-1 leading-5 hover:underline whitespace-nowrap')}
+          </div>
         )}
       </div>
     ) },
@@ -3753,6 +3840,15 @@ _${storeHeader.name}_`.trim();
                   <AlertTriangle size={14} /> <span className="hidden sm:inline">Belum Lunas</span>
                 </button>
               )}
+              {recaps.length > 0 && (
+                <select value={recapBillingFilter} aria-label="Filter status tagih"
+                  onChange={e => { setRecapBillingFilter(e.target.value as typeof recapBillingFilter); setSelectedRecaps(new Set()); resetRecapPage(); }}
+                  className="input text-xs font-bold flex-shrink-0" style={{ height: HEADER_BTN_H, width: 'auto', paddingTop: 0, paddingBottom: 0 }}>
+                  <option value="semua">Semua status tagih</option>
+                  <option value="ditagihkan">Ditagihkan</option>
+                  <option value="belum_ditagih">Belum ditagih</option>
+                </select>
+              )}
               <div className="flex items-center gap-2 justify-end flex-shrink-0">
                 <Tooltip label="Unduh Template">
                   <button onClick={downloadRecapTemplate} aria-label="Unduh Template" className="btn-ghost p-0 flex items-center justify-center" style={{ height: HEADER_BTN_H, width: HEADER_BTN_H }}>
@@ -3851,6 +3947,7 @@ _${storeHeader.name}_`.trim();
                                       Bayar
                                     </button>
                                   )}
+                                  {recapBillingLink(r, 'btn-ghost px-2.5 py-1 text-xs font-semibold')}
                                 </div>
                               </div>
                               {r.paymentState === 'sebagian' && (
@@ -3967,6 +4064,7 @@ _${storeHeader.name}_`.trim();
                                     Bayar
                                   </button>
                                 )}
+                                {recapBillingLink(r, 'btn-ghost px-2.5 py-1 text-xs font-semibold')}
                                 {recapDetailButton(r)}
                               </div>
                             </div>
@@ -4686,12 +4784,12 @@ _${storeHeader.name}_`.trim();
                 </button>
               </Tooltip>
               <Tooltip label="Kirim Invoice via WhatsApp">
-                <button aria-label="Kirim Invoice via WhatsApp" onClick={sendInvoiceWhatsApp} disabled={historyLoading} className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+                <button aria-label="Kirim Invoice via WhatsApp" onClick={() => openInvoiceDialog('wa')} disabled={historyLoading} className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
                   <MessageCircle size={14} />
                 </button>
               </Tooltip>
               <Tooltip label="Invoice Tagihan">
-                <button onClick={exportInvoicePdf} disabled={exportingInvoice || historyLoading} className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+                <button aria-label="Invoice Tagihan" onClick={() => openInvoiceDialog('pdf')} disabled={exportingInvoice || historyLoading} className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
                   {exportingInvoice ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                 </button>
               </Tooltip>
@@ -4775,6 +4873,7 @@ _${storeHeader.name}_`.trim();
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="badge badge-green" style={{ gap: 4 }}><ClipboardList size={10} /> Rekap</span>
                             {entry.recap.paymentStatus === 'belum_lunas' && <span className="badge badge-amber">Belum Lunas</span>}
+                            {isRecapBilled(entry.recap) && <span className="badge badge-purple" title={entry.recap.invoice!.note || undefined}><Receipt size={9} /> {entry.recap.invoice!.no} · {formatInvoiceDate(entry.recap.invoice!.date)}</span>}
                             {entry.recap.totalReject > 0 && <span className="badge badge-red" style={{ gap: 4 }}><Ban size={9} /> {entry.recap.totalReject} pcs reject</span>}
                             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{formatDate(entry.recap.createdAt?.seconds)}</p>
                             <span className="text-sm font-bold tabular ml-auto" style={{ color: 'var(--success)' }}>
@@ -4804,6 +4903,16 @@ _${storeHeader.name}_`.trim();
             </button>
           </div>
         </Modal>
+      )}
+
+      {/* Dialog Ditagihkan/Invoice dirender SETELAH modal riwayat lokasi (Modal tanpa portal: urutan DOM = lapisan). */}
+      {billingDialog && (
+        <RecapBillingDialog
+          creds={creds} title={billingDialog.title} subtitle={billingDialog.subtitle}
+          recaps={billingDialog.recaps} actions={billingDialog.actions} period={billingDialog.period}
+          locations={locations.map(l => ({ id: l.id, name: l.name, code: l.code }))}
+          onClose={() => setBillingDialog(null)} onSaved={onBillingSaved}
+        />
       )}
 
       {/* Bulk action bar — Lokasi */}
@@ -4923,6 +5032,22 @@ _${storeHeader.name}_`.trim();
                 style={{ background: 'var(--success)', color: '#fff' }}>
                 <Check size={13} />
                 Tandai Lunas {belumLunasSelectedRecaps.length < selectedRecapRows.length ? `(${belumLunasSelectedRecaps.length})` : ''}
+              </button>
+            )}
+            {can('edit') && billableSelectedRecaps.length > 0 && (
+              <button onClick={() => openBillRecaps(selectedRecapRows)}
+                className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors flex-shrink-0 whitespace-nowrap"
+                style={{ background: '#7C3AED', color: '#fff' }}>
+                <Receipt size={13} />
+                Tandai Ditagihkan {billableSelectedRecaps.length < selectedRecapRows.length ? `(${billableSelectedRecaps.length})` : ''}
+              </button>
+            )}
+            {can('edit') && billedSelectedRecaps.length > 0 && (
+              <button onClick={() => void unbillRecaps(selectedRecapRows)} disabled={unbillingRecaps}
+                className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl transition-colors disabled:opacity-40 flex-shrink-0 whitespace-nowrap"
+                style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
+                {unbillingRecaps ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />}
+                Batal Ditagihkan {billedSelectedRecaps.length < selectedRecapRows.length ? `(${billedSelectedRecaps.length})` : ''}
               </button>
             )}
             <button onClick={bulkDeleteRecaps} disabled={bulkDeletingRecaps}

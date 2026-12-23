@@ -360,6 +360,8 @@ button:focus-visible,
 .badge-red    { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
 .badge-gray   { background: var(--surface-2); color: var(--text-secondary); border: 1px solid var(--border); }
 .badge-blue   { background: var(--info-bg); color: var(--info-dark); border: 1px solid var(--info-border); }
+/* Status "Ditagihkan" rekap mitra — ungu supaya beda dari "Sebagian" (biru); warna semi-transparan terbaca di tema terang & gelap. */
+.badge-purple { background: rgba(139,92,246,0.14); color: #7C3AED; border: 1px solid rgba(139,92,246,0.35); }
 
 /* ── Tab strip (mobile) ─────────────────────────────────────── */
 .tab-chip {

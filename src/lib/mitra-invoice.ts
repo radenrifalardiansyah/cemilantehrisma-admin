@@ -26,13 +26,19 @@ export function buildMitraInvoiceData(input: {
   location: InvoiceLocation; shipments: InvoiceShipment[]; recaps: InvoiceRecap[]; transfers?: InvoiceTransfer[];
   bank?: MitraInvoiceData['bank']; now?: Date;
   from?: string; to?: string; // YYYY-MM-DD (WIB), opsional — membatasi kirim & rekap pada periode ini
+  // Invoice tersimpan (status Ditagihkan): yang DITAGIH hanya rekap terpilih (recapIds), walau di luar periode;
+  // rekap belum lunas lain tidak dicantumkan. Nomor, tanggal tagih, dan catatan ikut ke dokumen.
+  invoice?: { no: string; date: string; note?: string; recapIds: string[] };
 }): MitraInvoiceData {
   const { location, bank } = input;
   const fromSec = input.from ? new Date(`${input.from}T00:00:00+07:00`).getTime() / 1000 : -Infinity;
   const toSec = input.to ? new Date(`${input.to}T23:59:59+07:00`).getTime() / 1000 : Infinity;
   const inRange = (x: { createdAt?: { seconds: number } | null }) => { const s = x.createdAt?.seconds ?? 0; return s >= fromSec && s <= toSec; };
   const shipments = input.shipments.filter(inRange);
-  const recaps = input.recaps.filter(inRange);
+  const billIds = input.invoice ? new Set(input.invoice.recapIds) : null;
+  const recaps = billIds
+    ? input.recaps.filter(r => billIds.has(r.id) || (inRange(r) && r.paymentStatus !== 'belum_lunas'))
+    : input.recaps.filter(inRange);
   // Transfer masuk/keluar pada periode — info tambahan (tidak dicampur ke "Dikirim"); kosong = field tidak ditambahkan.
   const transfers = (input.transfers ?? []).filter(t => { const s = t.docDate?.seconds ?? 0; return s >= fromSec && s <= toSec; });
   const tally = (rows: InvoiceTransfer[]) => ({
@@ -66,8 +72,11 @@ export function buildMitraInvoiceData(input: {
   }));
   const partialRecaps = unpaidRecaps.filter(r => paidPortionOf(r) > 0);
   return {
-    docNo: `INV-${(location.code || location.id.slice(-4)).toUpperCase()}-${stamp}`,
-    date: now.toLocaleDateString('id-ID', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }),
+    docNo: input.invoice?.no || `INV-${(location.code || location.id.slice(-4)).toUpperCase()}-${stamp}`,
+    date: input.invoice
+      ? new Date(`${input.invoice.date}T12:00:00+07:00`).toLocaleDateString('id-ID', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' })
+      : now.toLocaleDateString('id-ID', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }),
+    ...(input.invoice?.note ? { note: input.invoice.note } : {}),
     printedAt: now.toLocaleString('id-ID', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     periodText: (input.from || input.to)
       ? `${input.from ? fmtDate(new Date(`${input.from}T12:00:00+07:00`)) : 'Awal'} - ${input.to ? fmtDate(new Date(`${input.to}T12:00:00+07:00`)) : 'Sekarang'}`

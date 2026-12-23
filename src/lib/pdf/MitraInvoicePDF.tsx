@@ -17,6 +17,7 @@ export interface MitraInvoiceRecap {
 
 export interface MitraInvoiceData {
   docNo: string; date: string; printedAt: string; periodText: string;
+  note?: string; // catatan invoice (status Ditagihkan) — tampil di bawah rincian tagihan
   locationName: string; locationCode?: string; contactName?: string; contactPhone?: string; address?: string;
   shipmentCount: number; shipmentQty: number; shipmentValue: number;
   // Transfer stok antar mitra (opsional, hanya bila ada pada periode): pindahan masuk dari / keluar ke mitra lain.
@@ -224,6 +225,13 @@ export default function MitraInvoicePDF({ data, store }: { data: MitraInvoiceDat
               </View>
             </View>
           </View>
+
+          {data.note && (
+            <View style={s.terbilang}>
+              <Text style={s.terbilangLabel}>Catatan</Text>
+              <Text style={s.terbilangText}>{data.note}</Text>
+            </View>
+          )}
 
           {data.total > 0 && (
             <View style={s.terbilang}>

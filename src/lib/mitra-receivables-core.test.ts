@@ -102,7 +102,8 @@ describe('agregasi per mitra & ringkasan', () => {
   it('Excel: baris sesuai filter + total sisa', () => {
     const { body, total } = buildReceivableExcelRows(items.filter(i => i.locationId === 'l1'), d => `f:${d}`);
     expect(body).toHaveLength(2);
-    expect(body[0]).toEqual([1, 'Mitra A', 'f:2026-11-15', 100_000, 30_000, 'Sebagian', 'f:2026-11-14', 1, 70_000]);
+    // + kolom status tagih (Belum Ditagih / Ditagihkan, no. invoice, tanggal tagih, catatan).
+    expect(body[0]).toEqual([1, 'Mitra A', 'f:2026-11-15', 100_000, 30_000, 'Sebagian', 'f:2026-11-14', 1, 70_000, 'Belum Ditagih', '-', '-', '-']);
     expect(body[1][5]).toBe('Belum Lunas');
     expect(total[1]).toBe('TOTAL (2 rekap, 1 mitra)');
     expect(total[8]).toBe(120_000);

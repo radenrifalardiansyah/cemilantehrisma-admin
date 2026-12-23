@@ -1,6 +1,7 @@
 import { parseJsonb } from '@/lib/db';
 import { toTimestamp } from '@/lib/orders-pg';
 import { recapPaymentState, recapRemaining } from '@/lib/recap-payments-core';
+import type { RecapInvoiceInfo } from '@/lib/recap-invoices';
 
 // Versi Postgres dari dokumen `consignmentRecaps` (Tahap 13 migrasi Fase 2, lihat plan
 // gleaming-wondering-quokka.md). Shape JSON yang dikembalikan ke frontend dipertahankan sama
@@ -44,6 +45,20 @@ export interface RecapRow {
   // Pembayaran sebagian (scripts/add-recap-payments.mjs): hanya terisi oleh query daftar rekap (subquery jumlah pembayaran aktif).
   paid_amount?: string | null;
   has_payments?: boolean | null;
+  // Status Ditagihkan (scripts/add-recap-invoices.mjs). invoice_no/billed/note hanya terisi oleh query yang join
+  // consignment_invoices (daftar rekap); query lain cukup punya invoice_id.
+  invoice_id?: string | null;
+  invoice_no?: string | null;
+  invoice_billed_date?: Date | string | null;
+  invoice_note?: string | null;
+}
+
+// Kolom `date` Postgres dibaca postgres.js sebagai Date 00:00 UTC — ambil hari kalender WIB-nya (sama dengan tanggal yang disimpan).
+const dateKeyOf = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 10) : d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }));
+
+function invoiceField(r: RecapRow): RecapInvoiceInfo | null {
+  if (!r.invoice_id || !r.invoice_no || !r.invoice_billed_date) return null;
+  return { id: r.invoice_id, no: r.invoice_no, date: dateKeyOf(r.invoice_billed_date), note: r.invoice_note ?? '' };
 }
 
 // Ringkasan pembayaran sebagian (hanya bila query menyertakan paid_amount): dibayar, sisa piutang, status turunan.
@@ -71,6 +86,7 @@ export function rowToRecap(r: RecapRow) {
     grossRevenue: Number(r.total_revenue) + Number(r.total_other_costs ?? 0),
     paymentStatus: r.payment_status,
     ...paymentFields(r),
+    invoice: invoiceField(r),
     warehouseId: r.warehouse_id ?? '',
     warehouseName: r.warehouse_name ?? '',
     note: r.note ?? '',

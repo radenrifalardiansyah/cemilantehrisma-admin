@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronRight, HandCoins, Loader2, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, ChevronRight, FileText, HandCoins, Loader2, RefreshCw, Search } from 'lucide-react';
 import Pagination from '@/components/Pagination';
 import PageLoader from '@/components/PageLoader';
 import Tooltip from '@/components/Tooltip';
@@ -17,8 +17,10 @@ import { formatRp } from '@/lib/format';
 import { formatDueDate } from '@/lib/receivable';
 import {
   buildReceivableExcelRows, filterReceivables, groupReceivablesByMitra, receivablesAlertMessage, RECEIVABLE_EXCEL_HEADERS,
-  summarizeReceivables, type MitraReceivable, type ReceivableDueFilter, type ReceivableItem,
+  splitReceivablesByInvoice, summarizeReceivables, type MitraReceivable, type ReceivableBillingFilter, type ReceivableDueFilter, type ReceivableItem,
 } from '@/lib/mitra-receivables-core';
+import { formatInvoiceDate } from '@/lib/recap-invoices';
+import { fetchSignedPdfUrl, openWhatsAppAfter } from '@/lib/pdf-link-client';
 
 type Section = 'active' | 'history';
 const SECTIONS: { id: Section; label: string }[] = [{ id: 'active', label: 'Piutang Aktif' }, { id: 'history', label: 'Riwayat Pembayaran' }];
@@ -47,6 +49,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [dueFilter, setDueFilter] = useState<ReceivableDueFilter>('all');
+  const [billingFilter, setBillingFilter] = useState<ReceivableBillingFilter>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -87,7 +90,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
   const alertText = useMemo(() => receivablesAlertMessage(summary), [summary]);
 
   // Filter di klien: cari mitra + status jatuh tempo, lalu dikelompokkan ulang per mitra.
-  const mitras = useMemo(() => groupReceivablesByMitra(filterReceivables(rows, { due: dueFilter, search })), [rows, dueFilter, search]);
+  const mitras = useMemo(() => groupReceivablesByMitra(filterReceivables(rows, { due: dueFilter, search, billing: billingFilter })), [rows, dueFilter, search, billingFilter]);
   const filteredItems = useMemo(() => mitras.flatMap(m => m.items), [mitras]);
 
   const totalPages = Number.isFinite(pageSize) ? Math.max(1, Math.ceil(mitras.length / pageSize)) : 1;
@@ -131,10 +134,59 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
     </Tooltip>
   );
 
-  // Daftar rekap satu mitra (dipakai tabel desktop dan kartu mobile).
-  const itemsOf = (g: MitraReceivable) => (
-    <div className="divide-y divide-[var(--border-2)]" style={{ background: 'var(--surface-2)' }}>
-      {g.items.map(r => (
+  // PDF invoice tersimpan (hanya rekap di invoice itu) lewat tautan bertanda tangan — sama dengan yang dikirim ke mitra.
+  const openInvoicePdf = (invoiceId: string) => void openWhatsAppAfter(
+    () => fetchSignedPdfUrl({ 'x-admin-auth': creds }, { kind: 'v', id: invoiceId }),
+    () => toast.error('Gagal membuka PDF invoice. Coba lagi.'),
+  );
+
+  // Detail satu mitra: dikelompokkan per invoice (Sudah Ditagih) lalu Belum Ditagih (tabel desktop & kartu mobile).
+  const itemsOf = (g: MitraReceivable) => {
+    const { invoices, unbilled } = splitReceivablesByInvoice(g.items);
+    return (
+      <div style={{ background: 'var(--surface-2)' }}>
+        {invoices.map(grp => (
+          <div key={grp.invoice.id} style={{ borderBottom: '1px solid var(--border-2)' }}>
+            <div className="px-4 pt-3 pb-2 flex items-start justify-between gap-2 flex-wrap" style={{ background: 'var(--info-bg)' }}>
+              <div className="min-w-0">
+                <p className="text-xs font-bold flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--text-primary)' }}>
+                  <span className="badge badge-blue">Ditagihkan</span> {grp.invoice.no}
+                </p>
+                <p className="text-[11px] mt-0.5" style={muted}>
+                  Ditagih {formatInvoiceDate(grp.invoice.date)} · {grp.items.length} rekap
+                  {grp.invoice.note && <> · <span className="italic">&ldquo;{grp.invoice.note}&rdquo;</span></>}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span className="text-xs font-bold tabular" style={{ color: 'var(--danger)' }}>{formatRp(grp.amount)}</span>
+                <Tooltip label="Buka PDF invoice">
+                  <button onClick={() => openInvoicePdf(grp.invoice.id)} aria-label={`Buka PDF ${grp.invoice.no}`} className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--surface)', color: 'var(--text-secondary)' }}>
+                    <FileText size={12} />
+                  </button>
+                </Tooltip>
+              </div>
+            </div>
+            {recapRows(grp.items)}
+          </div>
+        ))}
+        {unbilled.length > 0 && (
+          <div>
+            {invoices.length > 0 && (
+              <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2">
+                <p className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}><span className="badge badge-amber">Belum Ditagih</span> {unbilled.length} rekap</p>
+                <span className="text-xs font-bold tabular" style={{ color: 'var(--danger)' }}>{formatRp(unbilled.reduce((t, r) => t + r.remaining, 0))}</span>
+              </div>
+            )}
+            {recapRows(unbilled)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const recapRows = (list: ReceivableItem[]) => (
+    <div className="divide-y divide-[var(--border-2)]">
+      {list.map(r => (
         <div key={r.recapId} className="px-4 py-3 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="min-w-0">
@@ -155,6 +207,11 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
         </div>
       ))}
     </div>
+  );
+
+  // "Ditagih Rp X (n) · Belum ditagih Rp Y (m)" per mitra / total.
+  const billingLine = (b: { billedAmount: number; billedCount: number; unbilledAmount: number; unbilledCount: number }) => (
+    <>Ditagih <b style={{ color: 'var(--info, #1D4ED8)' }}>{formatRp(b.billedAmount)}</b> ({b.billedCount}) · Belum ditagih <b style={{ color: 'var(--text-secondary)' }}>{formatRp(b.unbilledAmount)}</b> ({b.unbilledCount})</>
   );
 
   const soonAmount = Math.max(0, summary.alertAmount - summary.overdueAmount);
@@ -188,6 +245,9 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
           <p className="text-[11px] font-bold uppercase tracking-wider" style={muted}>Total Piutang</p>
           <p className="text-lg font-extrabold tabular mt-0.5" style={{ color: 'var(--danger)' }}>{formatRp(summary.totalReceivable)}</p>
           <p className="text-[11px]" style={muted}>{summary.recapCount} rekap · {summary.mitraCount} mitra</p>
+          <p className="text-[11px] tabular mt-0.5" style={muted}>
+            {billingLine({ billedAmount: summary.billed.amount, billedCount: summary.billed.count, unbilledAmount: summary.unbilled.amount, unbilledCount: summary.unbilled.count })}
+          </p>
         </div>
         <div className="card px-4 py-3">
           <p className="text-[11px] font-bold uppercase tracking-wider" style={muted}>Lewat Jatuh Tempo</p>
@@ -225,12 +285,17 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
         <div className="relative flex-1 min-w-[160px]">
           <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="input text-sm w-full" style={{ paddingLeft: 38, height: HEADER_BTN_H }}
-            placeholder="Cari mitra…" aria-label="Cari piutang mitra" />
+            placeholder="Cari mitra / no. invoice…" aria-label="Cari piutang mitra" />
         </div>
         <select value={dueFilter} onChange={e => { setDueFilter(e.target.value as ReceivableDueFilter); setPage(1); }} aria-label="Filter jatuh tempo" className="input text-sm" style={{ width: 190, height: HEADER_BTN_H, paddingTop: 0, paddingBottom: 0 }}>
           <option value="all">Semua piutang</option>
           <option value="overdue">Lewat jatuh tempo</option>
           <option value="soon">Segera (≤ 3 hari)</option>
+        </select>
+        <select value={billingFilter} onChange={e => { setBillingFilter(e.target.value as ReceivableBillingFilter); setPage(1); }} aria-label="Filter status tagih" className="input text-sm" style={{ width: 170, height: HEADER_BTN_H, paddingTop: 0, paddingBottom: 0 }}>
+          <option value="all">Semua status tagih</option>
+          <option value="billed">Sudah ditagihkan</option>
+          <option value="unbilled">Belum ditagih</option>
         </select>
         <Tooltip label="Muat ulang">
           <button onClick={() => void reload()} disabled={loading} aria-label="Muat ulang" className="btn-ghost p-0 flex items-center justify-center" style={{ height: HEADER_BTN_H, width: HEADER_BTN_H }}>
@@ -273,6 +338,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                         <p className="text-xs mt-0.5" style={muted}>
                           {g.recapCount} rekap · Terlama {g.oldestDays} hari · Jatuh tempo terdekat: {g.nearestDue ? formatDueDate(g.nearestDue) : '–'}
                         </p>
+                        <p className="text-[11px] tabular mt-0.5" style={muted}>{billingLine(g)}</p>
                       </div>
                       <span className="text-sm font-bold tabular flex-shrink-0" style={{ color: 'var(--danger)' }}>{formatRp(g.totalReceivable)}</span>
                       {detailButton(g.locationId, open)}
@@ -296,6 +362,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                       <p className="text-xs mt-1" style={muted}>
                         {g.recapCount} rekap · Terlama {g.oldestDays} hari · Terdekat: {g.nearestDue ? formatDueDate(g.nearestDue) : '–'}
                       </p>
+                      <p className="text-[11px] tabular mt-0.5" style={muted}>{billingLine(g)}</p>
                       <p className="text-base font-extrabold tabular mt-2" style={{ color: 'var(--danger)' }}>{formatRp(g.totalReceivable)}</p>
                     </div>
                     {open && <div style={{ borderTop: '1px solid var(--border-2)' }}>{itemsOf(g)}</div>}

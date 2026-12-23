@@ -1,3 +1,4 @@
+import type { RecapInvoiceInfo } from '@/lib/recap-invoices';
 import { PAY_TOLERANCE, derivePaymentState, isAlertStatus, payableDueStatus, remainingOf, type DueStatus, type PaymentState } from '@/lib/payables-core';
 
 // Bagian MURNI (tanpa DB/server) laporan Piutang Mitra: piutang aktif per mitra (sisa rekap belum lunas), umur piutang,
@@ -21,6 +22,8 @@ export interface ReceivableRawRow {
   /** Tanggal rekap (hari kalender WIB, yyyy-mm-dd) — dasar umur piutang. */
   date: string;
   total: number; paid: number; dueDate: string | null; walletId: string | null;
+  /** Invoice tempat rekap ini ditagihkan (status Ditagihkan); null/kosong = belum ditagih. */
+  invoice?: RecapInvoiceInfo | null;
 }
 export interface ReceivableItem extends ReceivableRawRow {
   remaining: number; state: Exclude<PaymentState, 'lunas'>; dueStatus: DueStatus; dueDays: number; ageDays: number;
@@ -28,7 +31,11 @@ export interface ReceivableItem extends ReceivableRawRow {
 export interface MitraReceivable {
   locationId: string; locationName: string; totalReceivable: number; recapCount: number; nearestDue: string | null;
   overdueCount: number; overdueAmount: number; oldestDays: number; items: ReceivableItem[];
+  /** Sisa piutang yang sudah ditagihkan (masuk invoice) vs belum. billed + unbilled = totalReceivable. */
+  billedAmount: number; billedCount: number; unbilledAmount: number; unbilledCount: number;
 }
+/** Rekap satu invoice dalam detail Piutang Mitra (dikelompokkan per nomor invoice). */
+export interface ReceivableInvoiceGroup { invoice: RecapInvoiceInfo; amount: number; items: ReceivableItem[] }
 export interface AgingBucket { count: number; amount: number }
 export interface ReceivablesSummary {
   totalReceivable: number; mitraCount: number; recapCount: number;
@@ -37,6 +44,8 @@ export interface ReceivablesSummary {
   alertCount: number; alertAmount: number;
   /** Umur dari tanggal rekap (bukan jatuh tempo). Tiap rekap masuk TEPAT satu kelompok umur, ada jatuh tempo atau tidak. */
   aging: { b0_7: AgingBucket; b8_30: AgingBucket; b31_plus: AgingBucket };
+  /** Sudah ditagihkan (masuk invoice) vs belum ditagih. */
+  billed: AgingBucket; unbilled: AgingBucket;
 }
 
 /** Hanya piutang yang masih ada (sisa di atas toleransi); null bila sudah lunas. Umur tak pernah negatif. */
@@ -64,7 +73,7 @@ export function groupReceivablesByMitra(items: ReceivableItem[]): MitraReceivabl
   for (const r of items) {
     let g = map.get(r.locationId);
     if (!g) {
-      g = { locationId: r.locationId, locationName: r.locationName.trim() || 'Tanpa nama', totalReceivable: 0, recapCount: 0, nearestDue: null, overdueCount: 0, overdueAmount: 0, oldestDays: 0, items: [] };
+      g = { locationId: r.locationId, locationName: r.locationName.trim() || 'Tanpa nama', totalReceivable: 0, recapCount: 0, nearestDue: null, overdueCount: 0, overdueAmount: 0, oldestDays: 0, items: [], billedAmount: 0, billedCount: 0, unbilledAmount: 0, unbilledCount: 0 };
       map.set(r.locationId, g);
     }
     g.totalReceivable = r2(g.totalReceivable + r.remaining);
@@ -72,6 +81,8 @@ export function groupReceivablesByMitra(items: ReceivableItem[]): MitraReceivabl
     if (r.dueDate && (g.nearestDue === null || r.dueDate < g.nearestDue)) g.nearestDue = r.dueDate;
     if (r.dueStatus === 'overdue') { g.overdueCount += 1; g.overdueAmount = r2(g.overdueAmount + r.remaining); }
     if (r.ageDays > g.oldestDays) g.oldestDays = r.ageDays;
+    if (r.invoice) { g.billedCount += 1; g.billedAmount = r2(g.billedAmount + r.remaining); }
+    else { g.unbilledCount += 1; g.unbilledAmount = r2(g.unbilledAmount + r.remaining); }
     g.items.push(r);
   }
   const groups = [...map.values()];
@@ -87,6 +98,7 @@ export function summarizeReceivables(items: ReceivableItem[]): ReceivablesSummar
   const s: ReceivablesSummary = {
     totalReceivable: 0, mitraCount: 0, recapCount: items.length, overdueCount: 0, overdueAmount: 0, alertCount: 0, alertAmount: 0,
     aging: { b0_7: empty(), b8_30: empty(), b31_plus: empty() },
+    billed: empty(), unbilled: empty(),
   };
   for (const r of items) {
     mitras.add(r.locationId);
@@ -95,6 +107,8 @@ export function summarizeReceivables(items: ReceivableItem[]): ReceivablesSummar
     if (isAlertStatus(r.dueStatus)) { s.alertCount += 1; s.alertAmount = r2(s.alertAmount + r.remaining); }
     const b = r.ageDays <= 7 ? s.aging.b0_7 : r.ageDays <= 30 ? s.aging.b8_30 : s.aging.b31_plus;
     b.count += 1; b.amount = r2(b.amount + r.remaining);
+    const t = r.invoice ? s.billed : s.unbilled;
+    t.count += 1; t.amount = r2(t.amount + r.remaining);
   }
   s.mitraCount = mitras.size;
   return s;
@@ -111,24 +125,43 @@ export function receivablesAlertMessage(s: ReceivablesSummary): string | null {
 
 // 'soon' = jatuh tempo hari ini atau dalam <= 3 hari (belum lewat).
 export type ReceivableDueFilter = 'all' | 'overdue' | 'soon';
-export function filterReceivables(items: ReceivableItem[], opts: { due?: ReceivableDueFilter; search?: string }): ReceivableItem[] {
+export type ReceivableBillingFilter = 'all' | 'billed' | 'unbilled';
+export function filterReceivables(items: ReceivableItem[], opts: { due?: ReceivableDueFilter; search?: string; billing?: ReceivableBillingFilter }): ReceivableItem[] {
   const q = (opts.search ?? '').trim().toLowerCase();
   const due = opts.due ?? 'all';
+  const billing = opts.billing ?? 'all';
   return items.filter(r =>
     (due === 'all' || (due === 'overdue' ? r.dueStatus === 'overdue' : r.dueStatus === 'today' || r.dueStatus === 'soon'))
-    && (!q || r.locationName.toLowerCase().includes(q)));
+    && (billing === 'all' || (billing === 'billed' ? !!r.invoice : !r.invoice))
+    && (!q || r.locationName.toLowerCase().includes(q) || (!!r.invoice && r.invoice.no.toLowerCase().includes(q))));
 }
 
-export const RECEIVABLE_EXCEL_HEADERS = ['No', 'Mitra', 'Tanggal Rekap', 'Total', 'Dibayar', 'Status', 'Jatuh Tempo', 'Umur (hari)', 'Sisa Piutang'] as const;
+// Detail satu mitra: rekap dikelompokkan per invoice (urut tanggal tagih, lalu nomor) + sisanya yang belum ditagih.
+export function splitReceivablesByInvoice(items: ReceivableItem[]): { invoices: ReceivableInvoiceGroup[]; unbilled: ReceivableItem[] } {
+  const map = new Map<string, ReceivableInvoiceGroup>();
+  const unbilled: ReceivableItem[] = [];
+  for (const r of items) {
+    if (!r.invoice) { unbilled.push(r); continue; }
+    let g = map.get(r.invoice.id);
+    if (!g) { g = { invoice: r.invoice, amount: 0, items: [] }; map.set(r.invoice.id, g); }
+    g.amount = r2(g.amount + r.remaining);
+    g.items.push(r);
+  }
+  const invoices = [...map.values()].sort((a, b) => a.invoice.date.localeCompare(b.invoice.date) || a.invoice.no.localeCompare(b.invoice.no));
+  return { invoices, unbilled };
+}
+
+export const RECEIVABLE_EXCEL_HEADERS = ['No', 'Mitra', 'Tanggal Rekap', 'Total', 'Dibayar', 'Status', 'Jatuh Tempo', 'Umur (hari)', 'Sisa Piutang', 'Status Tagih', 'No. Invoice', 'Tanggal Tagih', 'Catatan Invoice'] as const;
 export type ExcelCell = string | number;
 // Baris Excel piutang (rekap per baris, urut seperti tampilan: per mitra); baris terakhir = total.
 export function buildReceivableExcelRows(items: ReceivableItem[], fmtDate: (d: string) => string = d => d): { body: ExcelCell[][]; total: ExcelCell[] } {
   const body = groupReceivablesByMitra(items).flatMap(g => g.items).map((r, i): ExcelCell[] => [
     i + 1, r.locationName.trim() || 'Tanpa nama', fmtDate(r.date), r.total, r.paid,
     r.state === 'sebagian' ? 'Sebagian' : 'Belum Lunas', r.dueDate ? fmtDate(r.dueDate) : '-', r.ageDays, r.remaining,
+    r.invoice ? 'Ditagihkan' : 'Belum Ditagih', r.invoice?.no ?? '-', r.invoice ? fmtDate(r.invoice.date) : '-', r.invoice?.note || '-',
   ]);
   const s = summarizeReceivables(items);
-  return { body, total: ['', `TOTAL (${s.recapCount} rekap, ${s.mitraCount} mitra)`, '', '', '', '', '', '', s.totalReceivable] };
+  return { body, total: ['', `TOTAL (${s.recapCount} rekap, ${s.mitraCount} mitra)`, '', '', '', '', '', '', s.totalReceivable, `Ditagih ${s.billed.count} / belum ${s.unbilled.count}`, '', '', ''] };
 }
 
 // ── Riwayat pembayaran ─────────────────────────────────────────────────────────────────────

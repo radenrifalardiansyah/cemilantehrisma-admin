@@ -21,10 +21,13 @@ export async function GET(req: NextRequest) {
     const rows = await sql<{
       id: string; location_id: string; location_name: string; total_revenue: string; paid_amount: string;
       due_date: Date | null; wallet_id: string | null; created_at: Date;
+      invoice_id: string | null; invoice_no: string | null; billed_date: Date | null; invoice_note: string | null;
     }[]>`
       select r.id, r.location_id, r.location_name, r.total_revenue, r.due_date, r.wallet_id, r.created_at,
-        coalesce((select sum(p.amount) from consignment_recap_payments p where p.recap_id = r.id and not p.voided), 0) as paid_amount
+        coalesce((select sum(p.amount) from consignment_recap_payments p where p.recap_id = r.id and not p.voided), 0) as paid_amount,
+        inv.id as invoice_id, inv.invoice_no, inv.billed_date, inv.note as invoice_note
       from consignment_recaps r
+      left join consignment_invoices inv on inv.id = r.invoice_id
       where r.payment_status = 'belum_lunas'
         and (${locationId}::text is null or r.location_id = ${locationId}::text)
     `;
@@ -33,6 +36,10 @@ export async function GET(req: NextRequest) {
       date: wibDateKey(new Date(r.created_at)), total: Number(r.total_revenue), paid: Number(r.paid_amount) || 0,
       // due_date tersimpan 00:00 UTC (07:00 WIB) untuk 'yyyy-mm-dd' -> hari kalender WIB yang sama.
       dueDate: r.due_date ? wibDateKey(new Date(r.due_date)) : null, walletId: r.wallet_id,
+      // Status Ditagihkan: billed_date (kolom date) dibaca sebagai 00:00 UTC → hari WIB yang sama.
+      invoice: r.invoice_id && r.invoice_no && r.billed_date
+        ? { id: r.invoice_id, no: r.invoice_no, date: wibDateKey(new Date(r.billed_date)), note: r.invoice_note ?? '' }
+        : null,
     }));
     const items = buildReceivableItems(raws);
     const summary = summarizeReceivables(items);
