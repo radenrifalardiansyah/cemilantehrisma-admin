@@ -70,3 +70,13 @@ describe('Piutang Mitra: nomor invoice di baris', () => {
     expect(host.textContent).toContain('23 Des 2026');
   });
 });
+
+describe('Piutang Mitra: WA hanya untuk rekap Ditagihkan', () => {
+  it('tombol WA nonaktif bila mitra belum punya rekap Ditagihkan', async () => {
+    const billed = { ...item('r9', 'L1', 'Mitra A'), invoice: { id: 'I1', no: 'INV-1', date: '2026-12-23', note: '' } };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ mitras: [{ items: [billed, item('r2', 'L2', 'Mitra B')] }] }) })));
+    await act(async () => { root.render(<MitraReceivablesPanel creds="x" canEdit onChanged={() => {}} />); });
+    expect(btn('Kirim tagihan WA Mitra A').disabled).toBe(false);
+    expect(btn('Kirim tagihan WA Mitra B').disabled).toBe(true);
+  });
+});

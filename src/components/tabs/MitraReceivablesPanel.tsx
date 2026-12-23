@@ -156,8 +156,9 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
       const res = await fetch('/api/consignment/receivables/wa', {
         method: 'POST', headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' }, body: JSON.stringify({ locationIds: ids }),
       });
-      const d = await res.json().catch(() => null) as { messages?: { phone: string | null; text: string; locationName: string }[]; summary?: string; error?: string } | null;
+      const d = await res.json().catch(() => null) as { messages?: { phone: string | null; text: string; locationName: string }[]; summary?: string; skipped?: string[]; error?: string } | null;
       if (!res.ok || !d?.messages) { toast.error(d?.error ?? 'Gagal menyusun pesan WA.'); return; }
+      if (d.skipped && d.skipped.length > 0) toast.error(`${d.skipped.length} mitra dilewati karena belum ada rekap Ditagihkan: ${d.skipped.join(', ')}.`);
       if (mode === 'summary') url = waComposeUrl(d.summary ?? '');
       else {
         const m = d.messages[0];
@@ -182,9 +183,10 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
           {pdfBusy === g.locationId ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
         </button>
       </Tooltip>
-      <Tooltip label="Kirim tagihan via WhatsApp">
-        <button aria-label={`Kirim tagihan WA ${g.locationName}`} onClick={() => void sendWa([g.locationId], g.locationId, 'mitra')} disabled={waBusy !== null}
-          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+      {/* WA hanya menagih rekap Ditagihkan; mitra tanpa rekap Ditagihkan tidak bisa dikirimi tagihan. */}
+      <Tooltip label={g.billedCount > 0 ? 'Kirim tagihan (rekap Ditagihkan) via WhatsApp' : 'Belum ada rekap Ditagihkan — tandai dulu di Rekap Harian'}>
+        <button aria-label={`Kirim tagihan WA ${g.locationName}`} onClick={() => void sendWa([g.locationId], g.locationId, 'mitra')} disabled={waBusy !== null || g.billedCount === 0}
+          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 disabled:opacity-40" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
           {waBusy === g.locationId ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
         </button>
       </Tooltip>
@@ -514,11 +516,13 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
             {pdfBusy === 'bulk' ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}
             Cetak PDF
           </button>
-          <button onClick={() => void sendWa(selectedMitras.map(m => m.locationId), 'bulk', 'summary')} disabled={waBusy !== null}
-            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl flex-shrink-0 whitespace-nowrap"
+          <button onClick={() => void sendWa(selectedMitras.filter(m => m.billedCount > 0).map(m => m.locationId), 'bulk', 'summary')}
+            disabled={waBusy !== null || !selectedMitras.some(m => m.billedCount > 0)}
+            title={selectedMitras.some(m => m.billedCount > 0) ? 'Hanya rekap Ditagihkan yang ditagih' : 'Belum ada rekap Ditagihkan pada mitra terpilih'}
+            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl flex-shrink-0 whitespace-nowrap disabled:opacity-40"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
             {waBusy === 'bulk' ? <Loader2 size={13} className="animate-spin" /> : <MessageCircle size={13} />}
-            Kirim WA
+            Kirim WA{selectedMitras.filter(m => m.billedCount > 0).length < selectedMitras.length ? ` (${selectedMitras.filter(m => m.billedCount > 0).length})` : ''}
           </button>
           <button onClick={() => setSelected(new Set())} className="text-xs font-medium opacity-60 hover:opacity-100 transition-opacity flex-shrink-0 whitespace-nowrap px-1">
             Batal

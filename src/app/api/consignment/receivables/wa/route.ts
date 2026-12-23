@@ -4,8 +4,9 @@ import { buildReceivablesWaPayload } from '@/lib/mitra-invoice-server';
 
 const MAX_MITRA = 100;
 
-// Pesan WA tagihan Piutang Mitra: body { locationIds } → { messages: [{ locationId, locationName, phone, text }], summary }.
-// Produk dijumlah per nama; link PDF bertanda tangan (/m/u) ikut di pesan. Hanya baca (consignment.view).
+// Pesan WA tagihan Piutang Mitra: body { locationIds } → { messages: [{ locationId, locationName, phone, text }], summary, skipped }.
+// Hanya rekap Ditagihkan yang ditagih (belum ditagih disebut terpisah); produk dijumlah per nama; link PDF bertanda
+// tangan (/m/b) ikut di pesan. Hanya baca (consignment.view).
 export async function POST(req: NextRequest) {
   const guard = await requirePermission(req, 'consignment', 'view');
   if (guard instanceof Response) return guard;
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
   if (ids.length > MAX_MITRA) return Response.json({ error: `Maksimal ${MAX_MITRA} mitra per kirim.` }, { status: 400 });
   try {
     const payload = await buildReceivablesWaPayload(ids, new URL(req.url).origin);
-    if (payload.messages.length === 0) return Response.json({ error: 'Tidak ada sisa piutang untuk mitra terpilih.' }, { status: 404 });
+    if (payload.messages.length === 0) return Response.json({ error: 'Belum ada rekap Ditagihkan untuk mitra terpilih — tandai dulu di Rekap Harian.' }, { status: 404 });
     if (!payload.signed) return Response.json({ error: 'JWT_SECRET belum dikonfigurasi — link PDF tidak bisa dibuat.' }, { status: 500 });
     return Response.json(payload);
   } catch (err) {

@@ -13,7 +13,8 @@ export interface WaReceivableRecap {
 }
 export interface WaReceivableMitra {
   locationName: string; contactName?: string | null;
-  recaps: WaReceivableRecap[]; // rekap BELUM LUNAS mitra ini
+  recaps: WaReceivableRecap[];    // rekap yang DITAGIH (belum lunas & berstatus Ditagihkan)
+  unbilled?: WaReceivableRecap[]; // rekap belum lunas yang belum ditagih — info terpisah, tidak masuk Sisa Tagihan
   pdfUrl: string | null;
 }
 export interface WaStore { name: string; bank?: { name: string; accountNumber: string; accountHolder?: string } }
@@ -59,9 +60,17 @@ export function tallyMitraReceivable(recaps: WaReceivableRecap[]): MitraTally {
 const productLines = (t: MitraTally) => t.products.map(p =>
   `• ${p.name}   ${p.pcs > 0 ? `${p.pcs} pcs · ${formatRp(p.rp)}` : ''}${p.pcs > 0 && p.retur > 0 ? ' · ' : ''}${p.retur > 0 ? `retur ${p.retur} pcs` : ''}`);
 const invoiceLine = (t: MitraTally) => t.invoices.length === 0 ? [] : [
-  `Invoice : ${t.invoices.map(i => `${i.no} (${formatInvoiceDate(i.date)})`).join(', ')}`,
-  ...(t.unbilledCount > 0 ? [`Belum ditagih : ${t.unbilledCount} rekap`] : []),
+  `Invoice : ${t.invoices.map(i => `${i.no}${i.date ? ` (${formatInvoiceDate(i.date)})` : ''}`).join(', ')}`,
 ];
+// Rekap belum ditagih — dipisah dari tagihan (tidak dijumlah ke Sisa Tagihan).
+const unbilledLines = (recaps: WaReceivableRecap[] | undefined, compact: boolean): string[] => {
+  if (!recaps || recaps.length === 0) return [];
+  const t = tallyMitraReceivable(recaps);
+  const head = `${t.recapCount} rekap${t.periodText ? ` · ${t.periodText}` : ''} · ${formatRp(t.remaining)}`;
+  return compact
+    ? [`Belum ditagihkan (terpisah) : ${head}`]
+    : [SEP, '_Belum ditagihkan (terpisah, tidak termasuk tagihan di atas):_', `Rekap : ${head}`];
+};
 
 // WA ke nomor mitra (per baris Piutang Mitra).
 export function buildMitraReceivableWa(store: WaStore, m: WaReceivableMitra): string {
@@ -78,7 +87,9 @@ export function buildMitraReceivableWa(store: WaStore, m: WaReceivableMitra): st
     ...productLines(t),
     `Total : ${t.pcs} pcs · ${formatRp(t.rp)}${t.retur > 0 ? ` · retur ${t.retur} pcs` : ''}`,
     ...(t.paid > 0 ? [`Sudah dibayar : ${formatRp(t.paid)}`] : []),
-    SEP, `*Sisa Tagihan : ${formatRp(t.remaining)}*`, SEP,
+    SEP, `*Sisa Tagihan : ${formatRp(t.remaining)}*`,
+    ...unbilledLines(m.unbilled, false),
+    SEP,
     ...bank,
     ...(m.pdfUrl ? ['Rincian tagihan (PDF):', m.pdfUrl, ''] : []),
     'Terima kasih!', `_${store.name}_`,
@@ -100,6 +111,7 @@ export function buildReceivablesWaSummary(store: WaStore, mitras: WaReceivableMi
       `Total : ${t.pcs} pcs · ${formatRp(t.rp)}${t.retur > 0 ? ` · retur ${t.retur} pcs` : ''}`,
       ...(t.paid > 0 ? [`Sudah dibayar : ${formatRp(t.paid)}`] : []),
       `Sisa tagihan : *${formatRp(t.remaining)}*`,
+      ...unbilledLines(m.unbilled, true),
       ...(m.pdfUrl ? [`PDF : ${m.pdfUrl}`] : []),
     ].join('\n');
   });

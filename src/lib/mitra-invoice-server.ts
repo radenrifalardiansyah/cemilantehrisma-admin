@@ -119,32 +119,38 @@ export async function renderMitraInvoicePdf(opts: {
 
 // PDF "semua sisa piutang" untuk satu atau beberapa mitra dalam SATU file (tiap mitra halaman baru). Mitra tanpa
 // piutang dilewati. `cache` publik hanya untuk link WA bertanda tangan (/m/u).
-export async function renderOutstandingInvoicesPdf(locationIds: string[], cache: 'public' | 'private'): Promise<NextResponse> {
+// `billedOnly`: hanya rekap Ditagihkan (link /m/b di WA Piutang Mitra).
+export async function renderOutstandingInvoicesPdf(locationIds: string[], cache: 'public' | 'private', opts: { billedOnly?: boolean } = {}): Promise<NextResponse> {
   const { settings, inputs } = await loadMitraInvoiceInputs(locationIds);
   const bank = bankOf(settings);
-  const pages = inputs.flatMap(i => { const d = buildOutstandingInvoiceData({ ...i, bank }); return d ? [d] : []; });
-  if (pages.length === 0) return new NextResponse('Tidak ada sisa piutang untuk mitra ini.', { status: 404 });
+  const pages = inputs.flatMap(i => { const d = buildOutstandingInvoiceData({ ...i, bank }, opts); return d ? [d] : []; });
+  if (pages.length === 0) return new NextResponse(opts.billedOnly ? 'Tidak ada tagihan (rekap ditagihkan) untuk mitra ini.' : 'Tidak ada sisa piutang untuk mitra ini.', { status: 404 });
   const name = pages.length === 1 ? `tagihan-${pages[0].docNo}.pdf` : `tagihan-piutang-${pages.length}-mitra.pdf`;
   return pdfResponse(await storeHeaderOf(settings), pages, name, cache);
 }
 
-// Pesan WA Piutang Mitra: per mitra (ke nomor mitra) + satu ringkasan gabungan, lengkap dengan link PDF bertanda
-// tangan /m/u/<mitra> (semua sisa piutang, dihitung ulang saat dibuka). Mitra tanpa piutang dilewati.
+// Pesan WA Piutang Mitra: per mitra (ke nomor mitra) + satu ringkasan gabungan. Yang DITAGIH hanya rekap berstatus
+// Ditagihkan (link PDF bertanda tangan /m/b/<mitra>, dihitung ulang saat dibuka); rekap belum ditagih disebut terpisah
+// sebagai info (tidak masuk Sisa Tagihan). Mitra tanpa rekap Ditagihkan dilewati (dilaporkan di `skipped`).
 export async function buildReceivablesWaPayload(locationIds: string[], origin: string, now = new Date()) {
   const { settings, inputs } = await loadMitraInvoiceInputs(locationIds);
   const store: WaStore = { name: settings.storeName?.trim() || 'Cemilan Teh Risma', bank: bankOf(settings) };
+  const toWa = (r: MitraInvoiceInput['recaps'][number]) => ({
+    createdAt: r.createdAt, totalRevenue: r.totalRevenue, remaining: r.remaining ?? r.totalRevenue,
+    invoice: r.invoice?.no ? { no: r.invoice.no, date: r.invoice.date ?? '' } : null,
+    items: r.items.map(it => ({ productName: it.productName, qtySold: it.qtySold, qtyRetur: it.qtyRetur, revenue: it.revenue })),
+  });
+  const skipped: string[] = [];
   const mitras = inputs.flatMap(i => {
     const unpaid = i.recaps.filter(r => r.paymentStatus === 'belum_lunas');
-    if (unpaid.length === 0) return [];
-    const sig = signPdfTarget({ kind: 'u', id: i.location.id });
-    const pdfUrl = sig ? `${origin}${mitraPdfPath({ kind: 'u', id: i.location.id })}/${sig}` : null;
+    const billed = unpaid.filter(r => !!r.invoice);
+    if (billed.length === 0) { if (unpaid.length > 0) skipped.push(i.location.name); return []; }
+    const sig = signPdfTarget({ kind: 'b', id: i.location.id });
+    const pdfUrl = sig ? `${origin}${mitraPdfPath({ kind: 'b', id: i.location.id })}/${sig}` : null;
     const m: WaReceivableMitra = {
       locationName: i.location.name, contactName: i.location.contactName, pdfUrl,
-      recaps: unpaid.map(r => ({
-        createdAt: r.createdAt, totalRevenue: r.totalRevenue, remaining: r.remaining ?? r.totalRevenue,
-        invoice: (r as { invoice?: { no: string; date: string } | null }).invoice ?? null,
-        items: r.items.map(it => ({ productName: it.productName, qtySold: it.qtySold, qtyRetur: it.qtyRetur, revenue: it.revenue })),
-      })),
+      unbilled: unpaid.filter(r => !r.invoice).map(toWa),
+      recaps: billed.map(toWa),
     };
     return [{ locationId: i.location.id, locationName: i.location.name, phone: i.contactPhone?.trim() || null, mitra: m }];
   });
@@ -153,5 +159,6 @@ export async function buildReceivablesWaPayload(locationIds: string[], origin: s
     messages: mitras.map(x => ({ locationId: x.locationId, locationName: x.locationName, phone: x.phone, text: buildMitraReceivableWa(store, x.mitra) })),
     summary: mitras.length > 0 ? buildReceivablesWaSummary(store, mitras.map(x => x.mitra), generatedAt) : '',
     signed: mitras.every(x => !!x.mitra.pdfUrl),
+    skipped, // mitra yang punya piutang tapi belum ada rekap Ditagihkan
   };
 }
