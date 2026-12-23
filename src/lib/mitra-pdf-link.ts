@@ -4,6 +4,7 @@
 //   i = invoice      : /m/i/<id>[.<dari YYYYMMDD>.<sampai YYYYMMDD>]/<tt>
 //   o = invoice pesanan : /m/o/<id>/<tt>      p = nota pembelian bahan : /m/p/<id>/<tt>
 //   v = invoice tersimpan (rekap Ditagihkan)  : /m/v/<id invoice>/<tt>
+//   u = semua sisa piutang satu mitra (Piutang Mitra) : /m/u/<id mitra>/<tt>
 // <tt> = tanda tangan HMAC (signed-pdf-link.ts, server-only) atas target-nya: tanpa tanda tangan yang cocok -> 404.
 // <id> = UUID dipadatkan ke base64url 22 karakter (selain UUID dipakai apa adanya). Rute /m meneruskan ke handler PDF yang sama.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,7 @@ const compactDate = (d: string) => d.replace(/-/g, '');
 const expandDate = (d: string) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : '');
 
 export type MitraPdfTarget =
-  | { kind: 's' | 'o' | 'p' | 'v'; id: string }
+  | { kind: 's' | 'o' | 'p' | 'v' | 'u'; id: string }
   | { kind: 'r'; ids: string[] }
   | { kind: 'i'; id: string; from: string; to: string };
 
@@ -51,7 +52,7 @@ export function parseMitraPdfPath(segments: string[]): { target: MitraPdfTarget;
   const parts = code.split('.').filter(Boolean);
   if (parts.length === 0) return null;
   let target: MitraPdfTarget | null = null;
-  if ((kind === 's' || kind === 'o' || kind === 'p' || kind === 'v') && parts.length === 1) target = { kind, id: unpackId(parts[0]) };
+  if ((kind === 's' || kind === 'o' || kind === 'p' || kind === 'v' || kind === 'u') && parts.length === 1) target = { kind, id: unpackId(parts[0]) };
   else if (kind === 'r') target = { kind, ids: parts.map(unpackId) };
   else if (kind === 'i' && (parts.length === 1 || parts.length === 3)) target = { kind, id: unpackId(parts[0]), from: expandDate(parts[1] ?? ''), to: expandDate(parts[2] ?? '') };
   return target ? { target, sig } : null;

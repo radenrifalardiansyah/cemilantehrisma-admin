@@ -14,6 +14,7 @@ export interface InvoiceRecap {
   id: string; createdAt?: { seconds: number } | null; items: RecapNoteItem[];
   totalSold: number; totalRetur: number; totalReject?: number; totalRevenue: number; paymentStatus?: string | null;
   remaining?: number; // sisa piutang rekap yang sudah dicicil (kosong = belum ada pembayaran sebagian)
+  invoice?: { no: string } | null; // status Ditagihkan — nomor invoice ikut tampil di baris rekap
 }
 export interface InvoiceLocation { id: string; name: string; code?: string | null; contactName?: string | null; contactPhone?: string | null; address?: string | null }
 
@@ -65,7 +66,7 @@ export function buildMitraInvoiceData(input: {
   const paidPortionOf = (r: InvoiceRecap) => r.paymentStatus === 'belum_lunas' && r.remaining !== undefined ? Math.max(0, r.totalRevenue - r.remaining) : 0;
   const dueOf = (r: InvoiceRecap) => r.paymentStatus === 'belum_lunas' ? (r.remaining ?? r.totalRevenue) : r.totalRevenue;
   const unpaid: MitraInvoiceRecap[] = listed.map(r => ({
-    date: fmtDateTime(sec(r)), docNo: `RKP-${r.id.slice(-6).toUpperCase()}`, items: r.items,
+    date: fmtDateTime(sec(r)), docNo: `RKP-${r.id.slice(-6).toUpperCase()}${r.paymentStatus === 'belum_lunas' && r.invoice?.no ? ` · ${r.invoice.no}` : ''}`, items: r.items,
     totalSold: r.totalSold, totalRetur: r.totalRetur, totalReject: r.totalReject || 0, totalRevenue: dueOf(r),
     paid: r.paymentStatus !== 'belum_lunas',
     ...(paidPortionOf(r) > 0 ? { fullRevenue: r.totalRevenue, paidPortion: paidPortionOf(r) } : {}),
@@ -93,4 +94,24 @@ export function buildMitraInvoiceData(input: {
     paidValue: sum(paidRecaps, r => r.totalRevenue) + sum(partialRecaps, paidPortionOf), paidCount: paidRecaps.length, installmentCount: partialRecaps.length,
     unpaid, total: sum(unpaidRecaps, dueOf), bank,
   };
+}
+
+const wibKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ });
+
+// Tagihan "semua sisa piutang" satu mitra (Piutang Mitra: PDF per baris / cetak massal / link WA): SEMUA rekap belum
+// lunas (sudah maupun belum ditagihkan), dengan ringkasan kirim & rekap lunas sejak rekap belum lunas tertua.
+// Nomor dokumen PTG-<KODE>-<YYYYMMDD> supaya tidak tertukar dengan nomor invoice tersimpan. null = tidak ada piutang.
+export function buildOutstandingInvoiceData(input: {
+  location: InvoiceLocation; shipments: InvoiceShipment[]; recaps: InvoiceRecap[]; transfers?: InvoiceTransfer[];
+  bank?: MitraInvoiceData['bank']; now?: Date;
+}): MitraInvoiceData | null {
+  const unpaid = input.recaps.filter(r => r.paymentStatus === 'belum_lunas');
+  if (unpaid.length === 0) return null;
+  const now = input.now ?? new Date();
+  const oldest = Math.min(...unpaid.map(r => r.createdAt?.seconds ?? Math.floor(now.getTime() / 1000)));
+  const today = wibKey(now);
+  return buildMitraInvoiceData({
+    ...input, now, from: wibKey(new Date(oldest * 1000)), to: today,
+    invoice: { no: `PTG-${(input.location.code || input.location.id.slice(-4)).toUpperCase()}-${today.replace(/-/g, '')}`, date: today, recapIds: unpaid.map(r => r.id) },
+  });
 }

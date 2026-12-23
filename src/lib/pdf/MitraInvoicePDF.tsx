@@ -115,7 +115,8 @@ const s = StyleSheet.create({
   pageNo: { position: 'absolute', bottom: 24, right: 40, fontSize: 7.5, color: C.muted },
 });
 
-export default function MitraInvoicePDF({ data, store }: { data: MitraInvoiceData; store: StoreHeader }) {
+// Satu halaman (bisa bersambung) invoice untuk satu mitra — dipakai dokumen tunggal maupun gabungan beberapa mitra.
+function InvoicePage({ data, store }: { data: MitraInvoiceData; store: StoreHeader }) {
   const sisa = data.shipmentQty + (data.transferInQty ?? 0) - (data.transferOutQty ?? 0) - data.soldQty - data.returQty - data.rejectQty;
   // Total khusus rekap yang ditagihkan (belum lunas): pcs dan nilai titip (qty x harga titip) per kategori.
   const billed = data.unpaid.filter(r => !r.paid);
@@ -126,7 +127,6 @@ export default function MitraInvoicePDF({ data, store }: { data: MitraInvoiceDat
   const uReject = tally(data.unpaid, it => it.qtyReject);
   const isPaidOff = data.total <= 0;
   return (
-    <Document title={`Invoice ${data.docNo} - ${data.locationName}`}>
       <Page size="A4" style={s.page}>
         <View style={s.topBar} />
         <View style={s.headerRow}>
@@ -272,6 +272,17 @@ export default function MitraInvoicePDF({ data, store }: { data: MitraInvoiceDat
         <Text style={s.footer} fixed>Invoice ini dibuat otomatis oleh sistem — {store.name} · {SITE_URL}</Text>
         <Text style={s.pageNo} render={({ pageNumber, totalPages }) => (totalPages > 1 ? `${pageNumber} / ${totalPages}` : '')} fixed />
       </Page>
+  );
+}
+
+// `data` = satu invoice; `pages` = gabungan beberapa mitra dalam satu file (mis. cetak massal Piutang Mitra),
+// tiap mitra mulai di halaman baru.
+export default function MitraInvoicePDF({ data, pages, store, title }: { data?: MitraInvoiceData; pages?: MitraInvoiceData[]; store: StoreHeader; title?: string }) {
+  const list = pages ?? (data ? [data] : []);
+  const docTitle = title ?? (list.length === 1 ? `Invoice ${list[0].docNo} - ${list[0].locationName}` : `Tagihan ${list.length} mitra`);
+  return (
+    <Document title={docTitle}>
+      {list.map((d, i) => <InvoicePage key={i} data={d} store={store} />)}
     </Document>
   );
 }

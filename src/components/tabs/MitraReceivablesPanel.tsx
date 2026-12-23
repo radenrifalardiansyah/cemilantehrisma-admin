@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronRight, FileText, HandCoins, Loader2, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, FileText, HandCoins, Loader2, MessageCircle, RefreshCw, Search } from 'lucide-react';
 import Pagination from '@/components/Pagination';
 import PageLoader from '@/components/PageLoader';
 import Tooltip from '@/components/Tooltip';
 import ViewToggle from '@/components/ViewToggle';
-import { ExcelIcon } from '@/components/FileTypeIcons';
+import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
+import { normalizePhone } from '@/lib/phone';
+import { waComposeUrl } from '@/lib/mitra-wa-summary';
 import { useToast } from '@/components/Toast';
 import { useViewMode } from '@/lib/useViewMode';
 import { HEADER_BTN_H } from '@/lib/ui-constants';
@@ -26,6 +28,16 @@ type Section = 'active' | 'history';
 const SECTIONS: { id: Section; label: string }[] = [{ id: 'active', label: 'Piutang Aktif' }, { id: 'history', label: 'Riwayat Pembayaran' }];
 const FETCH_TIMEOUT_MS = 30_000;
 const muted = { color: 'var(--text-muted)' } as const;
+
+function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label: string }) {
+  return (
+    <button aria-label={label} aria-pressed={checked} onClick={e => { e.stopPropagation(); onChange(); }}
+      className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
+      style={{ background: checked || indeterminate ? 'var(--accent)' : 'transparent', borderColor: checked || indeterminate ? 'var(--accent)' : 'var(--border)' }}>
+      {indeterminate && !checked ? <span style={{ width: 8, height: 2, background: '#fff', borderRadius: 1, display: 'block' }} /> : checked ? <Check size={11} color="#fff" strokeWidth={3} /> : null}
+    </button>
+  );
+}
 
 function DueBadge({ row }: { row: Pick<ReceivableItem, 'dueDate' | 'dueStatus' | 'dueDays'> }) {
   if (!row.dueDate) return <span className="text-xs" style={muted}>–</span>;
@@ -56,6 +68,10 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
   const [view, setView] = useViewMode('mitra-receivables');
   const [payTarget, setPayTarget] = useState<RecapPayTarget | null>(null);
   const [exporting, setExporting] = useState(false);
+  // Centang mitra → Cetak PDF gabungan (semua sisa piutang) / Kirim WA ringkasan. Busy: id mitra, 'bulk', atau null.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  const [waBusy, setWaBusy] = useState<string | null>(null);
   const reqId = useRef(0);
 
   // Muat piutang dengan timeout; respons usang (muat ulang beruntun) diabaikan lewat reqId. Mengembalikan true bila sukses.
@@ -97,6 +113,82 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
   const safePage = Math.min(page, totalPages);
   const paged = Number.isFinite(pageSize) ? mitras.slice((safePage - 1) * pageSize, safePage * pageSize) : mitras;
   const rowNum = (idx: number) => (Number.isFinite(pageSize) ? (safePage - 1) * pageSize : 0) + idx + 1;
+
+  // Seleksi hanya yang masih terlihat di filter aktif (centang tersembunyi tidak ikut dicetak/dikirim).
+  const selectedMitras = mitras.filter(m => selected.has(m.locationId));
+  const toggleSelect = (id: string) => setSelected(s => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  const pageAllSelected = paged.length > 0 && paged.every(m => selected.has(m.locationId));
+  const pageSomeSelected = paged.some(m => selected.has(m.locationId));
+  const togglePage = () => setSelected(s => {
+    const n = new Set(s);
+    if (pageAllSelected) paged.forEach(m => n.delete(m.locationId)); else paged.forEach(m => n.add(m.locationId));
+    return n;
+  });
+
+  // PDF "semua sisa piutang" — satu file untuk satu/banyak mitra (tiap mitra halaman baru), diunduh.
+  const downloadPdf = async (ids: string[], busyKey: string) => {
+    if (ids.length === 0) return;
+    setPdfBusy(busyKey);
+    try {
+      const res = await fetch(`/api/consignment/receivables/pdf?locationIds=${ids.map(encodeURIComponent).join(',')}`, { headers: { 'x-admin-auth': creds } });
+      if (!res.ok) { toast.error((await res.text().catch(() => '')) || 'Gagal membuat PDF tagihan.'); return; }
+      const blob = await res.blob();
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'tagihan-piutang.pdf';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Gagal membuat PDF tagihan — periksa koneksi internet.');
+    } finally { setPdfBusy(null); }
+  };
+
+  // WA: per mitra → ke nomor mitra; massal → satu pesan ringkasan, kontak/grup dipilih sendiri. Jendela dibuka SAAT
+  // klik (sebelum await) supaya tidak diblokir pemblokir popup, lalu diarahkan setelah pesan siap.
+  const sendWa = async (ids: string[], busyKey: string, mode: 'mitra' | 'summary') => {
+    if (ids.length === 0) return;
+    const popup = window.open('', '_blank');
+    setWaBusy(busyKey);
+    let url: string | null = null;
+    try {
+      const res = await fetch('/api/consignment/receivables/wa', {
+        method: 'POST', headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' }, body: JSON.stringify({ locationIds: ids }),
+      });
+      const d = await res.json().catch(() => null) as { messages?: { phone: string | null; text: string; locationName: string }[]; summary?: string; error?: string } | null;
+      if (!res.ok || !d?.messages) { toast.error(d?.error ?? 'Gagal menyusun pesan WA.'); return; }
+      if (mode === 'summary') url = waComposeUrl(d.summary ?? '');
+      else {
+        const m = d.messages[0];
+        if (!m?.phone) { toast.error(`Nomor WhatsApp untuk "${m?.locationName ?? 'mitra'}" belum diisi di data lokasi.`); return; }
+        url = `https://wa.me/${normalizePhone(m.phone)}?text=${encodeURIComponent(m.text)}`;
+      }
+    } catch {
+      toast.error('Gagal menyusun pesan WA — periksa koneksi internet.');
+    } finally {
+      setWaBusy(null);
+      if (!url) popup?.close();
+      else if (popup) popup.location.href = url; else window.open(url, '_blank');
+    }
+  };
+
+  // Tombol PDF & WA per baris mitra (tanpa membuka detail).
+  const rowActions = (g: MitraReceivable) => (
+    <>
+      <Tooltip label="PDF tagihan (semua sisa piutang)">
+        <button aria-label={`PDF tagihan ${g.locationName}`} onClick={() => void downloadPdf([g.locationId], g.locationId)} disabled={pdfBusy !== null}
+          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+          {pdfBusy === g.locationId ? <Loader2 size={12} className="animate-spin" /> : <PdfIcon size={12} />}
+        </button>
+      </Tooltip>
+      <Tooltip label="Kirim tagihan via WhatsApp">
+        <button aria-label={`Kirim tagihan WA ${g.locationName}`} onClick={() => void sendWa([g.locationId], g.locationId, 'mitra')} disabled={waBusy !== null}
+          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+          {waBusy === g.locationId ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
+        </button>
+      </Tooltip>
+    </>
+  );
 
   const toggle = (key: string) => setExpanded(s => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
   const reload = async () => { setLoading(true); await fetchReceivables(); };
@@ -282,6 +374,12 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
       )}
 
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        {paged.length > 0 && (
+          <label className="flex items-center gap-2 text-xs font-semibold flex-shrink-0" style={muted}>
+            <Checkbox checked={pageAllSelected} indeterminate={pageSomeSelected} onChange={togglePage} label="Pilih semua mitra di halaman ini" />
+            <span className="hidden sm:inline">Pilih semua</span>
+          </label>
+        )}
         <div className="relative flex-1 min-w-[160px]">
           <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="input text-sm w-full" style={{ paddingLeft: 38, height: HEADER_BTN_H }}
@@ -328,7 +426,8 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                 const open = expanded.has(g.locationId);
                 return (
                   <div key={g.locationId}>
-                    <div className="w-full px-4 py-3 text-left flex items-center gap-3">
+                    <div className="w-full px-4 py-3 text-left flex items-center gap-3" style={{ background: selected.has(g.locationId) ? 'var(--accent-bg)' : undefined }}>
+                      <Checkbox checked={selected.has(g.locationId)} onChange={() => toggleSelect(g.locationId)} label={`Pilih mitra ${g.locationName}`} />
                       <span className="text-[11px] font-bold tabular-nums flex-shrink-0 w-5 text-center" style={muted}>{rowNum(idx)}</span>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -341,6 +440,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                         <p className="text-[11px] tabular mt-0.5" style={muted}>{billingLine(g)}</p>
                       </div>
                       <span className="text-sm font-bold tabular flex-shrink-0" style={{ color: 'var(--danger)' }}>{formatRp(g.totalReceivable)}</span>
+                      {rowActions(g)}
                       {detailButton(g.locationId, open)}
                     </div>
                     {open && <div style={{ borderTop: '1px solid var(--border-2)' }}>{itemsOf(g)}</div>}
@@ -353,7 +453,8 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
               {paged.map((g, idx) => {
                 const open = expanded.has(g.locationId);
                 return (
-                  <div key={g.locationId} className="card overflow-hidden relative">
+                  <div key={g.locationId} className="card overflow-hidden relative" style={selected.has(g.locationId) ? { borderColor: 'var(--accent)' } : undefined}>
+                    <div className="absolute top-3 left-3 z-10"><Checkbox checked={selected.has(g.locationId)} onChange={() => toggleSelect(g.locationId)} label={`Pilih mitra ${g.locationName}`} /></div>
                     <div className="absolute top-2.5 right-2.5 z-10">{detailButton(g.locationId, open)}</div>
                     <div className="w-full pt-3 pb-3 px-4 text-center">
                       <span className="text-[11px] font-bold tabular-nums" style={muted}>#{rowNum(idx)}</span>
@@ -364,6 +465,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                       </p>
                       <p className="text-[11px] tabular mt-0.5" style={muted}>{billingLine(g)}</p>
                       <p className="text-base font-extrabold tabular mt-2" style={{ color: 'var(--danger)' }}>{formatRp(g.totalReceivable)}</p>
+                      <div className="flex items-center justify-center gap-1.5 mt-2">{rowActions(g)}</div>
                     </div>
                     {open && <div style={{ borderTop: '1px solid var(--border-2)' }}>{itemsOf(g)}</div>}
                   </div>
@@ -379,6 +481,30 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
       </>
       )}
     </div>
+    {section === 'active' && selectedMitras.length > 0 && (
+      <div className="fixed bottom-20 lg:bottom-6 z-40 bulk-action-bar">
+        <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 rounded-2xl shadow-xl overflow-x-auto no-scrollbar animate-fade-up"
+          style={{ background: 'var(--text-primary)', color: '#fff', boxShadow: '0 8px 32px rgba(0,0,0,0.22)' }}>
+          <span className="text-sm font-bold flex-shrink-0 whitespace-nowrap">{selectedMitras.length} mitra · {formatRp(selectedMitras.reduce((t, m) => t + m.totalReceivable, 0))}</span>
+          <div className="w-px h-4 rounded-full flex-shrink-0" style={{ background: 'rgba(255,255,255,0.2)' }} />
+          <button onClick={() => void downloadPdf(selectedMitras.map(m => m.locationId), 'bulk')} disabled={pdfBusy !== null}
+            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl flex-shrink-0 whitespace-nowrap"
+            style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
+            {pdfBusy === 'bulk' ? <Loader2 size={13} className="animate-spin" /> : <PdfIcon size={13} />}
+            Cetak PDF
+          </button>
+          <button onClick={() => void sendWa(selectedMitras.map(m => m.locationId), 'bulk', 'summary')} disabled={waBusy !== null}
+            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl flex-shrink-0 whitespace-nowrap"
+            style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}>
+            {waBusy === 'bulk' ? <Loader2 size={13} className="animate-spin" /> : <MessageCircle size={13} />}
+            Kirim WA
+          </button>
+          <button onClick={() => setSelected(new Set())} className="text-xs font-medium opacity-60 hover:opacity-100 transition-opacity flex-shrink-0 whitespace-nowrap px-1">
+            Batal
+          </button>
+        </div>
+      </div>
+    )}
     {payTarget && <RecapPaymentDialog creds={creds} recap={payTarget} canEdit={canEdit} onClose={() => setPayTarget(null)} onDone={afterPay} />}
     </>
   );

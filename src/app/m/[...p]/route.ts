@@ -7,6 +7,7 @@ import { GET as invoicePdf } from '@/app/api/consignment/invoice/[locationId]/pd
 import { GET as orderPdf } from '@/app/api/orders/[id]/pdf/route';
 import { GET as materialPdf } from '@/app/api/material-purchases/[id]/pdf/route';
 import { GET as savedInvoicePdf } from '@/app/api/consignment/invoices/[id]/pdf/route';
+import { renderOutstandingInvoicesPdf } from '@/lib/mitra-invoice-server';
 
 export const runtime = 'nodejs';
 
@@ -26,6 +27,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ p: s
   if (t.kind === 'o') return orderPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
   if (t.kind === 'p') return materialPdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
   if (t.kind === 'v') return savedInvoicePdf(markInternalPdfRequest(req) as NextRequest, idCtx(t.id));
+  if (t.kind === 'u') {
+    try { return await renderOutstandingInvoicesPdf([t.id], 'public'); }
+    catch (err) { console.error('[m/u] tagihan piutang', err); return new NextResponse('Gagal membuka tagihan.', { status: 500 }); }
+  }
   if (t.kind === 'r') {
     const u = new URL('/api/consignment/recap/pdf', url);
     u.searchParams.set('ids', t.ids.join(','));
