@@ -34,7 +34,8 @@ function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolea
     <button aria-label={label} aria-pressed={checked} onClick={e => { e.stopPropagation(); onChange(); }}
       className="flex-shrink-0 w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center transition-colors"
       style={{ background: checked || indeterminate ? 'var(--accent)' : 'transparent', borderColor: checked || indeterminate ? 'var(--accent)' : 'var(--border)' }}>
-      {indeterminate && !checked ? <span style={{ width: 8, height: 2, background: '#fff', borderRadius: 1, display: 'block' }} /> : checked ? <Check size={11} color="#fff" strokeWidth={3} /> : null}
+      {/* Ikon tidak boleh jadi target klik: di WebKit (Safari) klik pada SVG di dalam tombol bisa diteruskan sebagai klik kedua. */}
+      {indeterminate && !checked ? <span style={{ width: 8, height: 2, background: '#fff', borderRadius: 1, display: 'block', pointerEvents: 'none' }} /> : checked ? <Check size={11} color="#fff" strokeWidth={3} style={{ pointerEvents: 'none' }} /> : null}
     </button>
   );
 }
@@ -301,6 +302,23 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
     </div>
   );
 
+  // Nomor invoice yang masih berisi piutang mitra ini (urut tanggal tagih) — tampil langsung di baris, tanpa buka detail.
+  const invoiceNosLine = (g: MitraReceivable) => {
+    const { invoices } = splitReceivablesByInvoice(g.items);
+    if (invoices.length === 0) return null;
+    return (
+      <p className="text-[11px] mt-0.5 flex items-center gap-1 flex-wrap" style={{ color: '#7C3AED' }}>
+        <FileText size={10} className="flex-shrink-0" />
+        <span className="font-semibold">Invoice:</span>
+        {invoices.map((grp, i) => (
+          <span key={grp.invoice.id} className="tabular" title={grp.invoice.note || undefined}>
+            {grp.invoice.no} <span style={muted}>({formatInvoiceDate(grp.invoice.date)} · {formatRp(grp.amount)})</span>{i < invoices.length - 1 ? ',' : ''}
+          </span>
+        ))}
+      </p>
+    );
+  };
+
   // "Ditagih Rp X (n) · Belum ditagih Rp Y (m)" per mitra / total.
   const billingLine = (b: { billedAmount: number; billedCount: number; unbilledAmount: number; unbilledCount: number }) => (
     <>Ditagih <b style={{ color: 'var(--info, #1D4ED8)' }}>{formatRp(b.billedAmount)}</b> ({b.billedCount}) · Belum ditagih <b style={{ color: 'var(--text-secondary)' }}>{formatRp(b.unbilledAmount)}</b> ({b.unbilledCount})</>
@@ -375,10 +393,11 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
 
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         {paged.length > 0 && (
-          <label className="flex items-center gap-2 text-xs font-semibold flex-shrink-0" style={muted}>
+          // Bukan <label>: label yang membungkus tombol membuat Safari mengirim klik ganda (centang tidak bisa dilepas).
+          <div className="flex items-center gap-2 text-xs font-semibold flex-shrink-0" style={muted}>
             <Checkbox checked={pageAllSelected} indeterminate={pageSomeSelected} onChange={togglePage} label="Pilih semua mitra di halaman ini" />
-            <span className="hidden sm:inline">Pilih semua</span>
-          </label>
+            <span className="hidden sm:inline cursor-pointer select-none" onClick={togglePage}>Pilih semua</span>
+          </div>
         )}
         <div className="relative flex-1 min-w-[160px]">
           <Search size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
@@ -438,6 +457,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                           {g.recapCount} rekap · Terlama {g.oldestDays} hari · Jatuh tempo terdekat: {g.nearestDue ? formatDueDate(g.nearestDue) : '–'}
                         </p>
                         <p className="text-[11px] tabular mt-0.5" style={muted}>{billingLine(g)}</p>
+                        {invoiceNosLine(g)}
                       </div>
                       <span className="text-sm font-bold tabular flex-shrink-0" style={{ color: 'var(--danger)' }}>{formatRp(g.totalReceivable)}</span>
                       {rowActions(g)}
@@ -464,6 +484,7 @@ export default function MitraReceivablesPanel({ creds, canEdit, onChanged }: {
                         {g.recapCount} rekap · Terlama {g.oldestDays} hari · Terdekat: {g.nearestDue ? formatDueDate(g.nearestDue) : '–'}
                       </p>
                       <p className="text-[11px] tabular mt-0.5" style={muted}>{billingLine(g)}</p>
+                      <div className="flex justify-center">{invoiceNosLine(g)}</div>
                       <p className="text-base font-extrabold tabular mt-2" style={{ color: 'var(--danger)' }}>{formatRp(g.totalReceivable)}</p>
                       <div className="flex items-center justify-center gap-1.5 mt-2">{rowActions(g)}</div>
                     </div>

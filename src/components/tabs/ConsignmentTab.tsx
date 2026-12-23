@@ -2511,8 +2511,8 @@ _${storeHeader.name}_`.trim();
       ? <span className={`badge badge-blue ${extra}`}>Sebagian</span>
       : <span className={`badge badge-amber ${extra}`}>Belum Lunas</span>;
     if (!r.invoice) return pay;
-    return <>{pay}<span className={`badge badge-purple ${extra}`} title={`${r.invoice.no} · ditagih ${formatInvoiceDate(r.invoice.date)}${r.invoice.note ? ` · ${r.invoice.note}` : ''}`}>
-      <Receipt size={9} /> Ditagihkan · {formatInvoiceDate(r.invoice.date)}
+    return <>{pay}<span className={`badge badge-purple ${extra}`} title={`Invoice ${r.invoice.no} · ditagih ${formatInvoiceDate(r.invoice.date)}${r.invoice.note ? ` · ${r.invoice.note}` : ''}`}>
+      <Receipt size={9} /> Ditagihkan · {r.invoice.no}
     </span></>;
   };
 
