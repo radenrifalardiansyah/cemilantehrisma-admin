@@ -12,6 +12,7 @@ import { shipmentPdfTag } from '@/lib/pdf/shipmentPdfTag';
 import { rowToShipment, type ShipmentRow } from '@/lib/shipments-pg';
 import { shipmentActionBlockedReason, normalizeShipmentStatus, ShipmentActionError } from '@/lib/shipment-status';
 import { applyShipmentEffect, shipmentStockDeltas } from '@/lib/shipment-effect';
+import { syncShipmentExtraCostExpenses } from '@/lib/shipment-extra-costs-pg';
 
 // Approve / tolak Kirim Stok (draft → approved | ditolak). Dipakai endpoint satuan & bulk-approve.
 
@@ -25,12 +26,17 @@ function unexpectedShipmentError(err: unknown, context: string, message: string)
   return new ShipmentActionError(message, 500);
 }
 
-export function revalidateShipmentCaches(ids: string[], opts: { stock?: boolean } = {}) {
+export function revalidateShipmentCaches(ids: string[], opts: { stock?: boolean; expenses?: boolean } = {}) {
   // expire: 0 (bukan 'max' = stale-while-revalidate): link nota publik yang sempat 404 saat masih draft
   // harus langsung terbuka setelah approve, tidak menyajikan hasil basi dulu.
   for (const id of ids) revalidateTag(shipmentPdfTag(id), { expire: 0 });
   revalidateTag(SHIPMENTS_LIST_TAG, { expire: 0 });
   if (opts.stock) revalidateProductStock();
+  // Biaya tambahan (Jastip/Admin/Lain-lain) tercatat sebagai Pengeluaran saat approve.
+  if (opts.expenses) {
+    revalidateTag('admin-expenses', { expire: 0 });
+    revalidateTag('admin-analytics', { expire: 0 });
+  }
 }
 
 export interface ApprovedShipment { id: string; locationName: string; totalQty: number }
@@ -62,6 +68,10 @@ export async function approveShipmentDb(id: string, actor: AuthUser): Promise<Ap
         locationId: s.locationId, locationName: s.locationName ?? '',
         warehouseId: s.warehouseId, warehouseName: s.warehouseName, note: s.note, items: s.items,
       });
+      // Biaya tambahan → Pengeluaran (dompet divalidasi). Gagal (saldo kurang) = approve batal, tetap draft.
+      if (s.extraCosts.length > 0) {
+        await syncShipmentExtraCostExpenses(pgTx, { shipmentId: id, locationName: s.locationName ?? '', createdAt: row.created_at, costs: s.extraCosts });
+      }
       await pgTx`
         update consignment_shipments set status = 'approved', approved_by = ${actor.username}, approved_at = now(), updated_at = now()
         where id = ${id}

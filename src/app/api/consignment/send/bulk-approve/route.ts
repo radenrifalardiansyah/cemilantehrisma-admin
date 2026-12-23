@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     }
   } finally {
     // Walau loop terputus di tengah, approve yang sudah ter-commit harus membuang cache.
-    if (approved.length > 0) revalidateShipmentCaches(approved, { stock: true });
+    if (approved.length > 0) revalidateShipmentCaches(approved, { stock: true, expenses: true });
     await scheduleApproveEffects(effects);
   }
   return Response.json({ approved: approved.length, failed });

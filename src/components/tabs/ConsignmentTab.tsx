@@ -33,6 +33,10 @@ import Tooltip from '@/components/Tooltip';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import type { PosProduct } from '@/lib/pos-types';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import {
+  SHIPMENT_EXTRA_COST_TYPES, SHIPMENT_EXTRA_COST_TYPE_ORDER, SHIPMENT_EXTRA_COST_MAX_ROWS, totalExtraCosts,
+  type ShipmentExtraCost, type ShipmentExtraCostType,
+} from '@/lib/shipment-extra-costs';
 import { useBumpData } from '@/lib/data-sync';
 import ShipmentNotePDF, { ShipmentNotePDFPage } from '@/lib/pdf/ShipmentNotePDF';
 import { buildMitraInvoiceData } from '@/lib/mitra-invoice';
@@ -218,8 +222,27 @@ interface Shipment {
   // Draft = hanya dokumen (tanpa efek stok/laporan); approved = berlaku; ditolak = final. Baris lama = approved.
   status?: ShipmentStatus; approvedBy?: string | null; approvedAt?: { seconds: number } | null; deliverySeq?: number | null;
   rejectedBy?: string | null; rejectedAt?: { seconds: number } | null; rejectReason?: string | null;
+  extraCosts?: ShipmentExtraCost[];
 }
 const shipmentStatusOf = (s: Shipment): ShipmentStatus => normalizeShipmentStatus(s.status);
+// "Jastip Rp10.000 · Biaya Admin Rp2.500" — rincian biaya tambahan per jenis (untuk tooltip/daftar).
+const extraCostBreakdownText = (costs: ShipmentExtraCost[]) => SHIPMENT_EXTRA_COST_TYPE_ORDER
+  .map(t => ({ t, sum: costs.filter(c => c.type === t).reduce((x, c) => x + c.amount, 0) }))
+  .filter(x => x.sum > 0)
+  .map(x => `${SHIPMENT_EXTRA_COST_TYPES[x.t].label} ${formatRp(x.sum)}`)
+  .join(' · ');
+// Baris kecil "Biaya tambahan" di daftar Kirim Stok. Draft = belum jadi pengeluaran.
+function ShipmentExtraCostNote({ s, align = 'left' }: { s: Shipment; align?: 'left' | 'right' }) {
+  const costs = s.extraCosts ?? [];
+  if (costs.length === 0) return null;
+  const recorded = shipmentStatusOf(s) === 'approved';
+  return (
+    <div className="text-[11px] tabular" style={{ color: 'var(--danger)', textAlign: align }}
+      title={`${extraCostBreakdownText(costs)} — ${recorded ? 'tercatat di Pengeluaran' : 'dicatat ke Pengeluaran saat di-approve'}. Tidak mengubah nilai titip.`}>
+      + biaya {formatRp(totalExtraCosts(costs))}{recorded ? '' : ' (belum dicatat)'}
+    </div>
+  );
+}
 const SHIPMENT_STATUS_BADGE: Record<ShipmentStatus, string> = { draft: 'badge-amber', approved: 'badge-green', ditolak: 'badge-red' };
 
 interface RecapItem { productId: string; productName: string; qtySold: number; qtyRetur: number; qtyReject: number; hargaTitip: number; revenue: number }
@@ -239,6 +262,11 @@ interface ConsignmentWarehouse { id: string; name: string }
 
 interface SendRow { productId: string; qty: string; hargaTitip: string }
 const EMPTY_SEND_ROW: SendRow = { productId: '', qty: '', hargaTitip: '' };
+// Biaya tambahan kirim (Jastip/Admin/Lain-lain): pengeluaran dari dompet, TIDAK mengubah harga titip/total.
+interface ExtraCostRow { type: ShipmentExtraCostType; label: string; amount: string; walletId: string }
+const EMPTY_EXTRA_COST_ROW: ExtraCostRow = { type: 'jastip', label: '', amount: '', walletId: '' };
+const extraCostRowFilled = (r: ExtraCostRow) => (parseFloat(r.amount) || 0) > 0;
+const extraCostRowValid = (r: ExtraCostRow) => extraCostRowFilled(r) && !!r.walletId && (r.type !== 'lain' || !!r.label.trim());
 
 // ─── Excel import (Lokasi) ─────────────────────────────────────────────────────
 const LOCATION_TEMPLATE_COLS = [
@@ -988,6 +1016,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const [sendRows,       setSendRows]       = useState<SendRow[]>([{ ...EMPTY_SEND_ROW }]);
   const [sendNote,       setSendNote]       = useState('');
   const [sendSeq,        setSendSeq]        = useState(''); // urutan pengiriman (opsional) untuk WA Rencana Kirim
+  const [sendExtraCosts, setSendExtraCosts] = useState<ExtraCostRow[]>([]);
   const [sendDate,       setSendDate]       = useState(() => toLocalDateTimeInput(new Date()));
   const [sending,        setSending]        = useState(false);
   const [shipments,        setShipments]        = useState<Shipment[]>([]);
@@ -1055,15 +1084,28 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     return { ok: true, label: `+1 ${product.name}` };
   };
 
+  const addExtraCostRow    = () => setSendExtraCosts(prev => prev.length >= SHIPMENT_EXTRA_COST_MAX_ROWS ? prev : [...prev, { ...EMPTY_EXTRA_COST_ROW }]);
+  const removeExtraCostRow = (i: number) => setSendExtraCosts(prev => prev.filter((_, idx) => idx !== i));
+  const updateExtraCostRow = (i: number, patch: Partial<ExtraCostRow>) => setSendExtraCosts(prev => prev.map((r, idx) => idx === i ? { ...r, ...patch } : r));
+  // Baris yang nominalnya kosong diabaikan; yang terisi wajib lengkap (dompet, dan keterangan untuk Lain-lain).
+  const filledExtraCosts = sendExtraCosts.filter(extraCostRowFilled);
+  const extraCostsValid = filledExtraCosts.every(extraCostRowValid);
+  const sendExtraTotal = filledExtraCosts.reduce((t, r) => t + (parseFloat(r.amount) || 0), 0);
+  // Dompet yang tersimpan di pengiriman lama tapi kini nonaktif tetap ditampilkan supaya pilihannya tidak hilang diam-diam.
+  const extraCostWalletOptions = (current: string) => current && !walletOptions.some(o => o.value === current)
+    ? [...walletOptions, { value: current, label: `${wallets.find(w => w.id === current)?.name ?? 'Dompet'} (nonaktif)`, sublabel: undefined }]
+    : walletOptions;
+
   const sendTotal = sendRows.reduce((s, r) => s + (parseFloat(r.qty) || 0) * (parseFloat(r.hargaTitip) || 0), 0);
   const sendTotalQty = sendRows.reduce((s, r) => s + (parseFloat(r.qty) || 0), 0);
   // Tanggal wajib valid — `new Date('').toISOString()` melempar RangeError saat submit, jadi tombol
   // dinonaktifkan dulu kalau kolom Tanggal dikosongkan.
-  const canSubmitSend = !!sendLocationId && !!sendWarehouseId && !isNaN(new Date(sendDate).getTime())
+  const canSubmitSend = !!sendLocationId && !!sendWarehouseId && !isNaN(new Date(sendDate).getTime()) && extraCostsValid
     && sendRows.some(r => r.productId && (parseFloat(r.qty) || 0) > 0 && (parseFloat(r.hargaTitip) || 0) > 0);
 
   const openCreateSend = () => {
     setEditingShipment(null); setSendLocationId(''); setSendWarehouseId(''); setSendRows([{ ...EMPTY_SEND_ROW }]); setSendNote(''); setSendSeq('');
+    setSendExtraCosts([]);
     setSendDate(toLocalDateTimeInput(new Date()));
     setShowSendForm(true);
   };
@@ -1087,6 +1129,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     setSendRows(s.items.map(it => ({ productId: it.productId, qty: String(it.qty), hargaTitip: String(Math.round(it.hargaTitip)) })));
     setSendNote(s.note ?? '');
     setSendSeq(s.deliverySeq ? String(s.deliverySeq) : '');
+    setSendExtraCosts((s.extraCosts ?? []).map(c => ({ type: c.type, label: c.label, amount: String(c.amount), walletId: c.walletId })));
     setSendDate(s.createdAt?.seconds ? toLocalDateTimeInput(new Date(s.createdAt.seconds * 1000)) : toLocalDateTimeInput(new Date()));
     setShowSendForm(true);
   };
@@ -1114,6 +1157,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
         warehouseId: warehouse.id, warehouseName: warehouse.name,
         items, note: sendNote, date: new Date(sendDate).toISOString(),
         deliverySeq: sendSeq.trim() === '' ? null : Number(sendSeq),
+        extraCosts: filledExtraCosts.map(r => ({ type: r.type, label: r.label.trim(), amount: Math.round(parseFloat(r.amount) || 0), walletId: r.walletId })),
       });
       const res = editingShipment
         ? await fetch(`${API}/api/consignment/send/${editingShipment.id}`, {
@@ -1133,12 +1177,16 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
         } catch { approveError = 'Gagal meng-approve pengiriman — periksa koneksi internet.'; }
       }
       // Stok produk/gudang berubah bila pengiriman di-approve atau riwayat yang sudah berefek diedit.
-      bumpMitra({ products: !!editingShipment || (approveNow && !approveError) });
+      const effected = !!editingShipment || (approveNow && !approveError);
+      // Biaya tambahan jadi Pengeluaran (memotong saldo dompet) saat approve / edit pengiriman approved.
+      const touchesWallets = effected && (filledExtraCosts.length > 0 || (editingShipment?.extraCosts?.length ?? 0) > 0);
+      bumpMitra({ products: effected, wallets: touchesWallets });
+      if (touchesWallets) refetchBalances();
       if (approveNow && approveError) toast.error(`Draft ke "${location.name}" tersimpan, tetapi approve gagal: ${approveError}`);
       else if (approveNow) toast.success(`Pengiriman ke "${location.name}" disimpan dan di-approve.`);
       else toast.success(editingShipment ? 'Riwayat kirim berhasil diperbarui.' : `Draft pengiriman ke "${location.name}" disimpan — perlu di-approve agar stok berpindah.`);
       setShowSendForm(false); setEditingShipment(null);
-      setSendLocationId(''); setSendWarehouseId(''); setSendRows([{ ...EMPTY_SEND_ROW }]); setSendNote(''); setSendSeq('');
+      setSendLocationId(''); setSendWarehouseId(''); setSendRows([{ ...EMPTY_SEND_ROW }]); setSendNote(''); setSendSeq(''); setSendExtraCosts([]);
       await Promise.all([loadShipments(), loadLocations()]);
     } finally { setSending(false); }
   };
@@ -2872,7 +2920,12 @@ _${storeHeader.name}_`.trim();
         </div>
       );
     } },
-    { key: 'total', header: 'Nilai', width: '110px', align: 'right', cell: s => <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(s.items.reduce((sum, it) => sum + it.subtotal, 0))}</span> },
+    { key: 'total', header: 'Nilai', width: '110px', align: 'right', cell: s => (
+      <div>
+        <span className="font-bold tabular" style={{ color: 'var(--accent)' }}>{formatRp(s.items.reduce((sum, it) => sum + it.subtotal, 0))}</span>
+        <ShipmentExtraCostNote s={s} align="right" />
+      </div>
+    ) },
     { key: 'act', srLabel: 'Aksi', width: '156px', cell: s => <div className="flex items-center gap-1">{renderShipmentActions(s, true)}</div> },
   ];
 
@@ -3494,6 +3547,7 @@ _${storeHeader.name}_`.trim();
                               <p className="text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>
                                 {s.items.map(it => `${it.productName} (${it.qty} pcs)`).join(', ')}
                               </p>
+                              <ShipmentExtraCostNote s={s} />
                               {s.note && (
                                 <p className="text-xs mt-1 italic" style={{ color: 'var(--text-muted)' }}>&ldquo;{s.note}&rdquo;</p>
                               )}
@@ -3551,6 +3605,14 @@ _${storeHeader.name}_`.trim();
                                 {formatRp(s.items.reduce((sum, it) => sum + it.subtotal, 0))}
                               </span>
                             </div>
+                            {(s.extraCosts?.length ?? 0) > 0 && (
+                              <div className="flex items-center justify-between mt-1.5" title={extraCostBreakdownText(s.extraCosts ?? [])}>
+                                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                                  Biaya tambahan {shipmentStatusOf(s) === 'approved' ? '(pengeluaran)' : '(dicatat saat approve)'}
+                                </span>
+                                <span className="text-sm font-bold tabular" style={{ color: 'var(--danger)' }}>{formatRp(totalExtraCosts(s.extraCosts ?? []))}</span>
+                              </div>
+                            )}
                           </div>
                           {auditHistoryId === s.id && <RecordHistoryPanel creds={creds} entity="consignment" entityId={s.id} />}
                           </div>
@@ -4047,6 +4109,69 @@ _${storeHeader.name}_`.trim();
                 </button>
               </div>
 
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="field-label" style={{ marginBottom: 0 }}>Biaya Tambahan (Jastip / Admin / Lain-lain)</label>
+                  {sendExtraTotal > 0 && <span className="text-xs font-bold tabular" style={{ color: 'var(--danger)' }}>{formatRp(sendExtraTotal)}</span>}
+                </div>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  Dicatat sebagai <b>Pengeluaran</b> dari dompet yang dipilih saat pengiriman di-approve. Tidak mengubah harga titip per pcs maupun Total Nilai Titip.
+                </p>
+                {sendExtraCosts.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                    {sendExtraCosts.map((row, i) => {
+                      const incomplete = extraCostRowFilled(row) && !extraCostRowValid(row);
+                      return (
+                        <div key={i} className="p-3 rounded-xl" style={{ border: `1px solid ${incomplete ? 'var(--danger)' : 'var(--border-2)'}` }}>
+                          <div className="flex items-center gap-2 mb-2">
+                            <div className="flex gap-1 flex-wrap" role="radiogroup" aria-label={`Jenis biaya baris ${i + 1}`} style={{ flex: 1, minWidth: 0 }}>
+                              {SHIPMENT_EXTRA_COST_TYPE_ORDER.map(t => (
+                                <button key={t} type="button" role="radio" aria-checked={row.type === t} onClick={() => updateExtraCostRow(i, { type: t })}
+                                  className="px-2.5 py-1 rounded-lg text-xs font-bold"
+                                  style={row.type === t ? { background: 'var(--accent)', color: '#fff' } : { background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+                                  {SHIPMENT_EXTRA_COST_TYPES[t].label}
+                                </button>
+                              ))}
+                            </div>
+                            <Tooltip label="Hapus biaya">
+                              <button type="button" onClick={() => removeExtraCostRow(i)} className="btn-ghost p-2 flex-shrink-0" style={{ color: 'var(--danger)' }} aria-label={`Hapus biaya baris ${i + 1}`}>
+                                <X size={14} />
+                              </button>
+                            </Tooltip>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label style={fieldLabel}>Dompet <span style={{ color: 'var(--danger)' }}>*</span></label>
+                              <SearchSelect value={row.walletId} onChange={id => updateExtraCostRow(i, { walletId: id })}
+                                options={extraCostWalletOptions(row.walletId)} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
+                            </div>
+                            <div>
+                              <label style={fieldLabel}>Nominal</label>
+                              <NumberInput value={row.amount} onChange={raw => updateExtraCostRow(i, { amount: raw })} placeholder="0" style={{ textAlign: 'right' }} />
+                            </div>
+                          </div>
+                          <div className="mt-2">
+                            <label style={fieldLabel}>Keterangan{row.type === 'lain' ? <span style={{ color: 'var(--danger)' }}> *</span> : ' (opsional)'}</label>
+                            <input value={row.label} maxLength={100} onChange={e => updateExtraCostRow(i, { label: e.target.value })}
+                              placeholder={row.type === 'jastip' ? 'Mis. nama kurir / jasa titip' : row.type === 'admin' ? 'Mis. admin transfer, admin aplikasi' : 'Mis. parkir, bensin, bongkar muat'} className="input" />
+                          </div>
+                          {incomplete && (
+                            <p className="text-[11px] mt-1.5" style={{ color: 'var(--danger)' }}>
+                              {!row.walletId ? 'Pilih dompet pembayarannya dulu.' : 'Isi keterangan untuk Biaya Lain-lain.'}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {sendExtraCosts.length < SHIPMENT_EXTRA_COST_MAX_ROWS && (
+                  <button type="button" onClick={addExtraCostRow} className="flex items-center gap-1 text-xs font-bold mt-2.5" style={{ color: 'var(--accent)' }}>
+                    <Plus size={12} /> Tambah Biaya
+                  </button>
+                )}
+              </div>
+
               <Field label="Urutan Pengiriman (opsional)">
                 <input type="number" inputMode="numeric" min={1} max={999} step={1} value={sendSeq} onChange={e => setSendSeq(e.target.value)} placeholder="Mis. 1 = dikirim pertama" className="input" />
               </Field>
@@ -4063,6 +4188,15 @@ _${storeHeader.name}_`.trim();
                 <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Total Nilai Titip</span>
                 <span className="text-lg font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(sendTotal)}</span>
               </div>
+              {sendExtraTotal > 0 && (
+                <div className="px-4 py-3 rounded-xl" style={{ background: 'var(--danger-bg)' }}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Biaya Tambahan (Pengeluaran)</span>
+                    <span className="text-lg font-extrabold tabular" style={{ color: 'var(--danger)' }}>{formatRp(sendExtraTotal)}</span>
+                  </div>
+                  <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>Terpisah dari Total Nilai Titip — tidak ditagihkan ke mitra.</p>
+                </div>
+              )}
             </div>
           </div>
           <div className="modal-footer">

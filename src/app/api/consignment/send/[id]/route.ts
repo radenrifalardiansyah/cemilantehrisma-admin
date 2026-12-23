@@ -14,6 +14,14 @@ import { shipmentActionBlockedReason, type ShipmentStatus } from '@/lib/shipment
 import { applyShipmentEffect, reverseShipmentEffect, lockShipmentRows, stockKeyOf } from '@/lib/shipment-effect';
 import { ShipmentActionError } from '@/lib/shipment-workflow';
 import { normalizeEditItems, type SendItemInput } from '@/lib/shipment-items';
+import { normalizeExtraCostsInput } from '@/lib/shipment-extra-costs';
+import { syncShipmentExtraCostExpenses } from '@/lib/shipment-extra-costs-pg';
+
+// Pengeluaran otomatis (biaya tambahan Kirim Stok) ikut berubah → cache Pengeluaran/Laporan Keuangan dibuang.
+function revalidateExpenseCaches() {
+  revalidateTag('admin-expenses', { expire: 0 });
+  revalidateTag('admin-analytics', { expire: 0 });
+}
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -49,6 +57,10 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
           id, locationId: shipment.locationId ?? '', locationName: shipment.locationName ?? '',
           warehouseId: shipment.warehouseId, warehouseName: shipment.warehouseName, items: shipment.items,
         }, { context: 'delete' });
+        // Biaya tambahan (Jastip/Admin/Lain-lain) yang sudah tercatat sebagai Pengeluaran ikut dihapus.
+        if (shipment.extraCosts.length > 0) {
+          await syncShipmentExtraCostExpenses(pgTx, { shipmentId: id, locationName: shipment.locationName ?? '', createdAt: shipmentRow.created_at, costs: [] });
+        }
       }
       await pgTx`delete from consignment_shipments where id = ${id}`;
     }));
@@ -74,6 +86,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   revalidateTag(shipmentPdfTag(id), { expire: 0 });
   revalidateTag('admin-consignment-shipments-list', { expire: 0 });
   if (shipment.status === 'approved') revalidateProductStock();
+  if (shipment.status === 'approved' && shipment.extraCosts.length > 0) revalidateExpenseCaches();
   return Response.json({ ok: true });
 }
 
@@ -91,6 +104,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const data = await req.json() as {
     locationId: string; locationName: string; warehouseId: string; warehouseName?: string;
     note?: string; items: SendItemInput[]; date?: string; status?: string; deliverySeq?: number | string | null;
+    extraCosts?: unknown;
   };
   // deliverySeq hanya ditimpa bila kuncinya dikirim; kalau tidak, nilai lama dipertahankan.
   const seqProvided = 'deliverySeq' in data;
@@ -102,6 +116,10 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const normalized = normalizeEditItems(data.items);
   if ('error' in normalized) return Response.json({ error: normalized.error }, { status: 400 });
   const newItems = normalized.items;
+  // extraCosts hanya ditimpa bila kuncinya dikirim (klien lama/import tidak menghapus biaya yang ada).
+  const extraProvided = 'extraCosts' in data;
+  const extra = normalizeExtraCostsInput(data.extraCosts);
+  if ('error' in extra) return Response.json({ error: extra.error }, { status: 400 });
   if (!data.warehouseId) return Response.json({ error: 'Pilih gudang asal pengiriman.' }, { status: 400 });
   if (!data.locationId) return Response.json({ error: 'Pilih lokasi tujuan pengiriman.' }, { status: 400 });
 
@@ -118,6 +136,8 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const blocked = shipmentActionBlockedReason(status, 'edit');
   if (blocked) return Response.json({ error: blocked }, { status: 409 });
   const oldItems = oldShipment.items;
+  const newExtraCosts = extraProvided ? extra.costs : oldShipment.extraCosts;
+  const extraChanged = JSON.stringify(newExtraCosts) !== JSON.stringify(oldShipment.extraCosts);
 
   let itemsWithSubtotal: (SendItemInput & { subtotal: number })[] = [];
   // createdAt cuma ditimpa kalau tanggal baru diberikan, kalau tidak dipertahankan (bukan direset ke waktu edit).
@@ -151,6 +171,10 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
           locationId: data.locationId, locationName: data.locationName,
           warehouseId: data.warehouseId, warehouseName: data.warehouseName, note: data.note, items: newItems,
         }, { edited: true });
+        // Pengeluaran biaya tambahan ditulis ulang (nominal/dompet/jenis, juga tanggal & nama mitra di deskripsinya).
+        if (newExtraCosts.length > 0 || oldShipment.extraCosts.length > 0) {
+          await syncShipmentExtraCostExpenses(pgTx, { shipmentId: id, locationName: data.locationName, createdAt: newCreatedAt, costs: newExtraCosts });
+        }
       }
 
       itemsWithSubtotal = newItems.map(it => ({ ...it, subtotal: it.qty * it.hargaTitip }));
@@ -161,6 +185,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
           warehouse_id = ${data.warehouseId}, warehouse_name = ${data.warehouseName ?? ''},
           items = ${JSON.stringify(itemsWithSubtotal)}, note = ${data.note ?? ''},
           delivery_seq = ${seqProvided ? parsedSeq : (shipmentRow.delivery_seq ?? null)},
+          ${extraChanged ? pgTx`extra_costs = ${JSON.stringify(newExtraCosts)},` : pgTx``}
           created_at = ${newCreatedAt}, updated_at = now()
         where id = ${id}
       `;
@@ -182,7 +207,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       after: {
         locationId: data.locationId, locationName: data.locationName,
         warehouseId: data.warehouseId, warehouseName: data.warehouseName ?? '',
-        items: itemsWithSubtotal, note: data.note ?? '', status,
+        items: itemsWithSubtotal, note: data.note ?? '', status, extraCosts: newExtraCosts,
       },
       meta: { status },
     });
@@ -193,5 +218,6 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   revalidateTag(shipmentPdfTag(id), { expire: 0 });
   revalidateTag('admin-consignment-shipments-list', { expire: 0 });
   if (status === 'approved') revalidateProductStock();
+  if (status === 'approved' && (newExtraCosts.length > 0 || oldShipment.extraCosts.length > 0)) revalidateExpenseCaches();
   return Response.json({ ok: true });
 }

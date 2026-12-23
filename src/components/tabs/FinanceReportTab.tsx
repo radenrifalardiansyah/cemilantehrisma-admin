@@ -122,6 +122,8 @@ interface JournalEntry { seconds: number; description: string; debit: number; kr
 const EXPENSE_CATEGORY_COLORS: Record<string, string> = {
   'Bahan Baku': '#B45309', 'Produksi': '#A84F10', 'Sewa': '#7C3AED', 'Gaji': '#0284C7',
   'Listrik & Air': '#0891B2', 'Transportasi': '#DB2777', 'Perlengkapan': '#65A30D',
+  // Biaya tambahan Mitra > Kirim Stok (otomatis saat approve).
+  'Jastip': '#9333EA', 'Biaya Admin': '#0D9488', 'Biaya Lain-lain': '#64748B',
 };
 
 // ─── Panduan istilah ───────────────────────────────────────────────────────────
@@ -130,6 +132,7 @@ const GLOSSARY_LABA_RUGI: { term: string; desc: string }[] = [
   { term: 'HPP (Harga Pokok Penjualan / COGS)', desc: 'Total modal (biaya bahan baku + produksi) dari barang yang benar-benar terjual di periode ini — dihitung per item saat transaksi terjadi, bukan saat bahan baku dibeli.' },
   { term: 'Laba Kotor', desc: 'Omzet dikurangi HPP. Menunjukkan untung dari selisih harga jual vs modal barang, sebelum biaya operasional usaha.' },
   { term: 'Beban Operasional', desc: 'Biaya menjalankan usaha di luar HPP: sewa, gaji, listrik & air, transportasi, perlengkapan, dan lainnya. Beban Bahan Baku/Produksi tidak dihitung di sini lagi karena sudah masuk HPP saat barangnya laku (supaya tidak dihitung dua kali).' },
+  { term: 'Jastip / Biaya Admin / Biaya Lain-lain', desc: 'Biaya tambahan yang dibayar toko saat Kirim Stok ke mitra (dicatat otomatis dari Mitra > Kirim Stok saat di-approve, memotong saldo dompet yang dipilih). Masuk Beban Operasional, per kategori sendiri. Tidak mengurangi harga titip per pcs maupun nilai titip/tagihan ke mitra.' },
   { term: 'Laba / Rugi Bersih', desc: 'Laba Kotor dikurangi Beban Operasional. Ini angka untung/rugi usaha yang sebenarnya di periode ini.' },
   { term: 'Modal & Prive', desc: 'Uang masuk (Modal) atau keluar (Prive) dari pemilik usaha secara pribadi — tidak dihitung sebagai hasil operasional usaha, jadi tidak masuk Laba Rugi.' },
   { term: 'Pendapatan − Pengeluaran (Kas)', desc: 'Total Pendapatan dikurangi Total Beban kas (termasuk beli bahan baku & produksi langsung dihitung sebagai beban saat itu juga, bukan menunggu barangnya laku). Cara hitung paling sederhana — jawaban langsung ke "pendapatan dikurangi pengeluaran jadi berapa" — tapi angkanya bisa beda dari Laba Bersih akrual di atas.' },

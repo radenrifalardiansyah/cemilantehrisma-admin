@@ -24,6 +24,9 @@ function sourceLockMessage(sourceType: unknown): string | null {
   if (sourceType === 'material-purchase') {
     return 'Entri ini otomatis dari Pembelian Bahan Baku — edit atau hapus dari menu Bahan Baku > Pembelian supaya stok & status bayar tetap sinkron.';
   }
+  if (sourceType === 'consignment-shipment') {
+    return 'Entri ini otomatis dari biaya tambahan Mitra > Kirim Stok — edit atau hapus dari pengiriman tersebut supaya tetap sinkron.';
+  }
   if (sourceType === 'production') {
     return 'Entri ini otomatis dari Produksi — edit atau hapus dari menu Produksi supaya biaya & catatan produksi tetap sinkron.';
   }

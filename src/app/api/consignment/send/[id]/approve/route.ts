@@ -17,7 +17,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (err instanceof ShipmentActionError) return Response.json({ error: err.message }, { status: err.status });
     throw err;
   }
-  revalidateShipmentCaches([id], { stock: true });
+  revalidateShipmentCaches([id], { stock: true, expenses: true });
   // Riwayat/notifikasi/low-stock dijalankan setelah respons (cache sudah dibuang di atas, jadi daftar langsung mutakhir).
   await scheduleApproveEffects([runEffects]);
   return Response.json({ ok: true });

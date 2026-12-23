@@ -1,5 +1,6 @@
 import { approvedShipments } from '@/lib/shipment-status';
 import { approvedTransfers } from '@/lib/consignment-transfer-status';
+import type { ShipmentExtraCost, ShipmentExtraCostType } from '@/lib/shipment-extra-costs';
 
 // Laporan harian mitra: per mitra, per hari, per produk — kirim, jual, retur, reject, dan stok
 // akhir hari itu. Stok akhir dihitung mundur dari stok titip SAAT INI: kirim dan transfer masuk sesudah hari itu
@@ -12,6 +13,7 @@ export interface DailyReportShipment {
   status?: string | null; // hanya 'approved' (atau kosong = data lama) yang dihitung; draft/ditolak diabaikan
   locationId?: string | null; createdAt?: { seconds: number } | null;
   items: { productId: string; productName: string; qty: number; hargaTitip?: number; subtotal?: number }[];
+  extraCosts?: ShipmentExtraCost[]; // biaya tambahan (Jastip/Admin/Lain-lain) — pengeluaran, bukan nilai titip
 }
 export interface DailyReportTransfer {
   status?: string | null; // hanya 'approved' yang dihitung; draft/ditolak/dibatalkan diabaikan
@@ -58,6 +60,19 @@ export interface MitraDailyReportSection {
   stokAkhirPeriode: number;    // pcs, total stok mitra di akhir periode (akhir `to`)
   currentStock: number;        // pcs
   currentStockValue: number;   // Rp, stok × harga titip
+  // Biaya tambahan Kirim Stok (approved) di periode: PENGELUARAN toko, terpisah dari nilai kirim/selisih
+  // (tidak mengurangi harga titip maupun nilai kirim). Rincian per baris untuk preview & Excel.
+  // Opsional di tipe: respons lama (sebelum fitur ini) tidak membawanya; builder selalu mengisinya.
+  extraCosts?: MitraExtraCostSummary;
+}
+export interface MitraExtraCostEntry {
+  date: string; type: ShipmentExtraCostType; label: string; amount: number; walletId: string;
+  walletName?: string; // diisi route daily-report
+}
+export interface MitraExtraCostSummary {
+  total: number;
+  byType: Record<ShipmentExtraCostType, number>;
+  entries: MitraExtraCostEntry[]; // urut tanggal
 }
 
 const WIB_OFFSET_SEC = 7 * 3600;
@@ -93,9 +108,18 @@ export function buildMitraDailyReport(input: {
     };
     const lastPrice = new Map<string, number>(); // harga titip terakhir yang dikenal per produk (fallback tampilan)
     for (const it of input.stockByLocation[loc.id] ?? []) { names.set(it.productId, it.productName); if (it.hargaTitip) lastPrice.set(it.productId, it.hargaTitip); }
+    const extraCosts: MitraExtraCostSummary = { total: 0, byType: { jastip: 0, admin: 0, lain: 0 }, entries: [] };
     for (const s of shipments) {
       if (s.locationId !== loc.id || !s.createdAt?.seconds) continue;
       const date = wibDateKey(s.createdAt.seconds);
+      // Biaya tambahan hanya dihitung bila tanggal kirimnya di dalam periode (data sebelum `from` dibaca untuk hitung stok).
+      if (date >= from && date <= to) {
+        for (const c of s.extraCosts ?? []) {
+          extraCosts.total += c.amount;
+          extraCosts.byType[c.type] += c.amount;
+          extraCosts.entries.push({ date, type: c.type, label: c.label, amount: c.amount, walletId: c.walletId });
+        }
+      }
       for (const it of s.items) {
         names.set(it.productId, it.productName);
         const c = cell(date, it.productId);
@@ -198,6 +222,7 @@ export function buildMitraDailyReport(input: {
       stokAwalPeriode, stokAkhirPeriode,
       currentStock: stockItems.reduce((t, it) => t + it.stockQty, 0),
       currentStockValue: stockItems.reduce((t, it) => t + it.stockQty * (it.hargaTitip ?? 0), 0),
+      extraCosts: { ...extraCosts, entries: extraCosts.entries.sort((a, b) => a.date.localeCompare(b.date)) },
     };
   });
 }

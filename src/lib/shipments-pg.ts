@@ -1,6 +1,7 @@
 import { parseJsonb } from '@/lib/db';
 import { toTimestamp } from '@/lib/orders-pg';
 import { normalizeShipmentStatus } from '@/lib/shipment-status';
+import { parseStoredExtraCosts } from '@/lib/shipment-extra-costs';
 
 // Versi Postgres dari dokumen `consignmentShipments` (Tahap 18a migrasi Fase 2, lihat plan
 // gleaming-wondering-quokka.md). Shape JSON yang dikembalikan ke frontend dipertahankan sama
@@ -30,6 +31,8 @@ export interface ShipmentRow {
   created_by: string | null;
   // Nomor urutan pengiriman (opsional); kolom baru bisa undefined bila migrasi belum dijalankan (`select *`).
   delivery_seq?: number | null;
+  // Biaya tambahan (Jastip/Admin/Lain-lain) — lihat shipment-extra-costs.ts. Undefined bila migrasi belum jalan.
+  extra_costs?: unknown;
 }
 
 export function rowToShipment(r: ShipmentRow) {
@@ -51,5 +54,6 @@ export function rowToShipment(r: ShipmentRow) {
     rejectReason: r.reject_reason ?? null,
     createdBy: r.created_by ?? null,
     deliverySeq: r.delivery_seq ?? null,
+    extraCosts: parseStoredExtraCosts(r.extra_costs),
   };
 }

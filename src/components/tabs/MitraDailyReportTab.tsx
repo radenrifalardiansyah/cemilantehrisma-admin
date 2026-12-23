@@ -8,6 +8,7 @@ import {
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
 import { describePeriod, formatReportDay, type DailyProductRow, type MitraDailyReportSection } from '@/lib/mitra-daily-report';
+import { SHIPMENT_EXTRA_COST_TYPES, SHIPMENT_EXTRA_COST_TYPE_ORDER, type ShipmentExtraCostType } from '@/lib/shipment-extra-costs';
 import { type PeriodKey, periodRange, PERIOD_OPTIONS } from '@/lib/period';
 import { useViewMode } from '@/lib/useViewMode';
 import ViewToggle from '@/components/ViewToggle';
@@ -33,6 +34,16 @@ interface ReportSection extends MitraDailyReportSection {
   code: string; contactName: string; contactPhone: string; isActive: boolean;
   payment?: MitraPaymentSummary;
 }
+
+// Biaya tambahan Kirim Stok (Jastip/Admin/Lain-lain) — pengeluaran toko, terpisah dari nilai kirim/selisih.
+const extraTotal = (s: ReportSection) => s.extraCosts?.total ?? 0;
+const extraByTypeText = (byType: Record<ShipmentExtraCostType, number>) => SHIPMENT_EXTRA_COST_TYPE_ORDER
+  .filter(t => byType[t] > 0).map(t => `${SHIPMENT_EXTRA_COST_TYPES[t].label} ${formatRp(byType[t])}`).join(' · ');
+const sumExtraByType = (rows: ReportSection[]) => {
+  const out: Record<ShipmentExtraCostType, number> = { jastip: 0, admin: 0, lain: 0 };
+  for (const r of rows) for (const t of SHIPMENT_EXTRA_COST_TYPE_ORDER) out[t] += r.extraCosts?.byType[t] ?? 0;
+  return out;
+};
 
 function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string }) {
   return (
@@ -246,6 +257,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
   });
 
   const sum = (k: 'kirim' | 'nilaiKirim' | 'jual' | 'nilaiJual' | 'retur' | 'reject' | 'selisih' | 'transferMasuk' | 'transferKeluar') => filtered.reduce((t, s) => t + s.totals[k], 0);
+  const extraSum = filtered.reduce((t, s) => t + extraTotal(s), 0);
   const rowOffset = Number.isFinite(pageSize) ? (safePage - 1) * pageSize : 0;
   const activeCount = filtered.filter(hasActivity).length;
   // Hanya pilihan yang masih tampil di filter aktif (pilihan tersembunyi dari filter lama tidak ikut tercetak).
@@ -300,10 +312,10 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       };
 
       addSheet('Ringkasan', 'LAPORAN HARIAN MITRA — RINGKASAN',
-        ['No', 'Mitra', 'Kode', 'Status', 'Hari Aktif', 'Kirim (pcs)', 'Nilai Kirim', 'Terjual (pcs)', 'Nilai Terjual', 'Retur', 'Reject', 'Transfer Masuk (pcs)', 'Transfer Keluar (pcs)', 'Selisih (Kirim - Terjual)', '% Terealisasi', 'Stok Awal Periode', 'Stok Akhir Periode', 'Stok Saat Ini (pcs)', 'Nilai Stok Saat Ini'],
-        [6, 28, 10, 11, 10, 11, 16, 11, 16, 9, 9, 13, 13, 20, 13, 12, 12, 13, 17],
-        rows.map((s, i) => [i + 1, s.locationName, s.code, s.isActive ? 'Aktif' : 'Nonaktif', s.days.length, s.totals.kirim, s.totals.nilaiKirim, s.totals.jual, s.totals.nilaiJual, s.totals.retur, s.totals.reject, s.totals.transferMasuk, s.totals.transferKeluar, s.totals.selisih, s.realisasiPct === null ? '-' : `${s.realisasiPct}%`, s.stokAwalPeriode, s.stokAkhirPeriode, s.currentStock, s.currentStockValue]),
-        [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], [6, 8, 13, 18]);
+        ['No', 'Mitra', 'Kode', 'Status', 'Hari Aktif', 'Kirim (pcs)', 'Nilai Kirim', 'Terjual (pcs)', 'Nilai Terjual', 'Retur', 'Reject', 'Transfer Masuk (pcs)', 'Transfer Keluar (pcs)', 'Selisih (Kirim - Terjual)', '% Terealisasi', 'Stok Awal Periode', 'Stok Akhir Periode', 'Stok Saat Ini (pcs)', 'Nilai Stok Saat Ini', 'Jastip', 'Biaya Admin', 'Biaya Lain-lain', 'Total Biaya Tambahan Kirim (Pengeluaran)'],
+        [6, 28, 10, 11, 10, 11, 16, 11, 16, 9, 9, 13, 13, 20, 13, 12, 12, 13, 17, 14, 14, 14, 22],
+        rows.map((s, i) => [i + 1, s.locationName, s.code, s.isActive ? 'Aktif' : 'Nonaktif', s.days.length, s.totals.kirim, s.totals.nilaiKirim, s.totals.jual, s.totals.nilaiJual, s.totals.retur, s.totals.reject, s.totals.transferMasuk, s.totals.transferKeluar, s.totals.selisih, s.realisasiPct === null ? '-' : `${s.realisasiPct}%`, s.stokAwalPeriode, s.stokAkhirPeriode, s.currentStock, s.currentStockValue, s.extraCosts?.byType.jastip ?? 0, s.extraCosts?.byType.admin ?? 0, s.extraCosts?.byType.lain ?? 0, extraTotal(s)]),
+        [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22], [6, 8, 13, 18, 19, 20, 21, 22]);
 
       const productCols = ['No', 'Mitra', 'Produk', 'Stok Awal', 'Harga Satuan', 'Kirim (pcs)', 'Nilai Kirim', 'Terjual (pcs)', 'Nilai Terjual', 'Retur', 'Reject', 'Transfer Masuk (pcs)', 'Nilai Transfer Masuk', 'Transfer Keluar (pcs)', 'Nilai Transfer Keluar', 'Selisih (Kirim - Terjual)', 'Stok Akhir'];
       const productWidths = [6, 26, 30, 11, 15, 11, 16, 11, 16, 9, 9, 13, 16, 13, 16, 20, 11];
@@ -324,6 +336,16 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       }
       addSheet('Rincian Harian', 'LAPORAN HARIAN MITRA — RINCIAN PER HARI & PRODUK',
         ['Tanggal', ...productCols], [28, ...productWidths], detail, productNum.map(n => n + 1), productRp.map(n => n + 1));
+
+      // Biaya tambahan Kirim Stok (pengeluaran toko, terpisah dari nilai kirim) — hanya bila ada.
+      const extraRows: (string | number)[][] = [];
+      for (const s of rows) {
+        (s.extraCosts?.entries ?? []).forEach(e => extraRows.push([extraRows.length + 1, formatReportDay(e.date), s.locationName, SHIPMENT_EXTRA_COST_TYPES[e.type].label, e.label || '-', e.walletName || '-', e.amount]));
+      }
+      if (extraRows.length > 0) {
+        addSheet('Biaya Tambahan Kirim', 'BIAYA TAMBAHAN KIRIM STOK (PENGELUARAN, TIDAK MENGURANGI NILAI TITIP)',
+          ['No', 'Tanggal Kirim', 'Mitra', 'Jenis', 'Keterangan', 'Dompet', 'Nominal'], [6, 28, 28, 16, 32, 18, 16], extraRows, [0, 6], [6]);
+      }
 
       const buffer = await wb.xlsx.writeBuffer();
       downloadBlob(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `laporan-harian-mitra-${from}${to !== from ? `_${to}` : ''}.xlsx`);
@@ -378,6 +400,11 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       <p className="col-span-5 text-[11px] tabular text-left mt-0.5" style={{ color: 'var(--text-muted)' }}>
         Kirim {formatRp(s.totals.nilaiKirim)} · Terjual {formatRp(s.totals.nilaiJual)} · Selisih <b style={{ color: s.totals.selisih < 0 ? 'var(--danger)' : 'var(--text-secondary)' }}>{formatRp(s.totals.selisih)}</b>
       </p>
+      {extraTotal(s) > 0 && (
+        <p className="col-span-5 text-[11px] tabular text-left mt-0.5" style={{ color: 'var(--text-muted)' }} title="Pengeluaran toko dari Kirim Stok — tidak mengurangi nilai kirim / selisih.">
+          Biaya tambahan kirim <b style={{ color: 'var(--danger)' }}>{formatRp(extraTotal(s))}</b> ({extraByTypeText(s.extraCosts!.byType)})
+        </p>
+      )}
     </div>
   );
   // Kolom daftar Finder/Explorer (hanya dipakai bila finder aktif). Semua angka laporan ada di sel Mitra (baris ke-3, membungkus) sehingga tak ada info
@@ -391,7 +418,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
       <div className="min-w-0" style={{ whiteSpace: 'normal' }}>
         <b style={{ color: 'var(--text-secondary)' }}>Total ({filtered.length} mitra)</b>
         <div className="text-[11px] tabular break-words" style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-          Stok {filtered.reduce((a, s) => a + s.stokAwalPeriode, 0)}→{filtered.reduce((a, s) => a + s.stokAkhirPeriode, 0)} · Kirim {sum('kirim')} ({formatRp(sum('nilaiKirim'))}) · Terjual {sum('jual')} ({formatRp(sum('nilaiJual'))}) · Retur {sum('retur')} · Reject {sum('reject')} · Transfer masuk {sum('transferMasuk')} / keluar {sum('transferKeluar')} · Selisih {formatRp(sum('selisih'))}
+          Stok {filtered.reduce((a, s) => a + s.stokAwalPeriode, 0)}→{filtered.reduce((a, s) => a + s.stokAkhirPeriode, 0)} · Kirim {sum('kirim')} ({formatRp(sum('nilaiKirim'))}) · Terjual {sum('jual')} ({formatRp(sum('nilaiJual'))}) · Retur {sum('retur')} · Reject {sum('reject')} · Transfer masuk {sum('transferMasuk')} / keluar {sum('transferKeluar')} · Selisih {formatRp(sum('selisih'))}{extraSum > 0 ? ` · Biaya tambahan kirim ${formatRp(extraSum)}` : ''}
         </div>
       </div>
     ), cell: s => (
@@ -405,6 +432,7 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
         </div>
         <div className="text-[11px] tabular break-words" style={{ color: 'var(--text-muted)' }}>
           Stok {s.stokAwalPeriode}→{s.stokAkhirPeriode} · Kirim {s.totals.kirim} ({formatRp(s.totals.nilaiKirim)}) · Terjual {s.totals.jual} ({formatRp(s.totals.nilaiJual)}) · Retur {s.totals.retur} · Reject {s.totals.reject} · Transfer masuk {s.totals.transferMasuk} / keluar {s.totals.transferKeluar} · Selisih <b style={{ color: s.totals.selisih < 0 ? 'var(--danger)' : 'var(--text-secondary)' }}>{formatRp(s.totals.selisih)}</b>
+          {extraTotal(s) > 0 && <> · Biaya tambahan kirim <b style={{ color: 'var(--danger)' }}>{formatRp(extraTotal(s))}</b></>}
         </div>
       </div>
     ) },
@@ -489,6 +517,14 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
           </div>
         ))}
       </div>
+      {extraSum > 0 && (
+        <div className="card px-4 py-2.5 text-xs tabular flex flex-wrap items-center gap-x-2 gap-y-0.5" style={{ color: 'var(--text-muted)' }}>
+          <span className="font-bold" style={{ color: 'var(--text-secondary)' }}>Biaya Tambahan Kirim (Pengeluaran)</span>
+          <b style={{ color: 'var(--danger)' }}>{formatRp(extraSum)}</b>
+          <span>· {extraByTypeText(sumExtraByType(filtered))}</span>
+          <span className="w-full text-[11px]">Dibayar toko dari dompet, tercatat di Laporan Keuangan sebagai Beban Operasional. Tidak mengurangi nilai kirim, harga titip, maupun selisih.</span>
+        </div>
+      )}
 
       {/* Pemilih periode */}
       <div className="flex flex-wrap items-center gap-2">
@@ -885,6 +921,9 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
                 ['Stok Awal Periode', `${previewSection.stokAwalPeriode} pcs`, undefined],
                 ['Stok Akhir Periode', `${previewSection.stokAkhirPeriode} pcs`, undefined],
                 ['Stok Saat Ini', `${previewSection.currentStock} pcs · ${formatRp(previewSection.currentStockValue)}`, undefined],
+                ...(extraTotal(previewSection) > 0
+                  ? [['Biaya Tambahan Kirim (pengeluaran)', `${formatRp(extraTotal(previewSection))}`, 'var(--danger)'] as const]
+                  : []),
               ] as const).map(([label, val, color]) => (
                 <div key={label} className="flex justify-between gap-3 py-0.5 text-xs">
                   <span style={{ color: color ?? 'var(--text-muted)' }}>{label}</span>
@@ -896,6 +935,22 @@ export default function MitraDailyReportTab({ creds }: { creds: string }) {
                 <span className="text-lg font-extrabold tabular" style={{ color: previewSection.totals.selisih < 0 ? 'var(--danger)' : 'var(--accent)' }}>{formatRp(previewSection.totals.selisih)}</span>
               </div>
             </div>
+            {extraTotal(previewSection) > 0 && (
+              <div className="mt-3">
+                <p className="text-xs font-bold mb-1.5" style={{ color: 'var(--danger)' }}>Biaya tambahan kirim ({previewSection.extraCosts!.entries.length} baris · {extraByTypeText(previewSection.extraCosts!.byType)})</p>
+                <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-2)' }}>
+                  {previewSection.extraCosts!.entries.map((e, i) => (
+                    <div key={i} className="flex items-center justify-between gap-3 px-3 py-1.5 text-xs" style={{ borderTop: i ? '1px solid var(--border-2)' : undefined }}>
+                      <span className="min-w-0 truncate" style={{ color: 'var(--text-secondary)' }}>
+                        {formatReportDay(e.date)} · <b>{SHIPMENT_EXTRA_COST_TYPES[e.type].label}</b>{e.label ? ` · ${e.label}` : ''}{e.walletName ? ` · ${e.walletName}` : ''}
+                      </span>
+                      <span className="font-bold tabular flex-shrink-0" style={{ color: 'var(--danger)' }}>{formatRp(e.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>Pengeluaran toko (tercatat di Laporan Keuangan) — tidak mengurangi nilai kirim, harga titip, maupun selisih.</p>
+              </div>
+            )}
             </>}
             <p className="text-[11px] mt-4" style={{ color: 'var(--text-muted)' }}>
               Stok akhir dihitung dari stok titip saat ini dikurangi/ditambah kirim, rekap, & transfer antar mitra sesudah hari tersebut. Stok Akhir = Stok Awal + Kirim + Transfer Masuk - Terjual - Retur - Reject - Transfer Keluar.
