@@ -101,6 +101,8 @@ export function periodLabel(from: string | null, to: string): string {
   return `${d1} – ${d2} ${m2} ${y2}`;
 }
 
+export const CICILAN_NOTE = 'Catatan: pesanan yang baru dicicil dihitung sebanding uang yang sudah masuk (mis. bayar 40% dari 4 Pcs = 1,6 Pcs); sisanya ikut closing saat dilunasi.';
+
 // Qty bisa pecahan (cicilan proporsional): tampilkan maksimal 2 desimal, tanpa desimal bila bulat.
 const qtyLabel = (n: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n);
 
@@ -111,8 +113,15 @@ const stamp = (d: Date) => `${formatDate(d, 'short', 'Asia/Jakarta')}, ${formatD
 export const plainText = (t: string): string =>
   t.replace(/[\u00a0\u202f]/g, ' ').replace(/[\u2013\u2014]/g, '-');
 
-export function buildClosingWaMessage(c: ClosingRecord, opts: { storeName?: string; pdfUrl: string }): string {
+// `partialQty` = pcs dari cicilan sebagian (partialInstallmentQty atas baris closing). > 0 → total pcs diberi rincian
+// supaya angka berkoma tidak membingungkan penerima.
+export function buildClosingWaMessage(c: ClosingRecord, opts: { storeName?: string; pdfUrl: string; partialQty?: number }): string {
   const cogs = Number(c.total_cogs ?? 0);
+  const qty = Number(c.total_qty ?? 0);
+  const partial = opts.partialQty && opts.partialQty > 0 ? opts.partialQty : 0;
+  const qtyText = partial
+    ? `${qtyLabel(qty)} Pcs (${qtyLabel(Math.round((qty - partial) * 100) / 100)} Pcs + ${qtyLabel(partial)} Pcs porsi cicilan)`
+    : `${qtyLabel(qty)} Pcs`;
   const revenue = Number(c.total_revenue ?? 0);
   const store = opts.storeName?.trim() || DEFAULT_STORE_NAME;
   // Tanpa blok monospace (```): font monospace WhatsApp Android melebarkan digit dan menyempitkan spasi, jadi
@@ -123,10 +132,11 @@ export function buildClosingWaMessage(c: ClosingRecord, opts: { storeName?: stri
     `Ditutup: ${stamp(c.closed_at)} oleh ${c.closed_by || '-'}`,
     '',
     `Periode: ${periodLabel(c.period_from, c.period_to)}`,
-    `Terjual: ${qtyLabel(Number(c.total_qty ?? 0))} Pcs`,
+    `Terjual: ${qtyText}`,
     `Omzet: ${formatRp(revenue)}`,
     `HPP: *${formatRp(cogs)}*`,
     `Terbilang: *${titleCase(terbilangRupiah(cogs))}*`,
+    ...(partial ? ['', CICILAN_NOTE] : []),
     '',
     'Mohon dicek dan ditransfer. Terima kasih.',
     `Rincian (PDF): ${opts.pdfUrl}`,

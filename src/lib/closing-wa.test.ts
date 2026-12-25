@@ -140,6 +140,20 @@ describe('buildClosingWaMessage', () => {
     expect(buildClosingWaMessage(rec({ total_qty: '1234', item_count: 3 }), { pdfUrl: 'u' })).toContain('Terjual: 1.234 Pcs');
     expect(buildClosingWaMessage(rec({ total_qty: null }), { pdfUrl: 'u' })).toContain('Terjual: 0 Pcs');
   });
+  it('ada porsi cicilan → total pcs dirinci + catatan; tetap ASCII', () => {
+    const msg = buildClosingWaMessage(rec({ total_qty: '29.6' }), { pdfUrl: 'u', partialQty: 1.6 });
+    expect(msg).toContain('Terjual: 29,6 Pcs (28 Pcs + 1,6 Pcs porsi cicilan)');
+    expect(msg).toContain('Catatan: pesanan yang baru dicicil dihitung sebanding uang yang sudah masuk');
+    expect(msg.indexOf('Catatan:')).toBeLessThan(msg.indexOf('Mohon dicek'));
+    expect([...msg].filter(c => c.charCodeAt(0) > 127)).toEqual([]);
+  });
+  it('tanpa porsi cicilan (0/kosong) → format lama tanpa catatan', () => {
+    for (const partialQty of [0, undefined]) {
+      const msg = buildClosingWaMessage(rec(), { pdfUrl: 'u', partialQty });
+      expect(msg).toContain('Terjual: 19 Pcs\n');
+      expect(msg).not.toContain('Catatan:');
+    }
+  });
   it('periode satu tanggal, fallback nama toko & pembuat', () => {
     const msg = buildClosingWaMessage(rec({ period_from: '2026-11-13', closed_by: null }), { storeName: '  ', pdfUrl: 'u' });
     expect(msg).toContain('*CLOSING HPP - Cemilan Teh Risma*');

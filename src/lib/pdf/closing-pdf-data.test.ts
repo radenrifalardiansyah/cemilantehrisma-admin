@@ -92,3 +92,20 @@ describe('draftToPdfData', () => {
     expect(d.sections.every(s => s.lines.length === 0 && s.totals.count === 0)).toBe(true);
   });
 });
+
+describe('catatan qty berkoma (cicilan sebagian)', () => {
+  it('closing dengan baris cicilan pecahan → catatan kaki menyebut jumlahnya', () => {
+    const lines = [line(1), line(2, { kind: 'payment', qty: 1.6, note: 'Cicilan 40%' })];
+    const d = closingToPdfData(closing({ total_qty: '3.6', item_count: 2, total_cogs: '4000', total_revenue: '10000' }), lines);
+    const note = d.notes.find(n => n.startsWith('Qty berkoma'));
+    expect(note).toContain('1,6 unit');
+    expect(note).toContain('Cicilan ...%');
+  });
+  it('semua bulat → tanpa catatan qty berkoma', () => {
+    expect(closingToPdfData(closing(), [line(1), line(2), line(3)]).notes.some(n => n.startsWith('Qty berkoma'))).toBe(false);
+  });
+  it('draf: pecahan di piutang juga dijelaskan', () => {
+    const d = draftToPdfData({ upTo: null, today: '2026-12-25', lastClosingTo: null, paid: [line(1)], receivable: [line(2, { qty: 2.4, paidDate: null })] });
+    expect(d.notes.some(n => n.includes('2,4 unit'))).toBe(true);
+  });
+});

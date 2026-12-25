@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildOrderLines, buildRecapLine, buildRecapLines, closableLines, closeProblem, isRealDate, orderTotals, paidAtProblem, recapTotals, reopenProblem, sumLines, wibDate,
+  buildOrderLines, buildRecapLine, buildRecapLines, closableLines, closeProblem, isRealDate, orderTotals, paidAtProblem, partialInstallmentQty, recapTotals, reopenProblem, sumLines, wibDate,
   type CostOf, type PoolOrderRow, type PoolPaymentRow, type PoolRecapPaymentRow, type PoolRecapRow,
 } from './closing';
 
@@ -391,5 +391,21 @@ describe('buildRecapLines: cicilan proporsional per pembayaran', () => {
     const r = buildRecapLines(recap(), [], costOf);
     expect(r.paid).toEqual([]);
     expect(r.receivable).toMatchObject({ revenue: 140_000, cogs: 10_000, paidDate: null });
+  });
+});
+
+describe('partialInstallmentQty (pcs berkoma dari cicilan sebagian)', () => {
+  it('cicilan 40% dari 4 pcs → 1,6; baris bulat tidak dihitung', () => {
+    const { paid } = buildOrderLines(order({ qty: 4, unit: 12_500, payment_status: 'belum_lunas' }), [pay('p1', 20_000, '2026-12-24')], costOf);
+    expect(paid[0].qty).toBe(1.6);
+    expect(partialInstallmentQty([...paid, { qty: 28 }])).toBe(1.6);
+  });
+  it('semua bulat → 0; ekor floating point tidak menghasilkan pecahan palsu', () => {
+    expect(partialInstallmentQty([{ qty: 2 }, { qty: 5 }])).toBe(0);
+    expect(partialInstallmentQty([{ qty: 0.1 + 0.2 + 0.7 }])).toBe(0);
+    expect(partialInstallmentQty([])).toBe(0);
+  });
+  it('beberapa pecahan dijumlah (0,6 + 0,4 = 1)', () => {
+    expect(partialInstallmentQty([{ qty: 0.6 }, { qty: 0.4 }, { qty: 3 }])).toBe(1);
   });
 });

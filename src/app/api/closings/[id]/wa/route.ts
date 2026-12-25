@@ -5,6 +5,7 @@ import { getSettings } from '@/lib/settings-pg';
 import { isValidIdMobile, PHONE_FORMAT_HINT } from '@/lib/phone';
 import { buildClosingPdfUrl, buildClosingWaMessage, isPubliclyShareableClosing } from '@/lib/closing-wa';
 import type { ClosingRecord } from '@/lib/pdf/closing-pdf-data';
+import { loadClosingLines, partialInstallmentQty } from '@/lib/closing';
 
 export const runtime = 'nodejs';
 
@@ -26,7 +27,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!isValidIdMobile(phone)) return Response.json({ error: `Nomor WhatsApp toko di Pengaturan tidak valid. ${PHONE_FORMAT_HINT}` }, { status: 400 });
 
     const url = buildClosingPdfUrl(req.nextUrl.origin, id);
-    const message = buildClosingWaMessage(closing, { storeName: settings.storeName, pdfUrl: url });
+    const partialQty = partialInstallmentQty(await loadClosingLines(getSql(), id));
+    const message = buildClosingWaMessage(closing, { storeName: settings.storeName, pdfUrl: url, partialQty });
     return Response.json({ phone, message, url });
   } catch (err) {
     console.error('[closings/wa]', err);

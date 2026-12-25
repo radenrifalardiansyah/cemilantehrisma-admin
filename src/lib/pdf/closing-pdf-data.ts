@@ -1,5 +1,5 @@
 import { formatDate, formatRp } from '@/lib/format';
-import { sumLines, type ClosingLine, type LineTotals } from '@/lib/closing';
+import { partialInstallmentQty, sumLines, type ClosingLine, type LineTotals } from '@/lib/closing';
 
 // Pemetaan data (murni, tanpa DB) untuk PDF Closing HPP: baris closing/pool → struktur yang dirender
 // ClosingReportPDF. Dipisah dari komponen supaya bisa diuji tanpa merender PDF.
@@ -46,6 +46,12 @@ export interface ClosingPdfData {
 export const dayLabel = (d: string | null | undefined): string => (d ? formatDate(`${d}T00:00:00Z`, 'short', 'UTC') : '–');
 export const stampLabel = (d: Date): string => `${formatDate(d, 'longDateTime', 'Asia/Jakarta')} WIB`;
 const qtyLabel = (n: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n);
+// Catatan kaki bila ada pcs berkoma dari cicilan sebagian (lihat partialInstallmentQty).
+export function cicilanQtyNote(lines: ClosingLine[]): string | null {
+  const partial = partialInstallmentQty(lines);
+  if (partial <= 0) return null;
+  return `Qty berkoma berasal dari pesanan/rekap yang baru dicicil sebagian (${qtyLabel(partial)} unit, lihat kolom keterangan "Cicilan ...%"): qty, HPP, dan omzet diakui sebanding uang yang sudah masuk (mis. bayar 40% dari 4 unit = 1,6 unit). Sisanya diakui saat dilunasi, sehingga totalnya kembali bulat.`;
+}
 const num = (v: string | null): number | null => (v == null ? null : Number(v));
 
 const orderedLines = (lines: ClosingLine[]): ClosingLine[] =>
@@ -126,6 +132,8 @@ export function closingToPdfData(c: ClosingRecord, lines: ClosingLine[], generat
       notes.push(`Jumlah baris rincian di atas (${computed.count} transaksi, qty ${qtyLabel(computed.qty)}, HPP ${formatRp(computed.cogs)}, omzet ${formatRp(computed.revenue)}) dihitung ulang dari data saat ini dan berbeda dari total tersimpan. Angka resmi closing adalah total tersimpan (snapshot) yang tertera pada ringkasan dan baris total.`);
     }
   }
+  const cicilanNote = cicilanQtyNote(lines);
+  if (cicilanNote) notes.push(cicilanNote);
   const pl = toPdfLines(lines);
   const sections: PdfSection[] = lines.length === 0 ? [] : [{
     title: 'Rincian Transaksi', lines: pl.lines, omitted: pl.omitted, totals: snap, emptyText: 'Tidak ada rincian.', showWords: true,
@@ -168,7 +176,7 @@ export function draftToPdfData(i: DraftInput): ClosingPdfData {
       { label: 'Piutang · Omzet', value: formatRp(recvT.revenue) },
     ],
     notice: 'DRAF — dokumen ini hanya pratinjau kondisi saat dicetak dan BUKAN closing resmi. Tidak ada data yang ditutup atau disimpan. Piutang tidak ikut closing sampai dibayar.',
-    notes: [],
+    notes: [cicilanQtyNote([...i.paid, ...i.receivable])].filter((n): n is string => !!n),
     sections: [
       { title: 'A. Sudah dibayar, belum closing', hint: i.upTo ? `Tanggal bayar sampai ${dayLabel(i.upTo)} — bagian yang akan ikut closing.` : 'Akan ikut closing berikutnya.', lines: paid.lines, omitted: paid.omitted, totals: paidT, emptyText: 'Tidak ada transaksi.', showWords: true },
       { title: 'B. Piutang (belum dibayar)', hint: 'Tidak ikut closing sampai dibayar. Untuk pesanan yang dicicil hanya porsi sisa.', lines: recv.lines, omitted: recv.omitted, totals: recvT, emptyText: 'Tidak ada piutang.', breakBefore: true },

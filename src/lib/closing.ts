@@ -191,6 +191,13 @@ export function sumLines(lines: ClosingLine[]): LineTotals {
   return lines.reduce((a, l) => ({ count: a.count + 1, qty: r2(a.qty + l.qty), cogs: a.cogs + l.cogs, revenue: a.revenue + l.revenue }), { count: 0, qty: 0, cogs: 0, revenue: 0 });
 }
 
+// Pcs yang berasal dari cicilan SEBAGIAN: cicilan diakui proporsional, jadi qty-nya bisa pecahan (bayar 40% dari 4 pcs = 1,6 pcs).
+// Dipakai WA & PDF closing untuk menjelaskan total pcs berkoma. Baris ber-qty bulat (lunas penuh, atau cicilan yang kebetulan
+// bulat) tidak dihitung; 0 = tidak ada pecahan, total tidak perlu penjelasan.
+export function partialInstallmentQty(lines: Pick<ClosingLine, 'qty'>[]): number {
+  return r2(lines.reduce((s, l) => (Number.isInteger(r2(l.qty)) ? s : s + l.qty), 0));
+}
+
 // ── Aturan murni (diuji di closing.test.ts) ──
 
 // yyyy-mm-dd yang benar-benar ada di kalender (menolak 2026-02-31, bulan 13, dst.).
