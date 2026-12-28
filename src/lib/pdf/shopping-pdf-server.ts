@@ -23,10 +23,11 @@ const matches = (t: ShoppingPdfTarget, i: ShoppingItem) => !t.supplierHash || su
 async function loadItems(sql: Sql, t: ShoppingPdfTarget): Promise<ShoppingItem[]> {
   const rows = await sql<ShoppingItemRow[]>`
     select s.*, m.name as material_name, m.unit as material_unit,
-           p.wallet_id as purchase_wallet_id, p.payment_status as purchase_payment_status, p.extra_costs as purchase_extra_costs, po.po_number
+           p.wallet_id as purchase_wallet_id, p.payment_status as purchase_payment_status, p.extra_costs as purchase_extra_costs, po.po_number, gr.gr_number
     from material_shopping_items s join raw_materials m on m.id = s.material_id
     left join material_purchases p on p.id = s.purchase_id
     left join purchase_orders po on po.id = s.po_id
+    left join goods_receipts gr on gr.id = p.gr_id
     where s.shopping_date = ${t.date}
     order by s.created_at asc
   `;

@@ -4,6 +4,8 @@ import { getDb } from '@/lib/firebase-admin';
 import { getSql } from '@/lib/db';
 import { requirePermission, hasPermission, forbidden } from '@/lib/rbac';
 import { logHistory } from '@/lib/history';
+import { reopenShoppingFromGrTx } from '@/lib/shopping-from-po';
+import { revalidateShoppingPdf } from '@/lib/shopping-pdf-link';
 import { voidPurchaseTx, type VoidPurchaseResult } from '@/lib/material-purchase-core';
 import { rowToGr, recalcPoStatus, type GrRow } from '@/lib/purchase-orders-pg';
 
@@ -23,6 +25,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
   let before: ReturnType<typeof rowToGr>;
   let voidResult = null as VoidPurchaseResult | null;
+  let shoppingReopened = 0;
   let wasApproved = false as boolean;
   try {
     before = await sql.begin(async pgTx => {
@@ -47,6 +50,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         where id = ${id}
       `;
       await recalcPoStatus(pgTx, gr.po_id);
+      // Item Daftar Belanja yang jadi Selesai karena GR ini kembali Menunggu.
+      if (gr.purchase_id) shoppingReopened = await reopenShoppingFromGrTx(pgTx, gr.purchase_id);
       return rowToGr(gr);
     });
   } catch (err) {
@@ -76,6 +81,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (voidResult?.expenseDeleted) revalidateTag('admin-expenses', { expire: 0 });
     revalidateTag('admin-analytics', { expire: 0 });
   }
+  if (shoppingReopened > 0) revalidateShoppingPdf();
   return Response.json({
     ok: true,
     reversed: voidResult ? voidResult.reversed : null,

@@ -24,6 +24,7 @@ export interface ShoppingItemRow {
   purchase_extra_costs?: unknown;
   po_id?: string | null;
   po_number?: string | null;
+  gr_number?: string | null;
 }
 
 export function rowToShoppingItem(r: ShoppingItemRow) {
@@ -48,6 +49,7 @@ export function rowToShoppingItem(r: ShoppingItemRow) {
     paymentStatus: (r.purchase_payment_status as 'lunas' | 'belum_lunas' | null) ?? undefined,
     poId: r.po_id ?? undefined,
     poNumber: r.po_number ?? undefined,
+    grNumber: r.gr_number ?? undefined,
     purchaseExtraCosts: parseStoredExtraCosts(r.purchase_extra_costs),
   };
 }

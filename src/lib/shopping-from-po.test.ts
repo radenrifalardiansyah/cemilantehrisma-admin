@@ -34,12 +34,16 @@ it('nomor PO asal tampil di grup & PDF daftar belanja', () => {
 
 describe('planShoppingTrim', () => {
   const row = (id: string, materialId: string, qty: number) => ({ id, materialId, materialName: materialId, unit: 'kg', qty });
-  const plan = (received: [string, number][], rows: ReturnType<typeof row>[]) => planShoppingTrim(po, new Map(received), rows).map(t => [t.id, t.to]);
-  it('masih muat di sisa PO: tidak disentuh', () => expect(plan([['tepung', 4]], [row('a', 'tepung', 6)])).toEqual([]));
-  it('diterima sebagian: dikurangi; diterima penuh: dihapus', () => {
-    expect(plan([['tepung', 7], ['gula', 5]], [row('a', 'tepung', 6), row('b', 'gula', 2)])).toEqual([['a', 3], ['b', 0]]);
+  const plan = (received: [string, number][], gr: [string, number][], rows: ReturnType<typeof row>[]) =>
+    planShoppingTrim(po, new Map(received), new Map(gr), rows).map(t => [t.id, t.to, t.done]);
+  it('masih muat di sisa PO: tidak disentuh', () => expect(plan([['tepung', 4]], [['tepung', 4]], [row('a', 'tepung', 6)])).toEqual([]));
+  it('diterima sebagian: dipecah; diterima penuh: jadi selesai', () => {
+    expect(plan([['tepung', 7], ['gula', 5]], [['tepung', 7], ['gula', 5]], [row('a', 'tepung', 6), row('b', 'gula', 2)])).toEqual([['a', 3, 3], ['b', 0, 2]]);
   });
   it('bahan sama di dua daftar: yang terlama dipertahankan', () => {
-    expect(plan([['tepung', 5]], [row('a', 'tepung', 4), row('b', 'tepung', 4), row('c', 'tepung', 1)])).toEqual([['b', 1], ['c', 0]]);
+    expect(plan([['tepung', 5]], [['tepung', 5]], [row('a', 'tepung', 4), row('b', 'tepung', 4), row('c', 'tepung', 1)])).toEqual([['b', 1, 3], ['c', 0, 1]]);
+  });
+  it('yang selesai tidak melebihi qty GR; kelebihan yang tak pernah dibeli dibuang', () => {
+    expect(plan([['gula', 5]], [['gula', 2]], [row('a', 'gula', 3), row('b', 'gula', 1)])).toEqual([['a', 0, 2], ['b', 0, 0]]);
   });
 });

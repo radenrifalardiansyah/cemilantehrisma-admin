@@ -346,7 +346,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   // Kembalikan daftar yang sudah diproses ke Menunggu: pembelian terkait dibatalkan (void) di server.
   const [reopening, setReopening] = useState(false);
   const reopenGroup = async (g: ShoppingGroup) => {
-    const doneItems = g.items.filter(i => i.status === 'done');
+    const doneItems = g.items.filter(i => i.status === 'done' && !i.grNumber); // item dari GR dibatalkan lewat GR-nya
     if (!await confirm({
       message: `Kembalikan ${doneItems.length} item ${supplierLabel(g)} ke Menunggu? Pembelian bahan baku yang terbentuk dari proses sebelumnya akan DIBATALKAN: stok, harga rata-rata, dan pengeluarannya dikembalikan. Biaya tambahannya kembali jadi rencana. Setelah itu daftar bisa diedit dan diproses ulang.`,
       confirmLabel: 'Kembalikan', danger: true,
@@ -936,7 +936,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="flex items-center justify-between gap-3">
                   <label style={{ ...fieldLabel, marginBottom: 0 }}>{detail.pending.length > 0 ? 'Item Belanja — centang yang sudah dibeli, sesuaikan qty & harga dengan nota' : 'Item Belanja — semua sudah dibeli'}</label>
-                  {detail.items.some(i => i.status === 'done') && !detail.imported && (
+                  {detail.items.some(i => i.status === 'done' && !i.grNumber) && !detail.imported && (
                     <button onClick={() => reopenGroup(detail)} disabled={reopening} className="flex items-center gap-1 text-xs font-bold flex-shrink-0 whitespace-nowrap" style={{ color: 'var(--danger)' }}>
                       {reopening ? <Loader2 size={12} className="animate-spin" /> : <Undo2 size={12} />} Kembalikan ke Menunggu
                     </button>
@@ -944,7 +944,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                 </div>
                 {detail.items.map(i => i.status === 'done' ? (
                   <div key={i.id} className="px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-xs" style={{ border: '1px solid var(--border-2)', background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
-                    <span className="flex items-center gap-2 min-w-0 break-words"><Check size={13} className="flex-shrink-0" style={{ color: 'var(--success)' }} /> {i.materialName} · {formatQty(i.qty)} {i.unit}{i.poNumber ? ` · ${i.poNumber}` : ''}</span>
+                    <span className="flex items-center gap-2 min-w-0 break-words"><Check size={13} className="flex-shrink-0" style={{ color: 'var(--success)' }} /> {i.materialName} · {formatQty(i.qty)} {i.unit}{i.poNumber ? ` · ${i.poNumber}` : ''}{i.grNumber ? ` · diterima lewat ${i.grNumber}` : ''}</span>
                     <span className="tabular flex-shrink-0">{formatRp(i.qty * (i.price ?? 0))}</span>
                   </div>
                 ) : (

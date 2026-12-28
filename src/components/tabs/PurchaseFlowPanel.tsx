@@ -386,10 +386,10 @@ ${pdfUrl}`.trim();
         const ar = await fetch(`/api/goods-receipts/${editingGr.id}/approve`, {
           method: 'POST', headers: jsonHeaders, body: JSON.stringify({ walletId: gWallet, paymentStatus: gPayment, dueDate: gPayment === 'belum_lunas' && gDue ? gDue : null }),
         });
-        const ad = await ar.json().catch(() => ({})) as { error?: string; shoppingRemoved?: number; shoppingReduced?: number };
+        const ad = await ar.json().catch(() => ({})) as { error?: string; shoppingDone?: number; shoppingPartial?: number };
         if (!ar.ok) { toast.error(ad.error ?? 'Gagal meng-approve GR.'); await loadGrs(); if (view === 'po') await loadPos(); bumpProc(); return; }
-        const adj = [ad.shoppingRemoved ? `${ad.shoppingRemoved} item dihapus` : '', ad.shoppingReduced ? `${ad.shoppingReduced} item dikurangi qty-nya` : ''].filter(Boolean).join(', ');
-        toast.success(`GR di-approve — pembelian masuk ke tab Pembelian & stok bertambah.${adj ? ` Daftar Belanja disesuaikan: ${adj}.` : ''}`);
+        const adj = ad.shoppingDone ? `${ad.shoppingDone} item jadi Selesai${ad.shoppingPartial ? ` (${ad.shoppingPartial} di antaranya baru sebagian, sisanya tetap Menunggu)` : ''}` : '';
+        toast.success(`GR di-approve — pembelian masuk ke tab Pembelian & stok bertambah.${adj ? ` Daftar Belanja: ${adj}.` : ''}`);
         onStockChanged(); bumpData('wallets', sid);
       } else toast.success('GR tersimpan.');
       setEditingGr(null);

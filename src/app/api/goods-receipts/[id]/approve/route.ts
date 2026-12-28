@@ -73,8 +73,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         where id = ${id}
       `;
       await recalcPoStatus(pgTx, po.id);
-      // Item PO ini yang masih menunggu di Daftar Belanja disesuaikan dengan sisa PO (barangnya sudah datang lewat GR).
-      shoppingTrims = await trimShoppingToPoTx(pgTx, po.id, poItems);
+      // Item PO ini yang menunggu di Daftar Belanja dan barangnya sudah datang lewat GR jadi Selesai (sisanya tetap Menunggu).
+      shoppingTrims = await trimShoppingToPoTx(pgTx, po.id, poItems, { purchaseId, items });
       grNumber = gr.gr_number;
       return rowToGr(gr);
     });
@@ -102,6 +102,6 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (shoppingTrims.length > 0) revalidateShoppingPdf();
   return Response.json({
     ok: true, purchaseId,
-    shoppingRemoved: shoppingTrims.filter(t => t.to === 0).length, shoppingReduced: shoppingTrims.filter(t => t.to > 0).length,
+    shoppingDone: shoppingTrims.filter(t => t.done > 0).length, shoppingPartial: shoppingTrims.filter(t => t.done > 0 && t.to > 0).length,
   });
 }

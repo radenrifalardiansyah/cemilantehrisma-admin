@@ -14,6 +14,8 @@ export interface ShoppingItem {
   purchaseExtraCosts?: PurchaseExtraCost[];
   /** Purchase Order asal ("Ambil dari PO"). */
   poId?: string; poNumber?: string;
+  /** Diterima lewat GR ini (bukan diproses dari daftar): hanya bisa dibatalkan lewat GR-nya. */
+  grNumber?: string;
 }
 
 // Satu daftar belanja = kumpulan item dengan tanggal + supplier yang sama (otomatis tergabung).
