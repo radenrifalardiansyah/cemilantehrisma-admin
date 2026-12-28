@@ -6,6 +6,8 @@ import { getSql, parseJsonb } from '@/lib/db';
 import { requirePermission } from '@/lib/rbac';
 import { logHistory } from '@/lib/history';
 import { parseDueDate } from '@/lib/payables-core';
+import { trimShoppingToPoTx, type ShoppingTrim } from '@/lib/shopping-from-po';
+import { revalidateShoppingPdf } from '@/lib/shopping-pdf-link';
 import { createPurchaseTx } from '@/lib/material-purchase-core';
 import { rowToGr, receivedByMaterial, buildGrItems, recalcPoStatus, type GrRow, type PoRow, type PoItem, type GrItem } from '@/lib/purchase-orders-pg';
 
@@ -32,6 +34,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   let before: ReturnType<typeof rowToGr>;
   let purchaseData: Record<string, unknown> = {};
   let grNumber = '';
+  let shoppingTrims: ShoppingTrim[] = [];
   try {
     before = await sql.begin(async pgTx => {
       const [probe] = await pgTx<{ po_id: string }[]>`select po_id from goods_receipts where id = ${id}`;
@@ -70,6 +73,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         where id = ${id}
       `;
       await recalcPoStatus(pgTx, po.id);
+      // Item PO ini yang masih menunggu di Daftar Belanja disesuaikan dengan sisa PO (barangnya sudah datang lewat GR).
+      shoppingTrims = await trimShoppingToPoTx(pgTx, po.id, poItems);
       grNumber = gr.gr_number;
       return rowToGr(gr);
     });
@@ -81,7 +86,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     await logHistory(getDb(), {
       entity: 'goods-receipts', entityId: id, entityLabel: `${grNumber} - Rp${purchaseData.total}`,
       action: 'update', actor: guard, before, after: { ...before, status: 'approved', purchaseId, walletId, paymentStatus },
-      meta: { purchaseId },
+      meta: { purchaseId, ...(shoppingTrims.length > 0 ? { shoppingTrims } : {}) },
     });
     await logHistory(getDb(), {
       entity: 'material-purchases', entityId: purchaseId,
@@ -94,5 +99,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   revalidateTag('admin-materials', { expire: 0 });
   if (purchaseData.expenseId) revalidateTag('admin-expenses', { expire: 0 });
   revalidateTag('admin-analytics', { expire: 0 });
-  return Response.json({ ok: true, purchaseId });
+  if (shoppingTrims.length > 0) revalidateShoppingPdf();
+  return Response.json({
+    ok: true, purchaseId,
+    shoppingRemoved: shoppingTrims.filter(t => t.to === 0).length, shoppingReduced: shoppingTrims.filter(t => t.to > 0).length,
+  });
 }

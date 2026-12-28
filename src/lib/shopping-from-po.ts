@@ -1,6 +1,7 @@
 import type { PgTx } from '@/lib/doc-number';
 import { parseJsonb } from '@/lib/db';
-import { mergePoItems, remainingItems, type PoItem, type PoRow } from '@/lib/purchase-orders-pg';
+import { pruneShoppingCostsTx, type ShoppingListRef } from '@/lib/purchase-extra-costs-pg';
+import { mergePoItems, receivedByMaterial, remainingItems, type PoItem, type PoRow } from '@/lib/purchase-orders-pg';
 
 // Purchase Order (bahan baku) → Daftar Belanja. Item yang diambil menyimpan `po_id`; saat diproses jadi pembelian,
 // pembelian itu dihitung sebagai penerimaan PO (lihat receivedByMaterial), jadi sisa PO dipakai bersama GR dan
@@ -65,3 +66,37 @@ export async function assertPoNotInShoppingTx(pgTx: PgTx, poId: string): Promise
   if (r.waiting) throw new Error('PO ini masih ada di Daftar Belanja. Hapus itemnya dari daftar dulu.');
 }
 
+
+export interface ShoppingTrim { id: string; materialName: string; unit: string; from: number; to: number }
+/**
+ * Item PO yang menunggu di Daftar Belanja disesuaikan dengan sisa PO per bahan. `rows` urut terlama dulu: item terlama
+ * dipertahankan, kelebihannya dipotong dari yang terbaru. `to` = 0 berarti item dihapus. Yang masih muat tidak dikembalikan.
+ */
+export function planShoppingTrim(poItems: PoItem[], received: Map<string, number>, rows: { id: string; materialId: string; materialName: string; unit: string; qty: number }[]): ShoppingTrim[] {
+  const left = new Map(remainingItems(poItems, received).map(it => [it.materialId, it.qty]));
+  return rows.flatMap(r => {
+    const room = left.get(r.materialId) ?? 0;
+    const to = Math.min(r.qty, room > EPS ? room : 0);
+    left.set(r.materialId, room - to);
+    return r.qty - to > EPS ? [{ id: r.id, materialName: r.materialName, unit: r.unit, from: r.qty, to }] : [];
+  });
+}
+
+/** Dipanggil setelah GR di-approve (baris PO sudah dikunci pemanggil): hapus/kurangi item PO yang tak lagi perlu dibelanjakan. */
+export async function trimShoppingToPoTx(pgTx: PgTx, poId: string, poItems: PoItem[]): Promise<ShoppingTrim[]> {
+  const rows = await pgTx<({ id: string; material_id: string; name: string; unit: string; qty: string } & ShoppingListRef)[]>`
+    select s.id, s.material_id, m.name, m.unit, s.qty, s.shopping_date, s.supplier_id, s.supplier_name
+    from material_shopping_items s join raw_materials m on m.id = s.material_id
+    where s.po_id = ${poId} and s.status = 'pending' order by s.created_at, s.id for update of s
+  `;
+  if (rows.length === 0) return [];
+  const trims = planShoppingTrim(poItems, await receivedByMaterial(pgTx, poId),
+    rows.map(r => ({ id: r.id, materialId: r.material_id, materialName: r.name, unit: r.unit, qty: Number(r.qty) })));
+  for (const t of trims) {
+    if (t.to > 0) await pgTx`update material_shopping_items set qty = ${t.to} where id = ${t.id}`;
+    else await pgTx`delete from material_shopping_items where id = ${t.id}`;
+  }
+  const gone = new Set(trims.filter(t => t.to === 0).map(t => t.id));
+  if (gone.size > 0) await pruneShoppingCostsTx(pgTx, rows.filter(r => gone.has(r.id)));
+  return trims;
+}

@@ -44,6 +44,7 @@ import { HEADER_BTN_H } from '@/lib/ui-constants';
 import { formatRp } from '@/lib/format';
 import { buildShoppingWaMessage, buildShoppingWaDayMessage, shoppingWaFits, shoppingWaUrl } from '@/lib/shopping-wa';
 import Modal from '@/components/Modal';
+import { useOnDataRevision } from '@/lib/data-sync';
 import ShoppingFromPoDialog from '@/components/tabs/ShoppingFromPoDialog';
 import ExtraCostsEditor from '@/components/ExtraCostsEditor';
 import { costName, costRowProblem, costsToRows, rowsToCosts, sameCosts, totalExtraCosts, type CostRow, type PurchaseExtraCost } from '@/lib/purchase-extra-costs';
@@ -146,6 +147,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     return costs;
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mode jendela: approve GR di jendela lain bisa menghapus/mengurangi item PO di daftar ini.
+  useOnDataRevision('procurement', () => { void load(); }, 'materials-tab');
 
   const q = search.trim().toLowerCase();
   const allGroups = buildGroups(items, plannedCosts);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertWithinPo, availableForShopping } from './shopping-from-po';
+import { assertWithinPo, availableForShopping, planShoppingTrim } from './shopping-from-po';
 import { buildGroups, buildShoppingPdfData, type ShoppingItem } from './shopping-pdf-data';
 import type { PoItem } from './purchase-orders-pg';
 
@@ -30,4 +30,16 @@ it('nomor PO asal tampil di grup & PDF daftar belanja', () => {
   const g = buildGroups([item, { ...item, id: '2' }]);
   expect(g[0].poNumbers).toEqual(['PO-1']);
   expect(buildShoppingPdfData('2026-12-28', g, { no: 1, walletNames: {}, generatedAt: '' }).suppliers[0].notes).toBe('pagi · Dari PO-1');
+});
+
+describe('planShoppingTrim', () => {
+  const row = (id: string, materialId: string, qty: number) => ({ id, materialId, materialName: materialId, unit: 'kg', qty });
+  const plan = (received: [string, number][], rows: ReturnType<typeof row>[]) => planShoppingTrim(po, new Map(received), rows).map(t => [t.id, t.to]);
+  it('masih muat di sisa PO: tidak disentuh', () => expect(plan([['tepung', 4]], [row('a', 'tepung', 6)])).toEqual([]));
+  it('diterima sebagian: dikurangi; diterima penuh: dihapus', () => {
+    expect(plan([['tepung', 7], ['gula', 5]], [row('a', 'tepung', 6), row('b', 'gula', 2)])).toEqual([['a', 3], ['b', 0]]);
+  });
+  it('bahan sama di dua daftar: yang terlama dipertahankan', () => {
+    expect(plan([['tepung', 5]], [row('a', 'tepung', 4), row('b', 'tepung', 4), row('c', 'tepung', 1)])).toEqual([['b', 1], ['c', 0]]);
+  });
 });

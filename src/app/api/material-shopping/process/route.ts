@@ -43,6 +43,8 @@ export async function POST(req: NextRequest) {
   const created: { purchaseId: string; data: Record<string, unknown> }[] = [];
   try {
     await sql.begin(async pgTx => {
+      // PO dikunci SEBELUM item daftar (urutan sama dengan approve GR yang menyesuaikan daftar) supaya tidak deadlock.
+      await pgTx`select id from purchase_orders where id in (select po_id from material_shopping_items where id in ${pgTx(ids)}) order by id for update`;
       for (const it of data.items ?? []) {
         if (!ids.includes(it.id)) continue;
         const qty = Number(it.qty);
