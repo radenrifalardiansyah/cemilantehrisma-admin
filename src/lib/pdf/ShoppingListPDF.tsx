@@ -9,7 +9,10 @@ export interface ShoppingListPDFItem {
   no: number; name: string; qty: string; unit: string; price: number | null; subtotal: number; bought: boolean;
 }
 export interface ShoppingListPDFSupplier {
-  name: string; notes: string; status: string; wallet: string; items: ShoppingListPDFItem[]; total: number;
+  name: string; notes: string; status: string; wallet: string; items: ShoppingListPDFItem[];
+  /** Biaya tambahan (admin/lain-lain); sudah termasuk di `total`. */
+  costs?: { name: string; amount: number }[];
+  total: number;
 }
 export interface ShoppingListPDFData {
   no: number; dateLabel: string; generatedAt: string; itemCount: number; grandTotal: number;
@@ -162,6 +165,13 @@ export default function ShoppingListPDF({ data, store }: { data: ShoppingListPDF
                   <View style={[s.colBought, { paddingVertical: 4.5 }]}>
                     {it.bought ? <Text style={{ fontSize: 7.5, color: C.green, fontFamily: 'Helvetica-Bold' }}>Sudah</Text> : <View style={s.box} />}
                   </View>
+                </View>
+              ))}
+              {(sup.costs ?? []).map((c, ci) => (
+                <View key={`c${ci}`} style={s.tRow} wrap={false}>
+                  <Text style={[s.tCell, { width: '74%' }]}>{c.name}</Text>
+                  <Text style={[s.tCell, s.colSub]}>{rp(c.amount)}</Text>
+                  <Text style={[s.tCell, s.colBought]} />
                 </View>
               ))}
               <View style={s.totalsRow} wrap={false}>

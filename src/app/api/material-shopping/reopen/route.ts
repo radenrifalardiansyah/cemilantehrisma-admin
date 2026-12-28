@@ -5,6 +5,7 @@ import { getSql } from '@/lib/db';
 import { requirePermission } from '@/lib/rbac';
 import { revalidateShoppingPdf } from '@/lib/shopping-pdf-link';
 import { logHistory } from '@/lib/history';
+import { addShoppingCostsTx, shoppingListKey, type ShoppingListRef } from '@/lib/purchase-extra-costs-pg';
 import { voidPurchaseTx, type VoidPurchaseResult } from '@/lib/material-purchase-core';
 
 // Kembalikan item Daftar Belanja yang sudah diproses ke status Menunggu. Pembelian yang dibuat
@@ -22,8 +23,8 @@ export async function POST(req: NextRequest) {
   const voided: { id: string; before: VoidPurchaseResult['before']; update: Record<string, unknown>; expenseDeleted: boolean }[] = [];
   try {
     await sql.begin(async pgTx => {
-      const rows = await pgTx<{ id: string; purchase_id: string | null; created_by: string | null }[]>`
-        select id, purchase_id, created_by from material_shopping_items
+      const rows = await pgTx<({ id: string; purchase_id: string | null; created_by: string | null } & ShoppingListRef)[]>`
+        select id, purchase_id, created_by, shopping_date, supplier_id, supplier_name from material_shopping_items
         where id in ${pgTx(ids)} and status = 'done' for update
       `;
       if (rows.length === 0) throw new Error('Tidak ada item yang sudah diproses.');
@@ -38,6 +39,8 @@ export async function POST(req: NextRequest) {
         if (!r.reversed) {
           throw new Error(`Stok tidak aman dikembalikan (${r.skippedMaterials.join(', ') || 'bahan baku'} sudah dipakai/dibeli lagi setelahnya). Tidak ada yang diubah — koreksi lewat tab Pembelian atau menu Stok.`);
         }
+        // Biaya tambahan pembelian yang dibatalkan kembali jadi rencana di daftarnya.
+        await addShoppingCostsTx(pgTx, shoppingListKey(rows.find(x => x.purchase_id === pid)!), r.before.extraCosts);
         voided.push({ id: pid, before: r.before, update: r.purchaseUpdate, expenseDeleted: r.expenseDeleted });
       }
       // Semua item dari pembelian yang dibatalkan kembali menunggu (satu pembelian bisa memuat beberapa item).

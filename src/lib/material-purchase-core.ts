@@ -3,6 +3,9 @@ import { guardWalletBalances } from '@/lib/wallet-balance';
 import { rowToPurchase, type PurchaseRow } from '@/lib/materials-pg';
 import type { PgTx } from '@/lib/doc-number';
 import { removePurchasePaymentsTx } from '@/lib/purchase-payments';
+import { replacePurchaseCostExpensesTx } from '@/lib/purchase-extra-costs-pg';
+import { recalcPoStatus } from '@/lib/purchase-orders-pg';
+import type { PurchaseExtraCost } from '@/lib/purchase-extra-costs';
 
 // Logika inti pembelian bahan baku, dipakai bersama oleh Pembelian manual
 // (api/material-purchases) dan Penerimaan Barang/GR yang di-approve (api/goods-receipts/[id]/approve)
@@ -28,6 +31,8 @@ export interface CreatePurchaseArgs {
   dueDate?: string | null;
   poId?: string | null;
   grId?: string | null;
+  /** Biaya tambahan (sudah divalidasi, semua berdompet): dicatat sebagai Pengeluaran terpisah, tidak masuk total. */
+  extraCosts?: PurchaseExtraCost[];
 }
 
 export async function createPurchaseTx(pgTx: PgTx, a: CreatePurchaseArgs): Promise<Record<string, unknown>> {
@@ -59,6 +64,7 @@ export async function createPurchaseTx(pgTx: PgTx, a: CreatePurchaseArgs): Promi
   // [id]/mark-lunas/route.ts), supaya Jurnal Kas/Laba Rugi tidak menghitung uang yang belum
   // benar-benar keluar.
   const willCreateExpense = total > 0 && a.paymentStatus === 'lunas';
+  const extraCosts = a.extraCosts ?? [];
   const source = a.grId ? 'po' : 'manual';
   const dueDate = a.paymentStatus === 'belum_lunas' ? (a.dueDate ?? null) : null;
 
@@ -70,21 +76,24 @@ export async function createPurchaseTx(pgTx: PgTx, a: CreatePurchaseArgs): Promi
     expenseId: willCreateExpense ? a.expenseId : null,
     note: a.note, walletId: a.walletId,
     source, poId: a.poId ?? null, grId: a.grId ?? null,
+    ...(extraCosts.length > 0 ? { extraCosts } : {}),
   };
   await pgTx`
     insert into material_purchases (id, supplier_id, supplier_name, items, total, date, payment_status, expense_id, note, wallet_id, source, po_id, gr_id, due_date, created_at)
     values (${a.purchaseId}, ${a.supplierId}, ${a.supplierName}, ${JSON.stringify(itemsWithSubtotal)}, ${total}, ${a.date}, ${a.paymentStatus}, ${willCreateExpense ? a.expenseId : null}, ${a.note}, ${a.walletId}, ${source}, ${a.poId ?? null}, ${a.grId ?? null}, ${dueDate}, now())
   `;
+  if (extraCosts.length > 0) await pgTx`update material_purchases set extra_costs = ${JSON.stringify(extraCosts)} where id = ${a.purchaseId}`;
 
-  if (willCreateExpense) {
+  if (willCreateExpense || extraCosts.length > 0) {
     const itemNames = itemsWithSubtotal.map(it => it.materialName).join(', ');
     // Pembelian lunas = uang keluar dari dompet — dicek sama seperti Pengeluaran biasa supaya
-    // saldo dompet tidak tembus minus lewat jalur pembelian bahan baku.
-    await guardWalletBalances(pgTx, [a.walletId], async () => {
-      await pgTx`
+    // saldo dompet tidak tembus minus lewat jalur pembelian bahan baku. Biaya tambahan ikut dalam cek yang sama.
+    await guardWalletBalances(pgTx, [willCreateExpense ? a.walletId : null, ...extraCosts.map(c => c.walletId)], async () => {
+      if (willCreateExpense) await pgTx`
         insert into expenses (id, category, description, amount, date, note, wallet_id, source_type, source_id, created_at, updated_at)
         values (${a.expenseId}, 'Bahan Baku', ${`Pembelian bahan baku - ${a.supplierName || 'Tanpa nama'}`}, ${total}, ${a.date}, ${`Otomatis dari pembelian bahan baku (${itemNames})`}, ${a.walletId}, 'material-purchase', ${a.purchaseId}, now(), now())
       `;
+      if (extraCosts.length > 0) await replacePurchaseCostExpensesTx(pgTx, { purchaseId: a.purchaseId, supplierName: a.supplierName, date: a.date, costs: extraCosts });
     });
   }
   return purchaseData;
@@ -108,6 +117,9 @@ export async function voidPurchaseTx(pgTx: PgTx, id: string, note: string): Prom
   if (!row) throw new Error('Pembelian tidak ditemukan.');
   const purchase = rowToPurchase(row);
   if (purchase.voided) throw new Error('Pembelian ini sudah dibatalkan sebelumnya.');
+  // Belanja langsung dari PO: PO dikunci sebelum bahan baku (urutan sama dengan proses Daftar Belanja & approve GR).
+  const directPoId = row.po_id && !row.gr_id ? row.po_id : null;
+  if (directPoId) await pgTx`select id from purchase_orders where id = ${directPoId} for update`;
 
   const items = purchase.items;
   const materialIds = items.map(it => it.materialId);
@@ -160,6 +172,11 @@ export async function voidPurchaseTx(pgTx: PgTx, id: string, note: string): Prom
   // barisnya ditandai voided — sama seperti pengeluaran pembelian lunas yang dihapus di atas.
   const paid = await removePurchasePaymentsTx(pgTx, id, 'void');
   if (paid.count > 0) deleted = true;
+  // Biaya tambahan ikut dibatalkan (uang kembali ke dompet); rinciannya tetap tersimpan di baris pembelian untuk audit.
+  if (purchase.extraCosts.length > 0) {
+    await replacePurchaseCostExpensesTx(pgTx, { purchaseId: id, supplierName: purchase.supplierName, date: purchase.date, costs: [] });
+    deleted = true;
+  }
 
   const voidNote = note.trim();
   await pgTx`
@@ -168,6 +185,7 @@ export async function voidPurchaseTx(pgTx: PgTx, id: string, note: string): Prom
       payment_status = 'belum_lunas', expense_id = null, updated_at = now()
     where id = ${id}
   `;
+  if (directPoId) await recalcPoStatus(pgTx, directPoId); // sisa PO terbuka lagi
   return {
     before: purchase,
     purchaseUpdate: { voided: true, voidNote, paymentStatus: 'belum_lunas', expenseId: null },

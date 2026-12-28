@@ -48,7 +48,8 @@ export function parseStoredExtraCosts(raw: unknown): ShipmentExtraCost[] {
 }
 
 // Validasi input dari klien (POST/PUT Kirim Stok). `undefined` = kunci tidak dikirim (pakai nilai lama).
-export function normalizeExtraCostsInput(raw: unknown): { costs: ShipmentExtraCost[] } | { error: string } {
+// `walletOptional`: dompet boleh kosong (rencana biaya Daftar Belanja, lihat purchase-extra-costs.ts).
+export function normalizeExtraCostsInput(raw: unknown, opts: { walletOptional?: boolean } = {}): { costs: ShipmentExtraCost[] } | { error: string } {
   if (raw === undefined || raw === null) return { costs: [] };
   if (!Array.isArray(raw)) return { error: 'Format biaya tambahan tidak valid.' };
   if (raw.length > SHIPMENT_EXTRA_COST_MAX_ROWS) return { error: `Maksimal ${SHIPMENT_EXTRA_COST_MAX_ROWS} baris biaya tambahan.` };
@@ -61,7 +62,7 @@ export function normalizeExtraCostsInput(raw: unknown): { costs: ShipmentExtraCo
     const amount = parseMoneyAmount(typeof o.amount === 'string' ? o.amount.trim().replace(/\./g, '').replace(',', '.') : o.amount) ?? NaN;
     if (!Number.isFinite(amount) || Math.round(amount) <= 0) return { error: `Biaya tambahan baris ${n}: nominal harus lebih dari 0.` };
     const walletId = typeof o.walletId === 'string' ? o.walletId.trim() : '';
-    if (!walletId) return { error: `Biaya tambahan baris ${n}: pilih dompet pembayarannya.` };
+    if (!walletId && !opts.walletOptional) return { error: `Biaya tambahan baris ${n}: pilih dompet pembayarannya.` };
     const label = (typeof o.label === 'string' ? o.label : '').trim().slice(0, 100);
     if (o.type === 'lain' && !label) return { error: `Biaya tambahan baris ${n}: isi keterangan untuk Biaya Lain-lain.` };
     costs.push({ type: o.type, label, amount: Math.round(amount), walletId });

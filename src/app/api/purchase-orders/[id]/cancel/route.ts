@@ -4,6 +4,7 @@ import { getSql } from '@/lib/db';
 import { requirePermission } from '@/lib/rbac';
 import { logHistory } from '@/lib/history';
 import { rowToPo, type PoRow } from '@/lib/purchase-orders-pg';
+import { assertPoNotInShoppingTx } from '@/lib/shopping-from-po';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       if (row.status === 'batal') throw new Error('PO ini sudah dibatalkan sebelumnya.');
       const [{ exists }] = await pgTx<{ exists: boolean }[]>`select exists(select 1 from goods_receipts where po_id = ${id} and status = 'approved') as exists`;
       if (exists) throw new Error('PO ini sudah punya GR yang di-approve. Batalkan GR-nya dulu.');
+      await assertPoNotInShoppingTx(pgTx, id);
       await pgTx`
         update goods_receipts set status = 'dibatalkan', cancelled_at = now(), cancel_note = 'PO dibatalkan', updated_at = now()
         where po_id = ${id} and status = 'draft'

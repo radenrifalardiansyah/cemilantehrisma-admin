@@ -20,7 +20,10 @@ export interface ShoppingWaGroup {
   registeredSupplier: boolean;
   items: ShoppingWaItem[];
   notes: string[];
+  /** Biaya tambahan: rencana (daftar masih berjalan) dan yang sudah tercatat (daftar selesai). */
+  plannedCosts?: ShoppingWaCost[]; paidCosts?: ShoppingWaCost[];
 }
+export interface ShoppingWaCost { name: string; amount: number }
 
 export const plainText = (t: string): string =>
   t.replace(/[  ]/g, ' ').replace(/[–—]/g, '-').replace(/[^\x0a\x20-\x7e]/g, '');
@@ -49,6 +52,9 @@ export function buildShoppingWaMessage(g: ShoppingWaGroup, opts: { storeName?: s
       lines.push(`   @ ${formatRp(price)} = ${formatRp(sub)}`);
     }
   });
+  const costs = pending.length > 0 ? g.plannedCosts : g.paidCosts;
+  if (costs?.length) lines.push('');
+  costs?.forEach(c => { total += c.amount; lines.push(`${c.name}: ${formatRp(c.amount)}`); });
   if (total > 0) lines.push('', `*Total: ${formatRp(total)}*`);
   lines.push('', 'Mohon dicek. Terima kasih.');
   if (opts.pdfUrl) lines.push(`Rincian (PDF): ${opts.pdfUrl}`);
@@ -83,6 +89,7 @@ export function buildShoppingWaDayMessage(date: string, groups: Omit<ShoppingWaG
       const price = it.price ?? 0;
       if (price > 0) { sub += it.qty * price; lines.push(`   @ ${formatRp(price)} = ${formatRp(it.qty * price)}`); }
     });
+    (pend.length > 0 ? g.plannedCosts : g.paidCosts)?.forEach(c => { sub += c.amount; lines.push(`   ${c.name}: ${formatRp(c.amount)}`); });
     if (sub > 0) lines.push(`   Subtotal: ${formatRp(sub)}`);
     grand += sub;
   });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, X, Loader2, ShoppingCart, Check, Trash2, Pencil, Eye, Undo2, Search, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
+import { Plus, X, Loader2, ShoppingCart, ClipboardList, Check, Trash2, Pencil, Eye, Undo2, Search, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import { pdf } from '@react-pdf/renderer';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
@@ -44,6 +44,9 @@ import { HEADER_BTN_H } from '@/lib/ui-constants';
 import { formatRp } from '@/lib/format';
 import { buildShoppingWaMessage, buildShoppingWaDayMessage, shoppingWaFits, shoppingWaUrl } from '@/lib/shopping-wa';
 import Modal from '@/components/Modal';
+import ShoppingFromPoDialog from '@/components/tabs/ShoppingFromPoDialog';
+import ExtraCostsEditor from '@/components/ExtraCostsEditor';
+import { costName, costRowProblem, costsToRows, rowsToCosts, sameCosts, totalExtraCosts, type CostRow, type PurchaseExtraCost } from '@/lib/purchase-extra-costs';
 import {
   buildGroups, buildShoppingPdfData, formatDateLong, formatQty, NO_SUPPLIER, shoppingPdfGeneratedAt, SHOPPING_STATUS_LABEL,
   type ShoppingGroup, type ShoppingItem,
@@ -96,15 +99,19 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   const [printingSelected, setPrintingSelected] = useState(false);
 
   const [items, setItems] = useState<ShoppingItem[]>([]);
+  // Rencana biaya tambahan per daftar (kunci = ShoppingGroup.key)
+  const [plannedCosts, setPlannedCosts] = useState<Record<string, PurchaseExtraCost[]>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
   // Form buat daftar baru
   const [showCreate, setShowCreate] = useState(false);
+  const [showFromPo, setShowFromPo] = useState(false);
   const [fDate, setFDate] = useState(todayISO());
   const [fSupplierId, setFSupplierId] = useState('');
   const [fSupplierName, setFSupplierName] = useState('');
   const [fNote, setFNote] = useState('');
+  const [fCosts, setFCosts] = useState<CostRow[]>([]);
   const [rows, setRows] = useState<AddRow[]>([{ ...EMPTY_ROW }]);
   const [saving, setSaving] = useState(false);
 
@@ -115,6 +122,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   const [dSupplierId, setDSupplierId] = useState('');
   const [dSupplierName, setDSupplierName] = useState('');
   const [dNote, setDNote] = useState('');
+  const [dCosts, setDCosts] = useState<CostRow[]>([]);
   const [savingInfo, setSavingInfo] = useState(false);
   const [pDate, setPDate] = useState(todayISO());
   const [walletId, setWalletId] = useState('');
@@ -128,13 +136,19 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
 
   const load = async () => {
     const r = await fetch(`${API}/api/material-shopping`, { headers });
-    if (r.ok) setItems((await r.json() as { items: ShoppingItem[] }).items);
+    let costs: Record<string, PurchaseExtraCost[]> | null = null;
+    if (r.ok) {
+      const d = await r.json() as { items: ShoppingItem[]; costs?: Record<string, PurchaseExtraCost[]> };
+      costs = d.costs ?? {};
+      setItems(d.items); setPlannedCosts(costs);
+    }
     setLoading(false);
+    return costs;
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const q = search.trim().toLowerCase();
-  const allGroups = buildGroups(items);
+  const allGroups = buildGroups(items, plannedCosts);
   const groups = q
     ? allGroups.filter(g => g.supplierName.toLowerCase().includes(q) || g.notes.some(n => n.toLowerCase().includes(q)) || g.items.some(i => i.materialName.toLowerCase().includes(q)))
     : allGroups;
@@ -147,7 +161,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     .map(([date, gs]) => ({
       date,
       groups: gs.slice().sort((a, b) => (a.supplierName || '￿').localeCompare(b.supplierName || '￿')),
-      total: gs.reduce((s, g) => s + g.total, 0),
+      total: gs.reduce((s, g) => s + g.grandTotal, 0),
       itemCount: gs.reduce((s, g) => s + g.items.length, 0),
     }));
 
@@ -165,6 +179,16 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   const supplierOptions = [{ value: '', label: '– Toko/warung lain, isi nama di bawah –' }, ...suppliers.map(s => ({ value: s.id, label: s.name }))];
   // Dompet yang dipakai pembelian dari daftar ini (kosong kalau belum ada yang diproses).
   const walletLabel = (g: ShoppingGroup) => g.walletIds.map(id => walletNames[id] ?? 'Dompet dihapus').join(', ') || '-';
+  const waCosts = (g: ShoppingGroup) => ({
+    plannedCosts: g.plannedCosts.map(c => ({ name: costName(c), amount: c.amount })),
+    paidCosts: g.paidCosts.map(c => ({ name: costName(c), amount: c.amount })),
+  });
+  const poBadge = (g: ShoppingGroup) => g.poNumbers.length > 0 && <span className="badge badge-blue text-[10px]" title="Diambil dari Purchase Order; saat diproses dihitung sebagai penerimaan PO">{g.poNumbers.join(', ')}</span>;
+  const costNote = (g: ShoppingGroup) => g.extraTotal > 0 && (
+    <span className="block text-[10.5px] font-normal tabular" style={{ color: 'var(--text-muted)' }} title={[...g.paidCosts, ...g.plannedCosts].map(c => `${costName(c)} ${formatRp(c.amount)}`).join(' · ')}>
+      termasuk biaya {formatRp(g.extraTotal)}
+    </span>
+  );
   const supplierLabel = (g: { supplierName: string }) => g.supplierName.trim() || NO_SUPPLIER;
 
   // Kirim WA ke nomor WhatsApp TOKO (Pengaturan), seperti Closing HPP. Tautan PDF publik ditandatangani di server
@@ -204,7 +228,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
 
   const sendShoppingWa = (g: ShoppingGroup) => openWa(
     g.key, { date: g.date, supplierId: g.supplierId, supplierName: g.supplierName },
-    pdfUrl => buildShoppingWaMessage({ date: g.date, ...registeredOf(g), items: g.items, notes: g.notes }, { storeName: storeHeader.name, pdfUrl }),
+    pdfUrl => buildShoppingWaMessage({ date: g.date, ...registeredOf(g), items: g.items, notes: g.notes, ...waCosts(g) }, { storeName: storeHeader.name, pdfUrl }),
   );
 
   // WA gabungan satu tanggal: semua supplier dalam satu pesan.
@@ -212,19 +236,19 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     `day:${block.date}`, { date: block.date, allSuppliers: true },
     pdfUrl => buildShoppingWaDayMessage(
       block.date,
-      block.groups.map(g => ({ ...registeredOf(g), items: g.items, notes: g.notes })),
+      block.groups.map(g => ({ ...registeredOf(g), items: g.items, notes: g.notes, ...waCosts(g) })),
       { storeName: storeHeader.name, pdfUrl },
     ),
   );
 
   // ── Form buat daftar baru ──
   const openCreate = () => {
-    setFDate(todayISO()); setFSupplierId(''); setFSupplierName(''); setFNote('');
+    setFDate(todayISO()); setFSupplierId(''); setFSupplierName(''); setFNote(''); setFCosts([]);
     setRows([{ ...EMPTY_ROW }]);
     setShowCreate(true);
   };
   const openDetail = (g: ShoppingGroup) => {
-    setDDate(g.date); setDSupplierId(g.supplierId ?? ''); setDSupplierName(g.supplierName); setDNote(g.notes.join(' · '));
+    setDDate(g.date); setDSupplierId(g.supplierId ?? ''); setDSupplierName(g.supplierName); setDNote(g.notes.join(' · ')); setDCosts(costsToRows(g.plannedCosts));
     setRows([{ ...EMPTY_ROW }]);
     setItemWallets({}); setPDate(todayISO()); setPNote(g.notes.join(' · ')); setProcessResult(null);
     setDetailKey(g.key);
@@ -232,7 +256,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   const updateRow = (i: number, p: Partial<AddRow>) => setRows(prev => prev.map((r, idx) => idx === i ? { ...r, ...p } : r));
   const validRows = rows.filter(r => r.materialId && parseFloat(r.qty) > 0);
   const formTotal = validRows.reduce((t, r) => t + parseFloat(r.qty) * (parseFloat(r.price) || 0), 0);
-  const canSave = !!fDate && validRows.length > 0;
+  const fCostTotal = totalExtraCosts(rowsToCosts(fCosts));
+  const canSave = !!fDate && validRows.length > 0 && fCosts.every(c => !costRowProblem(c, null));
 
   // Nama toko yang sama dengan supplier terdaftar otomatis dianggap supplier itu (supaya tergabung).
   const resolveSupplier = (pickedId: string, typedName: string) => {
@@ -249,7 +274,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     try {
       const r = await fetch(`${API}/api/material-shopping`, {
         method: 'POST', headers,
-        body: JSON.stringify({ date: fDate, ...resolveSupplier(fSupplierId, fSupplierName), note: fNote, items: rowsPayload() }),
+        body: JSON.stringify({ date: fDate, ...resolveSupplier(fSupplierId, fSupplierName), note: fNote, items: rowsPayload(), extraCosts: rowsToCosts(fCosts) }),
       });
       const d = await r.json() as { error?: string };
       if (!r.ok) { toast.error(d.error ?? 'Gagal menyimpan daftar belanja.'); return; }
@@ -262,18 +287,20 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   // Simpan perubahan info daftar (tanggal/supplier/catatan) — kunci daftar ikut berubah, jadi
   // modal dipindahkan ke kunci baru supaya tetap terbuka.
   const saveInfo = async () => {
-    if (!detail || !dDate) return;
+    if (!detail || !dDate || dCosts.some(c => costRowProblem(c, null))) return;
     setSavingInfo(true);
     try {
       const sup = resolveSupplier(dSupplierId, dSupplierName);
       const r = await fetch(`${API}/api/material-shopping/group`, {
-        method: 'PUT', headers, body: JSON.stringify({ date: dDate, ...sup, note: dNote, ids: detail.pending.map(i => i.id) }),
+        method: 'PUT', headers, body: JSON.stringify({ date: dDate, ...sup, note: dNote, extraCosts: rowsToCosts(dCosts), ids: detail.pending.map(i => i.id) }),
       });
       const d = await r.json() as { error?: string };
       if (!r.ok) { toast.error(d.error ?? 'Gagal menyimpan info daftar.'); return; }
       toast.success('Info daftar belanja diperbarui.');
-      setDetailKey(`${dDate}|${sup.supplierId ? `id:${sup.supplierId}` : `n:${sup.supplierName.trim().toLowerCase()}`}`);
-      await load();
+      const newKey = `${dDate}|${sup.supplierId ? `id:${sup.supplierId}` : `n:${sup.supplierName.trim().toLowerCase()}`}`;
+      setDetailKey(newKey);
+      const costs = await load();
+      if (costs) setDCosts(costsToRows(costs[newKey])); // daftar tujuan bisa sudah punya rencana biaya (digabung server)
     } finally { setSavingInfo(false); }
   };
 
@@ -318,7 +345,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   const reopenGroup = async (g: ShoppingGroup) => {
     const doneItems = g.items.filter(i => i.status === 'done');
     if (!await confirm({
-      message: `Kembalikan ${doneItems.length} item ${supplierLabel(g)} ke Menunggu? Pembelian bahan baku yang terbentuk dari proses sebelumnya akan DIBATALKAN: stok, harga rata-rata, dan pengeluarannya dikembalikan. Setelah itu daftar bisa diedit dan diproses ulang.`,
+      message: `Kembalikan ${doneItems.length} item ${supplierLabel(g)} ke Menunggu? Pembelian bahan baku yang terbentuk dari proses sebelumnya akan DIBATALKAN: stok, harga rata-rata, dan pengeluarannya dikembalikan. Biaya tambahannya kembali jadi rencana. Setelah itu daftar bisa diedit dan diproses ulang.`,
       confirmLabel: 'Kembalikan', danger: true,
     })) return;
     setReopening(true);
@@ -328,7 +355,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
       if (!r.ok) { toast.error(d.error ?? 'Gagal mengembalikan ke Menunggu.'); return; }
       toast.success('Daftar dikembalikan ke Menunggu. Pembelian terkait sudah dibatalkan.');
       setProcessResult(null);
-      await load();
+      const costs = await load();
+      if (costs) setDCosts(costsToRows(costs[g.key]));
       onProcessed();
     } finally { setReopening(false); }
   };
@@ -340,7 +368,16 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
   // Total per dompet (satu dompet = satu pembelian) untuk ringkasan & cek saldo.
   const walletTotals = new Map<string, number>();
   detail?.checked.forEach(i => { const w = walletOf(i.id); if (w) walletTotals.set(w, (walletTotals.get(w) ?? 0) + i.qty * (i.price ?? 0)); });
-  const canProcess = !!detail && detail.checked.length > 0 && missingPrice.length === 0 && detail.checked.every(i => !!walletOf(i.id)) && !!pDate && !!detail.supplierName.trim();
+  // Item dari PO dipisah per PO (sama dengan pengelompokan di server).
+  const purchaseCount = new Set(detail?.checked.map(i => `${walletOf(i.id)}|${i.poId ?? ''}`)).size;
+  // Biaya tambahan ikut memotong dompet, tapi bukan bagian dari pembelian (tidak dihutang).
+  const processCosts = rowsToCosts(dCosts).map(c => ({ ...c, walletId: c.walletId || walletId }));
+  const costTotal = totalExtraCosts(processCosts);
+  const costWalletTotals = new Map<string, number>();
+  processCosts.forEach(c => { if (c.walletId) costWalletTotals.set(c.walletId, (costWalletTotals.get(c.walletId) ?? 0) + c.amount); });
+  const costsOk = dCosts.every(c => !costRowProblem(c, walletId));
+  const costsDirty = !!detail && !sameCosts(rowsToCosts(dCosts), detail.plannedCosts);
+  const canProcess = costsOk && !!detail && detail.checked.length > 0 && missingPrice.length === 0 && detail.checked.every(i => !!walletOf(i.id)) && !!pDate && !!detail.supplierName.trim();
 
   const submitProcess = async () => {
     if (!detail || !canProcess) return;
@@ -352,12 +389,12 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     try {
       const r = await fetch(`${API}/api/material-shopping/process`, {
         method: 'POST', headers,
-        body: JSON.stringify({ ids: detail.checked.map(i => i.id), items: detail.checked.map(i => ({ id: i.id, qty: i.qty, price: i.price })), supplierId: detail.supplierId, supplierName: detail.supplierName.trim(), date: pDate, walletId, itemWallets: Object.fromEntries(detail.checked.filter(i => itemWallets[i.id]).map(i => [i.id, itemWallets[i.id]])), paymentStatus, note: pNote }),
+        body: JSON.stringify({ ids: detail.checked.map(i => i.id), items: detail.checked.map(i => ({ id: i.id, qty: i.qty, price: i.price })), supplierId: detail.supplierId, supplierName: detail.supplierName.trim(), date: pDate, walletId, itemWallets: Object.fromEntries(detail.checked.filter(i => itemWallets[i.id]).map(i => [i.id, itemWallets[i.id]])), paymentStatus, note: pNote, extraCosts: processCosts }),
       });
       const d = await r.json() as { error?: string };
       if (!r.ok) { toast.error(d.error ?? 'Gagal memproses daftar belanja.'); return; }
-      toast.success(walletTotals.size > 1 ? `${detail.checked.length} item diproses jadi ${walletTotals.size} pembelian (per dompet).` : `${detail.checked.length} item diproses jadi pembelian bahan baku.`);
-      setItemWallets({});
+      toast.success(purchaseCount > 1 ? `${detail.checked.length} item diproses jadi ${purchaseCount} pembelian (per dompet / PO).` : `${detail.checked.length} item diproses jadi pembelian bahan baku.`);
+      setItemWallets({}); setDCosts([]);
       setProcessResult(summary);
       await load();
       onProcessed();
@@ -369,12 +406,13 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     ...b.groups.map(g => ({
       kind: 'row' as const, no: numberOf.get(b.date) ?? 0, date: formatDateLong(b.date), supplier: supplierLabel(g),
       items: g.items.map(i => `${i.materialName} (${formatQty(i.qty)} ${i.unit})`).join(', '),
-      count: g.items.length, bought: g.items.length - g.pending.length, total: g.total,
+      count: g.items.length, bought: g.items.length - g.pending.length, extra: g.extraTotal, total: g.grandTotal,
       status: STATUS_BADGE[g.status].label, wallet: walletLabel(g), note: g.notes.join(' · ') || '-',
     })),
-    { kind: 'subtotal' as const, no: 0, date: formatDateLong(b.date), supplier: 'TOTAL TANGGAL INI', items: '', count: b.itemCount, bought: 0, total: b.total, status: '', wallet: '', note: '' },
+    { kind: 'subtotal' as const, no: 0, date: formatDateLong(b.date), supplier: 'TOTAL TANGGAL INI', items: '', count: b.itemCount, bought: 0, extra: b.groups.reduce((t, g) => t + g.extraTotal, 0), total: b.total, status: '', wallet: '', note: '' },
   ]);
   const grandTotal = dateBlocks.reduce((t, b) => t + b.total, 0);
+  const grandExtra = dateBlocks.reduce((t, b) => t + b.groups.reduce((x, g) => x + g.extraTotal, 0), 0);
   const grandItems = dateBlocks.reduce((t, b) => t + b.itemCount, 0);
   const downloadBlob = (blob: Blob, name: string) => {
     const url = URL.createObjectURL(blob);
@@ -393,7 +431,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
       const COLS = [
         { header: 'No', key: 'no', width: 6 }, { header: 'Tanggal', key: 'date', width: 28 }, { header: 'Supplier', key: 'supplier', width: 24 },
         { header: 'Bahan Baku', key: 'items', width: 46 }, { header: 'Jml Item', key: 'count', width: 10 },
-        { header: 'Sudah Dibeli', key: 'bought', width: 13 }, { header: 'Perkiraan Total', key: 'total', width: 18 },
+        { header: 'Sudah Dibeli', key: 'bought', width: 13 }, { header: 'Biaya Tambahan', key: 'extra', width: 16 }, { header: 'Perkiraan Total', key: 'total', width: 18 },
         { header: 'Status', key: 'status', width: 16 }, { header: 'Dompet', key: 'wallet', width: 18 }, { header: 'Catatan', key: 'note', width: 28 },
       ];
       ws.columns = COLS.map(c => ({ key: c.key, width: c.width }));
@@ -421,7 +459,9 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
       ws.views = [{ state: 'frozen', ySplit: 3 }];
       let zebra = 0;
       exportRows().forEach(r => {
-        const row = ws.addRow({ no: r.kind === 'row' ? r.no : '', date: r.date, supplier: r.supplier, items: r.items, count: r.count, bought: r.kind === 'row' ? r.bought : '', total: r.total, status: r.status, wallet: r.wallet, note: r.note });
+        const row = ws.addRow({ no: r.kind === 'row' ? r.no : '', date: r.date, supplier: r.supplier, items: r.items, count: r.count, bought: r.kind === 'row' ? r.bought : '', extra: r.extra, total: r.total, status: r.status, wallet: r.wallet, note: r.note });
+        row.getCell('extra').numFmt = '"Rp"#,##0';
+        row.getCell('extra').alignment = { horizontal: 'right', vertical: 'middle' };
         row.getCell('total').numFmt = '"Rp"#,##0';
         row.getCell('total').alignment = { horizontal: 'right', vertical: 'middle' };
         row.getCell('items').alignment = { vertical: 'top', wrapText: true };
@@ -434,7 +474,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
         });
         if (!sub) zebra++;
       });
-      const total = ws.addRow({ date: 'TOTAL SEMUA', count: grandItems, total: grandTotal });
+      const total = ws.addRow({ date: 'TOTAL SEMUA', count: grandItems, extra: grandExtra, total: grandTotal });
+      total.getCell('extra').numFmt = '"Rp"#,##0';
       total.getCell('total').numFmt = '"Rp"#,##0';
       total.eachCell(cell => {
         cell.font = { bold: true };
@@ -488,8 +529,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
     if (dateBlocks.length === 0) { toast.error('Tidak ada daftar belanja untuk diexport.'); return; }
     setExportingPdf(true);
     try {
-      const rows = exportRows().map(r => [r.kind === 'row' ? r.no : '', r.date, r.supplier, r.items, r.kind === 'row' ? `${r.bought}/${r.count}` : `${r.count}`, formatRp(r.total), r.status, r.wallet, r.note]);
-      rows.push(['', 'TOTAL SEMUA', '', '', `${grandItems}`, formatRp(grandTotal), '', '', '']);
+      const rows = exportRows().map(r => [r.kind === 'row' ? r.no : '', r.date, r.supplier, r.items, r.kind === 'row' ? `${r.bought}/${r.count}` : `${r.count}`, formatRp(r.extra), formatRp(r.total), r.status, r.wallet, r.note]);
+      rows.push(['', 'TOTAL SEMUA', '', '', `${grandItems}`, formatRp(grandExtra), formatRp(grandTotal), '', '', '']);
       const blob = await pdf(
         <GenericTablePDF
           store={storeHeader}
@@ -501,12 +542,13 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               { header: 'No', width: '4%', align: 'center' },
               { header: 'Tanggal', width: '12%' },
               { header: 'Supplier', width: '12%' },
-              { header: 'Bahan Baku', width: '24%' },
-              { header: 'Dibeli', width: '7%', align: 'center' },
+              { header: 'Bahan Baku', width: '19%' },
+              { header: 'Dibeli', width: '6%', align: 'center' },
+              { header: 'Biaya', width: '9%', align: 'right' },
               { header: 'Perkiraan Total', width: '12%', align: 'right', bold: true },
               { header: 'Status', width: '8%', align: 'center' },
               { header: 'Dompet', width: '10%' },
-              { header: 'Catatan', width: '11%' },
+              { header: 'Catatan', width: '8%' },
             ],
             rows,
           }}
@@ -593,6 +635,11 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               <ViewToggle mode={view} onChange={setView} height={HEADER_BTN_H} />
             </>
           )}
+          <Tooltip label="Ambil dari PO">
+            <button aria-label="Ambil dari PO" onClick={() => setShowFromPo(true)} className="btn-ghost text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
+              <ClipboardList size={13} /> <span className="hidden sm:inline">Ambil dari PO</span>
+            </button>
+          </Tooltip>
           <button aria-label="Buat Daftar Belanja" onClick={openCreate} className="btn-primary text-xs flex-shrink-0" style={{ height: HEADER_BTN_H }}>
             <Plus size={13} /> <span className="hidden sm:inline">Buat Daftar Belanja</span>
           </button>
@@ -667,11 +714,11 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                       <tr key={g.key} onClick={() => openDetail(g)} className="cursor-pointer" style={{ borderBottom: '1px solid var(--border-2)', background: selected.has(g.key) ? 'var(--accent-bg)' : undefined }}>
                         <td className="pl-3 py-2.5"><SelectBox label="Pilih daftar ini" checked={selected.has(g.key)} onChange={() => toggleKey(g.key)} /></td>
                         <td className="px-3 py-2.5" style={{ color: 'var(--text-primary)' }}>
-                          <p className="font-semibold flex items-start gap-1.5"><span style={{ color: STATUS_DOT[g.status] }}>•</span> <span className="min-w-0 break-words">{supplierLabel(g)}</span></p>
+                          <p className="font-semibold flex items-start gap-1.5"><span style={{ color: STATUS_DOT[g.status] }}>•</span> <span className="min-w-0 break-words">{supplierLabel(g)} {poBadge(g)}</span></p>
                           {g.notes.length > 0 && <p className="text-[10.5px] truncate pl-3.5" style={{ color: 'var(--text-muted)' }}>{g.notes.join(' · ')}</p>}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{doneCount}/{g.items.length} dibeli</td>
-                        <td className="px-3 py-2.5 text-right font-semibold tabular whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{formatRp(g.total)}</td>
+                        <td className="px-3 py-2.5 text-right font-semibold tabular whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{formatRp(g.grandTotal)}{costNote(g)}</td>
                         <td className="px-3 py-2.5"><span className={`badge ${STATUS_BADGE[g.status].cls}`}>{STATUS_BADGE[g.status].label}</span></td>
                         <td className="px-3 py-2.5 break-words" style={{ color: 'var(--text-secondary)' }}>
                           {walletLabel(g)}{g.unpaid && <span className="block text-[10.5px]" style={{ color: 'var(--danger)' }}>Belum lunas</span>}
@@ -722,8 +769,9 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                             </div>
                             <span className={`badge ${STATUS_BADGE[g.status].cls} flex-shrink-0`}>{STATUS_BADGE[g.status].label}</span>
                           </div>
+                          {g.poNumbers.length > 0 && <div>{poBadge(g)}</div>}
                           <p className="text-xs break-words" style={{ color: 'var(--text-muted)' }}>{doneCount}/{g.items.length} item dibeli{g.walletIds.length > 0 ? ` · ${walletLabel(g)}${g.unpaid ? ' (belum lunas)' : ''}` : ''}</p>
-                          <p className="text-sm font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(g.total)}</p>
+                          <p className="text-sm font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(g.grandTotal)}{costNote(g)}</p>
                           <div className="flex flex-wrap items-center justify-end gap-1 pt-2" style={{ borderTop: '1px solid var(--border-2)' }} onClick={e => e.stopPropagation()}>
                             <div className="inline-flex flex-wrap justify-end items-center gap-1">
                             <Tooltip label={g.pending.length > 0 ? 'Buka, centang & edit' : 'Lihat'}>
@@ -831,7 +879,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               {processResult && (
                 <div className="p-3 rounded-xl space-y-1.5" style={{ background: 'var(--success-bg)', border: '1px solid var(--success)' }}>
                   <p className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--success)' }}>
-                    <Check size={15} /> {processResult.length > 1 ? `${processResult.length} pembelian berhasil dibuat` : 'Pembelian berhasil dibuat'}
+                    <Check size={15} /> Pembelian berhasil dibuat
                   </p>
                   {processResult.map(r => (
                     <div key={r.walletId} className="flex justify-between gap-3 text-xs">
@@ -868,8 +916,11 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                     <label style={fieldLabel}>Catatan</label>
                     <textarea rows={3} value={dNote} onChange={e => setDNote(e.target.value)} maxLength={200} placeholder="Catatan tambahan (opsional)" className="input" style={{ resize: 'vertical' }} />
                   </div>
-                  {(dDate !== detail.date || dSupplierId !== (detail.supplierId ?? '') || dSupplierName !== detail.supplierName || dNote !== detail.notes.join(' · ')) && (
-                    <button onClick={saveInfo} disabled={savingInfo || !dDate} className="btn-primary text-xs" style={{ height: 34 }}>
+                  <ExtraCostsEditor rows={dCosts} onChange={setDCosts} walletOptions={walletOptions} walletNames={walletNames}
+                    fallbackWallet={detail.checked.length > 0 ? walletId : null}
+                    hint="Dicatat sebagai Pengeluaran saat daftar diproses jadi pembelian. Tidak mengubah harga bahan baku maupun hutang supplier." />
+                  {(dDate !== detail.date || dSupplierId !== (detail.supplierId ?? '') || dSupplierName !== detail.supplierName || dNote !== detail.notes.join(' · ') || costsDirty) && (
+                    <button onClick={saveInfo} disabled={savingInfo || !dDate || dCosts.some(c => costRowProblem(c, null))} className="btn-primary text-xs" style={{ height: 34 }}>
                       {savingInfo ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Simpan Info
                     </button>
                   )}
@@ -890,7 +941,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                 </div>
                 {detail.items.map(i => i.status === 'done' ? (
                   <div key={i.id} className="px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-xs" style={{ border: '1px solid var(--border-2)', background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
-                    <span className="flex items-center gap-2 min-w-0 break-words"><Check size={13} className="flex-shrink-0" style={{ color: 'var(--success)' }} /> {i.materialName} · {formatQty(i.qty)} {i.unit}</span>
+                    <span className="flex items-center gap-2 min-w-0 break-words"><Check size={13} className="flex-shrink-0" style={{ color: 'var(--success)' }} /> {i.materialName} · {formatQty(i.qty)} {i.unit}{i.poNumber ? ` · ${i.poNumber}` : ''}</span>
                     <span className="tabular flex-shrink-0">{formatRp(i.qty * (i.price ?? 0))}</span>
                   </div>
                 ) : (
@@ -904,7 +955,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                     </button>
                     <div className="flex-1 min-w-0 order-2">
                       <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)', textDecoration: i.checked ? 'line-through' : 'none' }}>{i.materialName}</p>
-                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Satuan: {i.unit}</p>
+                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Satuan: {i.unit}{i.poNumber ? ` · dari ${i.poNumber}` : ''}</p>
                     </div>
                     <div className="order-3 md:order-5 flex-shrink-0">
                       <Tooltip label="Hapus dari daftar">
@@ -934,6 +985,18 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                 ))}
               </div>
 
+              {detail.paidCosts.length > 0 && (
+                <div className="px-3 py-2.5 rounded-xl space-y-1 text-xs" style={{ border: '1px solid var(--border-2)', background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+                  <p className="font-bold">Biaya tambahan yang sudah dicatat di Pengeluaran</p>
+                  {detail.paidCosts.map((c, ci) => (
+                    <div key={ci} className="flex justify-between gap-3">
+                      <span className="min-w-0 break-words">{costName(c)} · {walletNames[c.walletId] ?? 'Dompet dihapus'}</span>
+                      <span className="tabular flex-shrink-0">{formatRp(c.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* Tambah item ke daftar ini */}
               {detail.pending.length > 0 && (
               <div className="p-3 rounded-xl space-y-3" style={{ border: '1px dashed var(--border)' }}>
@@ -948,7 +1011,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               {/* Pembayaran — muncul setelah ada item yang dicentang, jadi tidak perlu modal kedua */}
               {detail.checked.length > 0 && (
                 <div className="p-3 rounded-xl space-y-3" style={{ border: '1px solid var(--accent)', background: 'var(--surface)' }}>
-                  <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>Pembayaran — {detail.checked.length} item dicentang · {formatRp(checkedTotal)}</p>
+                  <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>Pembayaran — {detail.checked.length} item dicentang · {formatRp(checkedTotal)}{costTotal > 0 ? ` + biaya ${formatRp(costTotal)}` : ''}</p>
                   {missingPrice.length > 0 && (
                     <p className="text-xs" style={{ color: 'var(--danger)' }}>Isi harga sebenarnya untuk: {missingPrice.map(i => i.materialName).join(', ')}.</p>
                   )}
@@ -968,13 +1031,22 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                   </div>
                   {walletTotals.size > 0 && (
                     <div className="rounded-xl p-3 text-xs space-y-1.5" style={{ background: 'var(--accent-bg)' }}>
-                      <p className="font-bold" style={{ color: 'var(--text-primary)' }}>Ringkasan per dompet — {walletTotals.size} pembelian akan dibuat</p>
+                      <p className="font-bold" style={{ color: 'var(--text-primary)' }}>Ringkasan per dompet — {purchaseCount} pembelian akan dibuat</p>
                       {[...walletTotals.entries()].map(([w, total]) => (
                         <div key={w} className="flex justify-between gap-3">
                           <span className="min-w-0 break-words" style={{ color: 'var(--text-secondary)' }}>{walletNames[w] ?? 'Dompet'} <span style={{ color: 'var(--text-muted)' }}>(saldo {formatRp(walletBalances[w] ?? 0)})</span></span>
-                          <span className="font-bold tabular" style={{ color: paymentStatus === 'lunas' && total > (walletBalances[w] ?? 0) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
+                          <span className="font-bold tabular" style={{ color: (paymentStatus === 'lunas' ? total : 0) + (costWalletTotals.get(w) ?? 0) > (walletBalances[w] ?? 0) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
                         </div>
                       ))}
+                      {[...costWalletTotals.entries()].map(([w, total]) => (
+                        <div key={`c-${w}`} className="flex justify-between gap-3">
+                          <span className="min-w-0 break-words" style={{ color: 'var(--text-secondary)' }}>Biaya tambahan · {walletNames[w] ?? 'Dompet'}</span>
+                          <span className="font-bold tabular" style={{ color: total + (paymentStatus === 'lunas' ? walletTotals.get(w) ?? 0 : 0) > (walletBalances[w] ?? 0) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
+                        </div>
+                      ))}
+                      {costTotal > 0 && paymentStatus === 'belum_lunas' && (
+                        <p style={{ color: 'var(--text-muted)' }}>Biaya tambahan langsung memotong dompet walau pembelian Belum Lunas.</p>
+                      )}
                     </div>
                   )}
                   <div>
@@ -996,8 +1068,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
               )}
 
               <div className="flex items-center justify-between px-4 py-3 rounded-xl" style={{ background: 'var(--accent-bg)' }}>
-                <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Total Daftar</span>
-                <span className="text-lg font-extrabold tabular" style={{ color: 'var(--text-primary)' }}>{formatRp(detail.total)}</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Total Daftar{totalExtraCosts(detail.paidCosts) + costTotal > 0 ? ' (termasuk biaya)' : ''}</span>
+                <span className="text-lg font-extrabold tabular" style={{ color: 'var(--text-primary)' }}>{formatRp(detail.total + totalExtraCosts(detail.paidCosts) + costTotal)}</span>
               </div>
             </div>
           </div>
@@ -1015,6 +1087,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
           </div>
         </Modal>
       )}
+
+      {showFromPo && <ShoppingFromPoDialog creds={creds} today={todayISO()} onClose={() => setShowFromPo(false)} onDone={() => { setShowFromPo(false); void load(); }} />}
 
       {/* Buat daftar belanja baru */}
       {showCreate && (
@@ -1054,6 +1128,9 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
 
               {rowsEditor}
 
+              <ExtraCostsEditor rows={fCosts} onChange={setFCosts} walletOptions={walletOptions} walletNames={walletNames} fallbackWallet={null}
+                hint="Rencana biaya, belum memotong dompet. Dicatat sebagai Pengeluaran saat daftar diproses jadi pembelian." />
+
               <div>
                 <label style={fieldLabel}>Catatan</label>
                 <textarea rows={3} value={fNote} onChange={e => setFNote(e.target.value)} maxLength={200} placeholder="Catatan tambahan (opsional)" className="input" style={{ resize: 'vertical' }} />
@@ -1064,8 +1141,8 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                 <span className="text-lg font-extrabold tabular" style={{ color: 'var(--text-primary)' }}>{validRows.length} item</span>
               </div>
               <div className="flex items-center justify-between px-4 py-3 rounded-xl" style={{ background: 'var(--accent-bg)' }}>
-                <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Perkiraan Total</span>
-                <span className="text-lg font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(formTotal)}</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Perkiraan Total{fCostTotal > 0 ? ' (termasuk biaya)' : ''}</span>
+                <span className="text-lg font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(formTotal + fCostTotal)}</span>
               </div>
             </div>
           </div>

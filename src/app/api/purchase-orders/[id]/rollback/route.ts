@@ -4,6 +4,7 @@ import { getSql } from '@/lib/db';
 import { requirePermission, hasPermission, forbidden } from '@/lib/rbac';
 import { logHistory } from '@/lib/history';
 import { rowToPo, type PoRow } from '@/lib/purchase-orders-pg';
+import { assertPoNotInShoppingTx } from '@/lib/shopping-from-po';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       `;
       if (approved > 0) throw new Error('PO ini sudah punya GR yang di-approve. Rollback GR-nya dulu.');
       if (draft > 0) throw new Error('PO ini masih punya GR draft. Hapus atau batalkan GR draft-nya dulu.');
+      await assertPoNotInShoppingTx(pgTx, id);
       await pgTx`update purchase_orders set status = 'draft', sent_at = null, approved_by = null, approved_at = null, updated_at = now() where id = ${id}`;
       return rowToPo(row);
     });

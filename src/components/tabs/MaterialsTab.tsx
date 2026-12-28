@@ -33,6 +33,8 @@ import MaterialShoppingPanel from '@/components/tabs/MaterialShoppingPanel';
 import EmptyAddCard from '@/components/EmptyAddCard';
 import { DateInput } from '@/components/DateTimeInput';
 import SupplierPayablesPanel from '@/components/tabs/SupplierPayablesPanel';
+import ExtraCostsEditor from '@/components/ExtraCostsEditor';
+import { costName, costRowProblem, costsToRows, rowsToCosts, totalExtraCosts, type CostRow, type PurchaseExtraCost } from '@/lib/purchase-extra-costs';
 import PurchasePaymentDialog, { type PayTarget } from '@/components/tabs/PurchasePaymentDialog';
 import PayablesAlertBanner from '@/components/PayablesAlertBanner';
 import { formatDueDate } from '@/lib/receivable';
@@ -122,6 +124,14 @@ interface Purchase {
   // Hutang supplier: paymentState diturunkan server (belum_lunas / sebagian / lunas; null bila dibatalkan).
   dueDate?: string | null; paidAmount?: number; remaining?: number; paymentState?: PaymentState | null;
   source?: 'manual' | 'po'; grId?: string | null; poNumber?: string | null; grNumber?: string | null;
+  extraCosts?: PurchaseExtraCost[]; // biaya admin/lain-lain: pengeluaran terpisah, tidak termasuk `total`
+}
+const costsText = (p: Pick<Purchase, 'extraCosts'>) => (p.extraCosts ?? []).map(c => `${costName(c)} ${formatRp(c.amount)}`).join(' · ');
+// Baris kecil di bawah Total pada daftar Pembelian.
+function PurchaseCostNote({ p, className = '' }: { p: Purchase; className?: string }) {
+  const total = totalExtraCosts(p.extraCosts ?? []);
+  if (total <= 0) return null;
+  return <span className={`block text-[11px] font-normal tabular ${className}`} style={{ color: 'var(--danger)', textDecoration: p.voided ? 'line-through' : undefined }} title={costsText(p)}>+ biaya {formatRp(total)}</span>;
 }
 
 // Detail satu pembelian (dibuka lewat tombol ikon "Lihat Detail", seperti Pesanan / PO / GR).
@@ -139,7 +149,7 @@ function PurchaseDetail({ p }: { p: Purchase }) {
         {field('Tanggal', p.date ? formatDateDisplay(p.date) : formatDate(p.createdAt?.seconds))}
         {field('Status', p.voided ? 'Dibatalkan' : paymentLabel(p))}
         {field('Total', formatRp(p.total))}
-        {p.grId && field('Ref. PO / GR', [p.poNumber, p.grNumber].filter(Boolean).join(' · '))}
+        {(p.grId || p.poNumber) && field('Ref. PO / GR', [p.poNumber, p.grNumber].filter(Boolean).join(' · '))}
         {p.paymentStatus === 'belum_lunas' && !p.voided && field('Sisa', formatRp(p.remaining ?? p.total))}
         {p.paymentStatus === 'belum_lunas' && !p.voided && field('Jatuh Tempo', p.dueDate ? formatDueDate(p.dueDate) : '')}
         {p.note && field('Catatan', p.note, true)}
@@ -169,6 +179,18 @@ function PurchaseDetail({ p }: { p: Purchase }) {
               <td colSpan={5} className="px-3 py-2 font-bold">Total</td>
               <td className="px-3 py-2 text-right tabular font-bold whitespace-nowrap">{formatRp(p.total)}</td>
             </tr>
+            {(p.extraCosts ?? []).map((c, i) => (
+              <tr key={`cost-${i}`} style={{ borderTop: '1px solid var(--border-2)' }}>
+                <td colSpan={5} className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{costName(c)} <span style={{ color: 'var(--text-muted)' }}>(biaya tambahan{p.voided ? ', dibatalkan' : ''})</span></td>
+                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{formatRp(c.amount)}</td>
+              </tr>
+            ))}
+            {(p.extraCosts?.length ?? 0) > 0 && (
+              <tr style={{ borderTop: '1px solid var(--border-2)' }}>
+                <td colSpan={5} className="px-3 py-2 font-bold">Total + Biaya</td>
+                <td className="px-3 py-2 text-right tabular font-bold whitespace-nowrap">{formatRp(p.total + totalExtraCosts(p.extraCosts ?? []))}</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -718,6 +740,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
   const [purchasePaymentStatus, setPurchasePaymentStatus] = useState<'lunas' | 'belum_lunas'>('lunas');
   const [purchaseWalletId, setPurchaseWalletId] = useState('');
   const [purchaseDueDate, setPurchaseDueDate] = useState('');
+  const [purchaseCosts, setPurchaseCosts] = useState<CostRow[]>([]);
   const [payTarget, setPayTarget] = useState<PayTarget | null>(null);
   const [payablesKey, setPayablesKey] = useState(0);
   const [submittingPurchase, setSubmittingPurchase] = useState(false);
@@ -728,7 +751,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
 
   const resetPurchaseForm = () => {
     setEditingPurchase(null); setSupplierId(''); setSupplierName(''); setPurchaseDate(todayISO());
-    setRows([{ ...EMPTY_ROW }]); setPurchaseNote(''); setPurchasePaymentStatus('lunas'); setPurchaseWalletId(''); setPurchaseDueDate('');
+    setRows([{ ...EMPTY_ROW }]); setPurchaseNote(''); setPurchasePaymentStatus('lunas'); setPurchaseWalletId(''); setPurchaseDueDate(''); setPurchaseCosts([]);
   };
   const openCreatePurchase = () => { resetPurchaseForm(); setShowPurchaseForm(true); };
   const openEditPurchase = (p: Purchase) => {
@@ -743,6 +766,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
     setPurchasePaymentStatus(p.paymentStatus === 'belum_lunas' ? 'belum_lunas' : 'lunas');
     setPurchaseWalletId(p.walletId ?? '');
     setPurchaseDueDate(p.dueDate ?? '');
+    setPurchaseCosts(costsToRows(p.extraCosts));
     setShowPurchaseForm(true);
   };
   const closePurchaseForm = () => { setShowPurchaseForm(false); resetPurchaseForm(); };
@@ -754,7 +778,8 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
   const purchaseTotal = rows.reduce((s, r) => s + (parseFloat(r.qty) || 0) * (parseFloat(r.price) || 0), 0);
   // Pembelian yang sudah dicicil: status bayar & barang dikunci server (lihat PUT /api/material-purchases/[id]).
   const hasPaymentsLock = !!editingPurchase && (editingPurchase.paidAmount ?? 0) > 0;
-  const canSubmitPurchase = supplierName.trim() !== '' && !!purchaseDate && !!purchaseWalletId
+  const purchaseCostTotal = totalExtraCosts(rowsToCosts(purchaseCosts));
+  const canSubmitPurchase = purchaseCosts.every(c => !costRowProblem(c, purchaseWalletId)) && supplierName.trim() !== '' && !!purchaseDate && !!purchaseWalletId
     && rows.some(r => r.materialId && (parseFloat(r.qty) || 0) > 0);
 
   const submitPurchase = async () => {
@@ -771,6 +796,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
         supplierId: supplierId || undefined, supplierName: supplierName.trim(), date: purchaseDate, items, note: purchaseNote,
         paymentStatus: purchasePaymentStatus, walletId: purchaseWalletId,
         dueDate: purchasePaymentStatus === 'belum_lunas' && purchaseDueDate ? purchaseDueDate : null,
+        extraCosts: rowsToCosts(purchaseCosts),
       };
       const res = editingPurchase
         ? await fetch(`${API}/api/material-purchases/${editingPurchase.id}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
@@ -829,6 +855,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
     supplierName: p.supplierName,
     items: p.items.map(it => ({ materialName: it.materialName, unit: it.unit, qty: it.qty, price: it.price, subtotal: it.subtotal })),
     total: p.total,
+    extraCosts: (p.extraCosts ?? []).map(c => ({ name: costName(c), amount: c.amount })),
     paymentStatus: p.paymentStatus,
     walletName: p.walletId ? walletNameById.get(p.walletId) : undefined,
     note: p.note,
@@ -873,7 +900,7 @@ Tanggal  : ${p.date ? formatDateDisplay(p.date) : formatDate(p.createdAt?.second
 ${SEP}
 ${itemLines}
 ${SEP}
-*Total : ${formatRp(p.total)}*
+*Total : ${formatRp(p.total)}*${(p.extraCosts ?? []).map(c => `\n${costName(c)} : ${formatRp(c.amount)}`).join('')}
 Status : *${paymentLabel(p).toUpperCase()}*
 ${SEP}
 
@@ -1113,6 +1140,7 @@ ${pdfUrl}`.trim();
         { header: 'Supplier',  key: 'supplier', width: 22 },
         { header: 'Bahan Baku Dibeli', key: 'items', width: 40 },
         { header: 'Total',     key: 'total',    width: 16 },
+        { header: 'Biaya Tambahan', key: 'extra', width: 16 },
         { header: 'Status Bayar', key: 'payment', width: 14 },
         { header: 'Status',    key: 'status',   width: 12 },
         { header: 'Catatan',   key: 'note',     width: 28 },
@@ -1161,6 +1189,7 @@ ${pdfUrl}`.trim();
           supplier: p.supplierName || 'Tanpa nama',
           items: p.items.map(it => `${it.materialName} (${it.qty} ${it.unit})`).join(', '),
           total: p.total,
+          extra: totalExtraCosts(p.extraCosts ?? []),
           payment: paymentLabel(p),
           status: p.voided ? 'Dibatalkan' : 'Aktif',
           note: p.note || '-',
@@ -1179,6 +1208,8 @@ ${pdfUrl}`.trim();
         row.getCell('no').alignment    = { horizontal: 'center', vertical: 'middle' };
         row.getCell('total').numFmt    = '"Rp"#,##0';
         row.getCell('total').alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell('extra').numFmt    = '"Rp"#,##0';
+        row.getCell('extra').alignment = { horizontal: 'right', vertical: 'middle' };
         row.getCell('payment').alignment = { horizontal: 'center', vertical: 'middle' };
         row.getCell('status').alignment  = { horizontal: 'center', vertical: 'middle' };
         row.getCell('items').alignment   = { horizontal: 'left', vertical: 'top', wrapText: true };
@@ -1233,11 +1264,12 @@ ${pdfUrl}`.trim();
               { header: 'No', width: '4%', align: 'center' },
               { header: 'Tanggal', width: '10%' },
               { header: 'Supplier', width: '14%' },
-              { header: 'Bahan Dibeli', width: '27%' },
+              { header: 'Bahan Dibeli', width: '22%' },
               { header: 'Total', width: '12%', align: 'right', bold: true },
+              { header: 'Biaya', width: '9%', align: 'right' },
               { header: 'Bayar', width: '9%', align: 'center' },
               { header: 'Status', width: '9%', align: 'center' },
-              { header: 'Catatan', width: '15%' },
+              { header: 'Catatan', width: '11%' },
             ],
             rows: rows.map((p, i) => [
               i + 1,
@@ -1245,6 +1277,7 @@ ${pdfUrl}`.trim();
               p.supplierName || 'Tanpa nama',
               p.items.map(it => `${it.materialName} (${it.qty} ${it.unit})`).join(', '),
               formatRp(p.total),
+              formatRp(totalExtraCosts(p.extraCosts ?? [])),
               paymentLabel(p),
               p.voided ? 'Dibatalkan' : 'Aktif',
               p.note || '-',
@@ -1385,6 +1418,7 @@ ${pdfUrl}`.trim();
           </div>
           <div className="flex items-center gap-1 min-w-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
             <span className="truncate min-w-0">{dateText}</span>
+            {!p.grId && p.poNumber && <span className="badge badge-blue text-[10px] flex-shrink-0" title="Dibeli lewat Daftar Belanja, dihitung sebagai penerimaan PO">belanja {p.poNumber}</span>}
             {p.grId && <span className="badge badge-blue text-[10px] flex-shrink-0" title="Pembelian ini dibuat dari Penerimaan Barang — ubah/batalkan lewat menu Penerimaan (GR)">dari {p.poNumber ?? 'PO'} · {p.grNumber ?? 'GR'}</span>}
           </div>
           {debt && <div className="truncate text-[11px]" style={{ color: 'var(--text-secondary)' }} title={debt}>{debt}</div>}
@@ -1393,7 +1427,7 @@ ${pdfUrl}`.trim();
         </div>
       );
     } },
-    { key: 'total', header: 'Total', width: '96px', align: 'right', cell: p => <span className="font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(p.total)}</span> },
+    { key: 'total', header: 'Total', width: '96px', align: 'right', cell: p => <div><span className="font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(p.total)}</span><PurchaseCostNote p={p} /></div> },
     { key: 'act', srLabel: 'Aksi', width: '200px', cell: p => (
       <div className="flex flex-wrap items-center justify-end gap-1 py-1 max-w-full">
         {!p.voided && (
@@ -1751,7 +1785,7 @@ ${pdfUrl}`.trim();
             walletOptions={walletOptions}
             walletBalances={walletBalances}
             walletNames={Object.fromEntries(wallets.map(w => [w.id, w.name]))}
-            onProcessed={() => { loadMaterials(); loadPurchases(); refetchBalances(); }}
+            onProcessed={() => { loadMaterials(); loadPurchases(); refetchBalances(); bumpData('procurement', 'materials-tab'); bumpData('wallets', 'materials-tab'); }}
           />
         )}
 
@@ -1874,10 +1908,11 @@ ${pdfUrl}`.trim();
                                       <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)', textDecoration: p.voided ? 'line-through' : undefined }}>{p.supplierName || 'Tanpa nama'}</p>
                                       {p.voided && <span className="badge badge-gray flex-shrink-0">Dibatalkan</span>}
                                       {!p.voided && p.paymentStatus === 'belum_lunas' && <span className={`badge ${p.paymentState === 'sebagian' ? 'badge-blue' : 'badge-amber'} flex-shrink-0`}>{PAYMENT_STATE_LABEL[p.paymentState ?? 'belum_lunas']}</span>}
+                                      {!p.grId && p.poNumber && <span className="badge badge-blue flex-shrink-0">belanja {p.poNumber}</span>}
                                       {p.grId && <span className="badge badge-blue flex-shrink-0" title="Pembelian ini dibuat dari Penerimaan Barang — ubah/batalkan lewat menu Penerimaan (GR)">dari {p.poNumber ?? 'PO'} · {p.grNumber ?? 'GR'}</span>}
                                     </div>
                                     <div className="flex items-center gap-2 flex-shrink-0">
-                                      <span className="text-sm font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(p.total)}</span>
+                                      <span className="text-sm font-bold tabular" style={{ color: 'var(--success)' }}>{formatRp(p.total)}<PurchaseCostNote p={p} /></span>
                                       {!p.voided && (
                                         <>
                                           {p.paymentStatus === 'belum_lunas' && canEdit && (
@@ -1975,13 +2010,14 @@ ${pdfUrl}`.trim();
                                 </div>
                                 {p.voided && <div className="text-center mt-1"><span className="badge badge-gray">Dibatalkan</span></div>}
                                 {!p.voided && p.paymentStatus === 'belum_lunas' && <div className="text-center mt-1"><span className={`badge ${p.paymentState === 'sebagian' ? 'badge-blue' : 'badge-amber'}`}>{PAYMENT_STATE_LABEL[p.paymentState ?? 'belum_lunas']}</span></div>}
+                                {!p.grId && p.poNumber && <div className="text-center mt-1"><span className="badge badge-blue">belanja {p.poNumber}</span></div>}
                                 {p.grId && <div className="text-center mt-1"><span className="badge badge-blue">dari {p.poNumber ?? 'PO'} · {p.grNumber ?? 'GR'}</span></div>}
                                 <p className="text-xs text-center mt-1" style={{ color: 'var(--text-muted)' }}>{p.date ? formatDateDisplay(p.date) : formatDate(p.createdAt?.seconds)}</p>
                                 {debtInfo(p, true)}
                                 <p className="text-xs text-center mt-1.5" style={{ color: 'var(--text-secondary)' }}>
                                   {p.items.map(it => `${it.materialName} (${it.qty} ${it.unit})`).join(', ')}
                                 </p>
-                                <p className="text-base font-extrabold tabular text-center mt-2" style={{ color: 'var(--success)' }}>{formatRp(p.total)}</p>
+                                <p className="text-base font-extrabold tabular text-center mt-2" style={{ color: 'var(--success)' }}>{formatRp(p.total)}<PurchaseCostNote p={p} /></p>
                               </div>
                               <div className="flex items-center justify-center gap-1 px-4 py-2" style={{ borderTop: '1px solid var(--border-2)' }}>
                                 {!p.voided && (
@@ -2327,6 +2363,10 @@ ${pdfUrl}`.trim();
                 )}
               </div>
 
+              <ExtraCostsEditor rows={purchaseCosts} onChange={setPurchaseCosts} walletOptions={walletOptions} walletNames={Object.fromEntries(walletNameById)}
+                fallbackWallet={purchaseWalletId}
+                hint="Dicatat sebagai Pengeluaran terpisah. Tidak mengubah harga rata-rata bahan baku maupun hutang supplier." />
+
               <div>
                 <label style={fieldLabel}>Status Pembayaran</label>
                 <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)', opacity: hasPaymentsLock ? 0.6 : 1 }}>
@@ -2361,6 +2401,17 @@ ${pdfUrl}`.trim();
                 <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Total Pembelian</span>
                 <span className="text-lg font-extrabold tabular" style={{ color: 'var(--accent)' }}>{formatRp(purchaseTotal)}</span>
               </div>
+              {purchaseCostTotal > 0 && (
+                <div className="px-4 py-3 rounded-xl" style={{ background: 'var(--danger-bg)' }}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Biaya Tambahan (Pengeluaran)</span>
+                    <span className="text-lg font-extrabold tabular" style={{ color: 'var(--danger)' }}>{formatRp(purchaseCostTotal)}</span>
+                  </div>
+                  <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Total uang keluar {formatRp(purchaseTotal + purchaseCostTotal)}.{purchasePaymentStatus === 'belum_lunas' ? ' Biaya ini langsung memotong dompet, tidak ikut dihutang.' : ''}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
           <div className="modal-footer">

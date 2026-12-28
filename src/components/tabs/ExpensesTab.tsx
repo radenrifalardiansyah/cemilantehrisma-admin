@@ -117,6 +117,7 @@ interface Expense {
 
 const SOURCE_LOCK_MESSAGE: Record<string, string> = {
   'material-purchase': 'Entri ini otomatis dari Pembelian Bahan Baku — edit atau hapus dari menu Bahan Baku > Pembelian.',
+  'material-purchase-cost': 'Entri ini otomatis dari biaya tambahan Pembelian Bahan Baku — edit atau hapus dari menu Bahan Baku > Pembelian.',
   'consignment-shipment': 'Entri ini otomatis dari biaya tambahan Mitra > Kirim Stok — edit atau hapus dari pengiriman tersebut.',
 };
 

@@ -1,5 +1,6 @@
 import { parseJsonb } from '@/lib/db';
 import { toTimestamp } from '@/lib/orders-pg';
+import type { getSql } from '@/lib/db';
 import type { PgTx } from '@/lib/doc-number';
 import { GR_CONDITIONS, type GrCondition } from '@/lib/gr-conditions';
 
@@ -72,10 +73,29 @@ export function rowToGr(r: GrRow, opts?: { includeToken?: boolean }) {
   };
 }
 
-// Qty yang sudah diterima per bahan untuk satu PO — hanya GR berstatus approved yang dihitung.
-export async function receivedByMaterial(pgTx: PgTx, poId: string, excludeGrId?: string): Promise<Map<string, number>> {
+// Qty yang sudah diterima per bahan untuk SEMUA PO (progres di daftar PO & "Ambil dari PO"), rumus sama dengan receivedByMaterial.
+export async function loadReceivedByPo(sql: ReturnType<typeof getSql>): Promise<Map<string, Record<string, number>>> {
+  const rows = await sql<{ po_id: string; items: unknown }[]>`
+    select po_id, items from goods_receipts where status = 'approved'
+    union all
+    select po_id, items from material_purchases where po_id is not null and gr_id is null and not voided
+  `;
+  const out = new Map<string, Record<string, number>>();
+  for (const r of rows) {
+    const acc = out.get(r.po_id) ?? {};
+    for (const it of (parseJsonb(r.items as string | PoItem[] | null) as PoItem[] | null) ?? []) acc[it.materialId] = (acc[it.materialId] ?? 0) + it.qty;
+    out.set(r.po_id, acc);
+  }
+  return out;
+}
+
+// Qty yang sudah diterima per bahan untuk satu PO: GR berstatus approved + pembelian langsung dari Daftar Belanja
+// (po_id terisi tanpa gr_id; pembelian milik GR tidak dihitung lagi supaya tidak dobel).
+export async function receivedByMaterial(pgTx: PgTx, poId: string, excludeGrId?: string, excludePurchaseId?: string): Promise<Map<string, number>> {
   const rows = await pgTx<{ items: unknown }[]>`
     select items from goods_receipts where po_id = ${poId} and status = 'approved' and id != ${excludeGrId ?? ''}
+    union all
+    select items from material_purchases where po_id = ${poId} and gr_id is null and not voided and id != ${excludePurchaseId ?? ''}
   `;
   const received = new Map<string, number>();
   for (const r of rows) {
@@ -86,7 +106,7 @@ export async function receivedByMaterial(pgTx: PgTx, poId: string, excludeGrId?:
   return received;
 }
 
-// Hitung ulang status PO dari GR yang approved: diterima (semua item terpenuhi) / diterima_sebagian /
+// Hitung ulang status PO dari yang sudah diterima (GR approved / belanja langsung): diterima (semua item terpenuhi) / diterima_sebagian /
 // kembali ke terkirim (sudah pernah dikirim) / disetujui (belum dikirim) / draft. PO yang `batal` tidak disentuh.
 // Dipanggil setelah approve & pembatalan GR, di dalam transaksi yang sama.
 export async function recalcPoStatus(pgTx: PgTx, poId: string): Promise<PoStatus> {

@@ -13,6 +13,10 @@ import { wibDateKey } from '@/lib/date';
 import { isValidDueDate } from '@/lib/receivable';
 import { parseDueDate } from '@/lib/payables-core';
 import { removePurchasePaymentsTx } from '@/lib/purchase-payments';
+import { normalizePurchaseCosts, sameCosts } from '@/lib/purchase-extra-costs';
+import { receivedByMaterial, recalcPoStatus, type PoRow } from '@/lib/purchase-orders-pg';
+import { assertWithinPo, parsePoItems } from '@/lib/shopping-from-po';
+import { replacePurchaseCostExpensesTx } from '@/lib/purchase-extra-costs-pg';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -38,6 +42,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const data = await req.json() as {
     supplierId?: string; supplierName: string; date?: string; note?: string;
     items: PurchaseItem[]; paymentStatus?: 'lunas' | 'belum_lunas'; walletId?: string | null; dueDate?: string | null;
+    extraCosts?: unknown; // tidak dikirim = biaya tambahan lama dipertahankan
   };
   const newItems = data.items ?? [];
   if (newItems.length === 0) return Response.json({ error: 'Minimal 1 bahan baku.' }, { status: 400 });
@@ -47,6 +52,8 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const date = data.date || wibDateKey(new Date());
   const dueParsed = parseDueDate(data.dueDate);
   if (dueParsed && 'error' in dueParsed) return Response.json({ error: dueParsed.error }, { status: 400 });
+  const extra = data.extraCosts === undefined ? null : normalizePurchaseCosts(data.extraCosts, data.walletId);
+  if (extra && 'error' in extra) return Response.json({ error: extra.error }, { status: 400 });
 
   const db = getDb();
   const sql = getSql();
@@ -73,6 +80,13 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       const hasPayments = paymentCount > 0;
       if (hasPayments && itemsChanged) throw new Error('Pembelian ini sudah punya pembayaran/cicilan — barang & harga tidak bisa diubah. Batalkan pembayarannya dulu lewat tombol Riwayat pembayaran di daftar Pembelian atau di Hutang Supplier.');
       const effectiveStatus = hasPayments ? purchase.paymentStatus : newPaymentStatus;
+
+      // Belanja langsung dari PO (tanpa GR): barang yang diubah tetap tidak boleh melebihi sisa PO.
+      const directPoId = row.po_id ?? null;
+      if (directPoId && itemsChanged) {
+        const [po] = await pgTx<PoRow[]>`select * from purchase_orders where id = ${directPoId} for update`;
+        if (po) assertWithinPo(po.po_number, parsePoItems(po.items), await receivedByMaterial(pgTx, directPoId, undefined, id), newItems);
+      }
 
       let itemsWithSubtotal = oldItems.map(it => ({ ...it, subtotal: it.qty * it.price }));
       let total = purchase.total;
@@ -150,7 +164,20 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       // Dompet dikunci bila sudah ada cicilan (dompet bayar tiap cicilan dipilih saat membayar; ini hanya default).
       const walletId = hasPayments ? (purchase.walletId ?? null) : (data.walletId !== undefined ? data.walletId : (purchase.walletId ?? null));
 
-      if (!hasPayments) await guardWalletBalances(pgTx, [purchase.walletId ?? null, walletId], async () => {
+      // Biaya tambahan boleh diubah walau sudah ada cicilan (bukan bagian hutang). Pengeluarannya selalu ditulis ulang
+      // supaya tanggal & nama supplier ikut benar. Satu cek saldo untuk semuanya: yang dinilai hasil akhir tiap dompet.
+      const extraCosts = extra ? extra.costs : purchase.extraCosts;
+      const hasCosts = extraCosts.length > 0 || purchase.extraCosts.length > 0;
+      const guardedWallets = [
+        ...(hasPayments ? [] : [purchase.walletId ?? null, walletId]),
+        ...[...purchase.extraCosts, ...extraCosts].map(c => c.walletId),
+      ];
+      if (!hasPayments || hasCosts) await guardWalletBalances(pgTx, guardedWallets, async () => {
+        if (hasCosts) {
+          expenseChangedLocal = true;
+          await replacePurchaseCostExpensesTx(pgTx, { purchaseId: id, supplierName, date, costs: extraCosts });
+        }
+        if (hasPayments) return;
         if (newPaymentStatus === 'lunas') {
           expenseChangedLocal = true;
           if (oldExpenseExists && oldExpenseId) {
@@ -174,7 +201,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       const dueDateToStore = !hasPayments && effectiveStatus !== 'belum_lunas' ? null : (dueParsed ? dueParsed.value : (row.due_date ?? null));
       const purchaseUpdateLocal = {
         supplierId: data.supplierId ?? null, supplierName, items: itemsWithSubtotal, total, date,
-        paymentStatus: effectiveStatus, dueDate: dueDateToStore, expenseId: expenseIdToStore, note: data.note ?? '', walletId,
+        paymentStatus: effectiveStatus, dueDate: dueDateToStore, expenseId: expenseIdToStore, note: data.note ?? '', walletId, extraCosts,
       };
       await pgTx`
         update material_purchases set
@@ -184,6 +211,8 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
           wallet_id = ${walletId}, updated_at = now()
         where id = ${id}
       `;
+      if (!sameCosts(extraCosts, purchase.extraCosts)) await pgTx`update material_purchases set extra_costs = ${JSON.stringify(extraCosts)} where id = ${id}`;
+      if (directPoId && itemsChanged) await recalcPoStatus(pgTx, directPoId);
       return { before: purchase, purchaseUpdate: purchaseUpdateLocal, expenseChanged: expenseChangedLocal };
     }));
   } catch (err) {
@@ -245,6 +274,8 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       const purchase = rowToPurchase(row);
       if (row.gr_id) throw new Error('Pembelian ini berasal dari Penerimaan Barang (GR) — ubah/batalkan lewat GR-nya supaya status PO ikut benar.');
       let deleted = false;
+      const directPoId = !purchase.voided && row.po_id ? row.po_id : null;
+      if (directPoId) await pgTx`select id from purchase_orders where id = ${directPoId} for update`;
       // Pembelian yang sudah di-void stoknya SUDAH dikembalikan oleh route void (atau sengaja
       // dibiarkan kalau reversal-nya dilewati) — jangan dikembalikan lagi di sini, cukup hapus
       // barisnya. Tanpa ini, stok bahan baku berkurang dua kali.
@@ -299,8 +330,13 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       // Cicilan hutang supplier: pengeluarannya dihapus dan barisnya dibuang sebelum pembelian dihapus (FK restrict).
       const paid = await removePurchasePaymentsTx(pgTx, id, 'delete');
       if (paid.count > 0) deleted = true;
+      if (purchase.extraCosts.length > 0) {
+        await replacePurchaseCostExpensesTx(pgTx, { purchaseId: id, supplierName: purchase.supplierName, date: purchase.date, costs: [] });
+        deleted = true;
+      }
 
       await pgTx`delete from material_purchases where id = ${id}`;
+      if (directPoId) await recalcPoStatus(pgTx, directPoId);
       return { before: purchase, expenseDeleted: deleted };
     }));
   } catch (err) {

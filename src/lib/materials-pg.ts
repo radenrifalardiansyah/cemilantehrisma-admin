@@ -1,5 +1,6 @@
 import { parseJsonb } from '@/lib/db';
 import { toTimestamp } from '@/lib/orders-pg';
+import { parseStoredExtraCosts } from '@/lib/shipment-extra-costs';
 import { purchasePaymentState, remainingOf } from '@/lib/payables-core';
 
 // Versi Postgres dari `rawMaterials`/`materialPurchases`/`productionBatches`/`materialAdjustments`
@@ -33,6 +34,7 @@ export interface PurchaseRow {
   source?: string; po_id?: string | null; gr_id?: string | null;
   po_number?: string | null; gr_number?: string | null;
   due_date?: string | null; paid_amount?: string | null; // paid_amount hanya ada di query daftar (jumlah pembayaran aktif)
+  extra_costs?: unknown; // biaya tambahan (lihat purchase-extra-costs.ts)
   created_at: Date; updated_at: Date | null;
 }
 export function rowToPurchase(r: PurchaseRow) {
@@ -48,6 +50,7 @@ export function rowToPurchase(r: PurchaseRow) {
     note: r.note, walletId: r.wallet_id,
     voided: r.voided, voidedAt: toTimestamp(r.voided_at), voidNote: r.void_note,
     source: r.source ?? 'manual', poId: r.po_id ?? null, grId: r.gr_id ?? null,
+    extraCosts: parseStoredExtraCosts(r.extra_costs),
     poNumber: r.po_number ?? null, grNumber: r.gr_number ?? null,
     createdAt: toTimestamp(r.created_at), updatedAt: toTimestamp(r.updated_at),
   };

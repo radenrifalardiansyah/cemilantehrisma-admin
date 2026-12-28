@@ -6,6 +6,7 @@ import { getServerStoreHeader } from './server-store-header';
 import { rowToShoppingItem, type ShoppingItemRow } from '@/lib/material-shopping';
 import { buildGroups, buildShoppingPdfData, shoppingPdfGeneratedAt, supplierKeyOf, type ShoppingGroup, type ShoppingItem } from '@/lib/shopping-pdf-data';
 import { SHOPPING_PDF_TAG, shoppingPdfTag, supplierHashOf, type ShoppingPdfTarget } from '@/lib/shopping-pdf-link';
+import { loadShoppingCosts } from '@/lib/purchase-extra-costs-pg';
 import type { getSql } from '@/lib/db';
 
 type Sql = ReturnType<typeof getSql>;
@@ -22,9 +23,10 @@ const matches = (t: ShoppingPdfTarget, i: ShoppingItem) => !t.supplierHash || su
 async function loadItems(sql: Sql, t: ShoppingPdfTarget): Promise<ShoppingItem[]> {
   const rows = await sql<ShoppingItemRow[]>`
     select s.*, m.name as material_name, m.unit as material_unit,
-           p.wallet_id as purchase_wallet_id, p.payment_status as purchase_payment_status
+           p.wallet_id as purchase_wallet_id, p.payment_status as purchase_payment_status, p.extra_costs as purchase_extra_costs, po.po_number
     from material_shopping_items s join raw_materials m on m.id = s.material_id
     left join material_purchases p on p.id = s.purchase_id
+    left join purchase_orders po on po.id = s.po_id
     where s.shopping_date = ${t.date}
     order by s.created_at asc
   `;
@@ -47,7 +49,7 @@ class PdfTooBig extends Error {
 async function renderForCache(sql: Sql, t: ShoppingPdfTarget): Promise<CachedPdf> {
   const items = await loadItems(sql, t);
   if (items.length === 0) throw new Error('Daftar belanja kosong.'); // melempar = tidak ter-cache
-  const groups: ShoppingGroup[] = buildGroups(items);
+  const groups: ShoppingGroup[] = buildGroups(items, await loadShoppingCosts(sql, t.date));
   const wallets = await sql<{ id: string; name: string }[]>`select id, name from wallets`;
   const walletNames = Object.fromEntries(wallets.map(w => [w.id, w.name]));
   const data = buildShoppingPdfData(t.date, groups, { no: 0, walletNames, generatedAt: shoppingPdfGeneratedAt(new Date(), 'Asia/Jakarta') });

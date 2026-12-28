@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getSql } from '@/lib/db';
 import { requirePermission } from '@/lib/rbac';
 import { revalidateShoppingPdf } from '@/lib/shopping-pdf-link';
+import { pruneShoppingCostsTx, type ShoppingListRef } from '@/lib/purchase-extra-costs-pg';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -38,8 +39,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   const guard = await requirePermission(req, 'materials', 'delete');
   if (guard instanceof Response) return guard;
   const { id } = await ctx.params;
-  const sql = getSql();
-  await sql`delete from material_shopping_items where id = ${id} and status = 'pending'`;
+  await getSql().begin(async tx => {
+    const gone = await tx<ShoppingListRef[]>`
+      delete from material_shopping_items where id = ${id} and status = 'pending' returning shopping_date, supplier_id, supplier_name
+    `;
+    await pruneShoppingCostsTx(tx, gone);
+  });
   revalidateShoppingPdf();
   return Response.json({ ok: true });
 }

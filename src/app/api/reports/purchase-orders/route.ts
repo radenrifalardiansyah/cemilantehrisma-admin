@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
     status: string; expected_date: string | null; received_value: string;
   }[]>`
     select po.id, po.po_number, po.date, po.supplier_name, po.items, po.total, po.status, po.expected_date,
-      coalesce((select sum(g.total) from goods_receipts g where g.po_id = po.id and g.status = 'approved'), 0) as received_value
+      coalesce((select sum(g.total) from goods_receipts g where g.po_id = po.id and g.status = 'approved'), 0)
+        + coalesce((select sum(mp.total) from material_purchases mp where mp.po_id = po.id and mp.gr_id is null and not mp.voided), 0) as received_value
     from purchase_orders po
     where po.date >= ${from} and po.date <= ${to}
     order by po.date desc, po.created_at desc

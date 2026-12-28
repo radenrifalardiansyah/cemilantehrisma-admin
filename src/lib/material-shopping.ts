@@ -1,3 +1,5 @@
+import { parseStoredExtraCosts } from '@/lib/shipment-extra-costs';
+
 // Daftar Belanja bahan baku (tabel material_shopping_items) — bentuk JSON ke frontend.
 
 export interface ShoppingItemRow {
@@ -19,6 +21,9 @@ export interface ShoppingItemRow {
   done_at: Date | null;
   purchase_wallet_id?: string | null;
   purchase_payment_status?: string | null;
+  purchase_extra_costs?: unknown;
+  po_id?: string | null;
+  po_number?: string | null;
 }
 
 export function rowToShoppingItem(r: ShoppingItemRow) {
@@ -41,5 +46,8 @@ export function rowToShoppingItem(r: ShoppingItemRow) {
     doneAt: r.done_at ? r.done_at.toISOString() : undefined,
     walletId: r.purchase_wallet_id ?? undefined,
     paymentStatus: (r.purchase_payment_status as 'lunas' | 'belum_lunas' | null) ?? undefined,
+    poId: r.po_id ?? undefined,
+    poNumber: r.po_number ?? undefined,
+    purchaseExtraCosts: parseStoredExtraCosts(r.purchase_extra_costs),
   };
 }

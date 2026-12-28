@@ -11,6 +11,8 @@ export interface MaterialPurchaseNoteData {
   supplierName:  string;
   items:         MaterialPurchaseNoteItem[];
   total:         number;
+  /** Biaya tambahan di luar total pembelian (tidak dibayarkan ke supplier). */
+  extraCosts?:   { name: string; amount: number }[];
   paymentStatus?: 'lunas' | 'belum_lunas';
   walletName?:   string;
   note?:         string;
@@ -82,6 +84,10 @@ const s = StyleSheet.create({
   totalsFinalKey: { fontSize: 10, fontFamily: 'Helvetica-Bold', color: C.dark },
   totalsFinalVal: { fontSize: 13, fontFamily: 'Helvetica-Bold', color: C.accent },
 
+  costLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 4 },
+  costKey: { fontSize: 8.5, color: C.muted, flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  costVal: { fontSize: 8.5, color: C.dark },
+
   noteBox: { marginTop: 14, padding: 10, backgroundColor: C.accentBg, borderRadius: 6 },
   noteLabel: { fontSize: 8, color: C.muted, textTransform: 'uppercase', marginBottom: 3 },
   noteText: { fontSize: 9.5, color: C.dark },
@@ -95,6 +101,7 @@ const s = StyleSheet.create({
 
 export default function MaterialPurchaseNotePDF({ data, store }: { data: MaterialPurchaseNoteData; store: StoreHeader }) {
   const isLunas = (data.paymentStatus ?? 'lunas') === 'lunas';
+  const costs = data.extraCosts ?? [];
   return (
     <Document>
       <Page size="A4" style={s.page}>
@@ -170,6 +177,18 @@ export default function MaterialPurchaseNotePDF({ data, store }: { data: Materia
               <Text style={s.totalsFinalKey}>Total</Text>
               <Text style={s.totalsFinalVal}>{rp(data.total)}</Text>
             </View>
+            {costs.map((c, i) => (
+              <View key={i} style={s.costLine}>
+                <Text style={s.costKey}>{c.name}</Text>
+                <Text style={s.costVal}>{rp(c.amount)}</Text>
+              </View>
+            ))}
+            {costs.length > 0 && (
+              <View style={s.costLine}>
+                <Text style={[s.costKey, { fontFamily: 'Helvetica-Bold', color: C.dark }]}>Total + Biaya</Text>
+                <Text style={[s.costVal, { fontFamily: 'Helvetica-Bold' }]}>{rp(data.total + costs.reduce((t, c) => t + c.amount, 0))}</Text>
+              </View>
+            )}
           </View>
         </View>
 

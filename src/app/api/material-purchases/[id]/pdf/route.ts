@@ -6,6 +6,7 @@ import { resolveImageDataUri } from '@/lib/pdf/server-store-header';
 import { getSql } from '@/lib/db';
 import { getSettings } from '@/lib/settings-pg';
 import { rowToPurchase, type PurchaseRow } from '@/lib/materials-pg';
+import { costName } from '@/lib/purchase-extra-costs';
 import MaterialPurchaseNotePDF, { type MaterialPurchaseNoteData } from '@/lib/pdf/MaterialPurchaseNotePDF';
 import type { StoreHeader } from '@/lib/pdf/ShipmentNotePDF';
 
@@ -56,6 +57,7 @@ export async function GET(
       supplierName: purchase.supplierName,
       items: purchase.items.map(it => ({ materialName: it.materialName, unit: it.unit, qty: it.qty, price: it.price, subtotal: it.subtotal })),
       total: purchase.total,
+      extraCosts: purchase.extraCosts.map(c => ({ name: costName(c), amount: c.amount })),
       paymentStatus: purchase.paymentStatus as 'lunas' | 'belum_lunas' | undefined,
       walletName,
       note: purchase.note || undefined,
