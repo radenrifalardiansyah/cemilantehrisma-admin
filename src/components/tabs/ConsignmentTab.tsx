@@ -77,6 +77,7 @@ import type { Action } from '@/types/rbac';
 import {
   type ShipmentStatus, SHIPMENT_STATUS_LABEL, normalizeShipmentStatus, approvedShipments, isStaleShipmentDate, STALE_APPROVE_DAYS, BULK_APPROVE_MAX,
 } from '@/lib/shipment-status';
+import { sendAvailability, type DraftReserve, type SendAvailability } from '@/lib/shipment-availability';
 // Locations' load also re-fetches per-location stock (N+1, uncached) — longer than Kasir/
 // Pesanan's interval since this one is pricier per tick.
 const CONSIGNMENT_POLL_MS = 90_000;
@@ -1051,17 +1052,19 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const [sendExtraCosts, setSendExtraCosts] = useState<ExtraCostRow[]>([]);
   // Stok per produk di gudang asal terpilih (panduan di form; validasi sebenarnya saat approve). null = belum dimuat.
   // Disimpan bersama warehouseId-nya: ganti gudang / buka ulang form langsung jatuh ke "memuat" tanpa setState di effect.
-  const [sendWsLoaded, setSendWsLoaded] = useState<{ warehouseId: string; n: number; stocks: Record<string, number> } | null>(null);
+  const [sendWsLoaded, setSendWsLoaded] = useState<{ warehouseId: string; n: number; stocks: Record<string, number>; drafts: Record<string, DraftReserve> } | null>(null);
   const [sendWsReq, setSendWsReq] = useState(0); // naik tiap form dibuka → stok dimuat ulang (angka terkini)
   const sendWsStock = showSendForm && sendWarehouseId && sendWsLoaded?.warehouseId === sendWarehouseId && sendWsLoaded.n === sendWsReq
-    ? sendWsLoaded.stocks : null;
+    ? sendWsLoaded : null;
   useEffect(() => {
     if (!showSendForm || !sendWarehouseId) return;
     let cancelled = false;
     const n = sendWsReq;
-    fetch(`${API}/api/consignment/warehouse-stock?warehouseId=${encodeURIComponent(sendWarehouseId)}`, { headers })
-      .then(r => r.ok ? r.json() as Promise<{ stocks: { productId: string; stockQty: number }[] }> : null)
-      .then(d => { if (!cancelled && d) setSendWsLoaded({ warehouseId: sendWarehouseId, n, stocks: Object.fromEntries(d.stocks.map(x => [x.productId, x.stockQty])) }); })
+    // Draft yang sedang diedit dikecualikan supaya qty-nya tidak terhitung dua kali.
+    const exclude = editingShipment ? `&excludeShipmentId=${encodeURIComponent(editingShipment.id)}` : '';
+    fetch(`${API}/api/consignment/warehouse-stock?warehouseId=${encodeURIComponent(sendWarehouseId)}${exclude}`, { headers })
+      .then(r => r.ok ? r.json() as Promise<{ stocks: { productId: string; stockQty: number }[]; drafts?: Record<string, DraftReserve> }> : null)
+      .then(d => { if (!cancelled && d) setSendWsLoaded({ warehouseId: sendWarehouseId, n, stocks: Object.fromEntries(d.stocks.map(x => [x.productId, x.stockQty])), drafts: d.drafts ?? {} }); })
       .catch(() => { /* info saja — gagal muat tidak menghalangi input */ });
     return () => { cancelled = true; };
   }, [showSendForm, sendWarehouseId, sendWsReq]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1144,16 +1147,16 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     ? [...walletOptions, { value: current, label: `${wallets.find(w => w.id === current)?.name ?? 'Dompet'} (nonaktif)`, sublabel: undefined }]
     : walletOptions;
 
-  // Stok tersedia untuk dikirim per produk = min(stok gudang asal, stok toko) — dua-duanya divalidasi saat approve.
+  // Stok tersedia untuk dikirim per produk = min(stok gudang asal, stok toko), masing-masing dikurangi draft lain
+  // yang belum di-approve (lihat shipment-availability.ts).
   // Edit pengiriman APPROVED: stoknya sudah terpotong oleh pengiriman ini, jadi qty lamanya dikembalikan dulu.
-  const sendAvailableOf = (productId: string): { available: number; wsQty: number; limitedByStore: boolean } | null => {
+  const sendAvailableOf = (productId: string): SendAvailability | null => {
     if (!sendWsStock) return null;
     const editedApproved = editingShipment && shipmentStatusOf(editingShipment) === 'approved';
     const oldQty = editedApproved ? editingShipment.items.filter(it => it.productId === productId).reduce((q, it) => q + it.qty, 0) : 0;
-    const wsQty = (sendWsStock[productId] ?? 0) + (editedApproved && editingShipment.warehouseId === sendWarehouseId ? oldQty : 0);
+    const wsQty = (sendWsStock.stocks[productId] ?? 0) + (editedApproved && editingShipment.warehouseId === sendWarehouseId ? oldQty : 0);
     const storeQty = products.find(p => p.id === productId)?.stockQty;
-    const store = storeQty == null ? Infinity : storeQty + oldQty;
-    return { available: Math.min(wsQty, store), wsQty, limitedByStore: store < wsQty };
+    return sendAvailability(wsQty, storeQty == null ? null : storeQty + oldQty, sendWsStock.drafts[productId]);
   };
   // Qty yang sudah diinput per produk (baris ganda produk yang sama dijumlah, seperti validasi server).
   const sendQtyByProduct = sendRows.reduce<Record<string, number>>((m, r) => {
@@ -2602,7 +2605,7 @@ _${storeHeader.name}_`.trim();
   const sendProductOptions = sendWsStock
     ? productOptions.map(o => {
         const a = sendAvailableOf(o.value);
-        return { ...o, sublabel: a ? `Stok ${a.available} pcs` : undefined };
+        return { ...o, sublabel: a ? (a.draftQty > 0 ? `Tersedia ${a.available} pcs (stok ${a.stock}, draft lain ${a.draftQty})` : `Stok ${a.available} pcs`) : undefined };
       })
     : productOptions;
   const fieldLabel: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 5, display: 'block' };
@@ -4283,6 +4286,7 @@ _${storeHeader.name}_`.trim();
                               style={{ background: sisa < 0 ? 'var(--danger-bg)' : 'var(--surface-2)' }}>
                               <span style={{ color: 'var(--text-muted)' }}>
                                 Stok tersedia <b style={{ color: 'var(--text-primary)' }}>{a.available} pcs</b>
+                                {a.draftQty > 0 && <> = stok {a.limitedByStore ? 'toko' : 'gudang'} {a.stock} − draft lain {a.draftQty}</>}
                                 {a.limitedByStore && <> (gudang {a.wsQty}, dibatasi stok toko)</>}
                               </span>
                               <span style={{ color: sisa < 0 ? 'var(--danger)' : sisa === 0 ? 'var(--accent-dark)' : 'var(--success)' }}>
@@ -4379,8 +4383,8 @@ _${storeHeader.name}_`.trim();
                 <div className="flex items-start gap-2 px-4 py-2.5 rounded-xl text-xs" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
                   <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
                   <span>
-                    Qty melebihi stok gudang asal: <b>{sendShortProducts.map(pid => products.find(p => p.id === pid)?.name ?? pid).join(', ')}</b>.
-                    {' '}Draft tetap bisa disimpan, tetapi approve akan ditolak sampai stoknya cukup.
+                    Qty melebihi stok yang tersedia (setelah dikurangi draft lain): <b>{sendShortProducts.map(pid => products.find(p => p.id === pid)?.name ?? pid).join(', ')}</b>.
+                    {' '}Draft tetap bisa disimpan, tetapi stok perlu ditambah dulu agar semua draft bisa di-approve.
                   </span>
                 </div>
               )}
