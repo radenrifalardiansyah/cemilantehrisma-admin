@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { buildCategoryTemplate, readCategoryRows } from './category-import';
+import { buildLocationTemplate, readLocationRows } from './location-import';
+import { buildPoTemplate, parsePoExcel } from '@/components/tabs/purchase-flow-io';
 import { buildResellerTemplate, readResellerRows } from './reseller-import';
 
 // File ditulis lalu dibaca ulang, sama seperti pengguna mengunduh template, mengisi, dan mengimpornya.
@@ -46,5 +48,42 @@ describe('Import Reseller', () => {
     expect(readResellerRows(await sheet([['Telp'], ['0811']]))).toMatchObject([{ phone: '0811', name: '' }]);
     expect(readResellerRows(await sheet([['Nama', 'Kota'], ['Siti', 'Garut']]))).toMatchObject([{ name: 'Siti', city: 'Garut' }]);
     expect(readResellerRows(await sheet([['Kota', 'Alamat'], ['Garut', 'Jl. A']]))).toBeNull();
+  });
+});
+
+describe('Import Lokasi mitra', () => {
+  it('template resmi: judul & petunjuk dilewati, tiap kolom masuk ke tempatnya', async () => {
+    const wb = buildLocationTemplate();
+    wb.worksheets[0].addRow(['Toko Asep', '', '', '', 'Dekat pasar']);
+    expect(readLocationRows(await reload(wb))).toEqual([
+      { name: 'Warung Bu Yanti', contactName: 'Bu Yanti', contactPhone: '081234567890', address: 'Jl. Melati No. 3', note: '' },
+      { name: 'Toko Asep', contactName: '', contactPhone: '', address: '', note: 'Dekat pasar' },
+    ]);
+  });
+  it('file buatan sendiri: hanya kolom Nama tetap terbaca; tanpa kolom nama = null', async () => {
+    expect(readLocationRows(await sheet([['Nama'], ['Toko Asep']]))).toMatchObject([{ name: 'Toko Asep' }]);
+    expect(readLocationRows(await sheet([['Alamat', 'Catatan'], ['Jl. A', 'x']]))).toBeNull();
+  });
+});
+
+describe('Import Purchase Order', () => {
+  const MATERIALS = [{ id: 'm1', name: 'Tepung', unit: 'kg' }, { id: 'm2', name: 'Minyak', unit: 'liter' }];
+  const parse = async (wb: ExcelJS.Workbook) => parsePoExcel(new File([await wb.xlsx.writeBuffer()], 'po.xlsx'), MATERIALS, '2026-12-29');
+  it('template resmi: tiap kolom masuk ke tempatnya, baris supplier+tanggal sama jadi satu PO', async () => {
+    const wb = buildPoTemplate(MATERIALS.map(m => m.name), 'UD Tani', '2026-12-29');
+    wb.worksheets[0].addRow(['2026-12-29', 'UD Tani', '', '', 'Minyak', 3, 20000, '']);
+    wb.worksheets[0].addRow(['2026-12-29', 'UD Tani', '', '2027-01-02', 'Tepung', 1, 11000, '']);
+    wb.worksheets[0].addRow(['2026-12-29', 'UD Tani', '', '', 'Tidak Ada', 1, 1000, '']);
+    expect(await parse(wb)).toEqual({ skipped: 1, pos: [
+      { supplierName: 'UD Tani', supplierPhone: '081234567890', date: '2026-12-29', expectedDate: null, note: 'Contoh — timpa dengan data Anda', items: [
+        { materialId: 'm1', materialName: 'Tepung', unit: 'kg', qty: 50, price: 12000 },
+        { materialId: 'm2', materialName: 'Minyak', unit: 'liter', qty: 3, price: 20000 },
+      ] },
+      { supplierName: 'UD Tani', supplierPhone: '', date: '2026-12-29', expectedDate: '2027-01-02', note: '', items: [{ materialId: 'm1', materialName: 'Tepung', unit: 'kg', qty: 1, price: 11000 }] },
+    ] });
+  });
+  it('tanpa kolom Bahan Baku = pesan error', async () => {
+    const wb = new ExcelJS.Workbook(); wb.addWorksheet('T').addRow(['Supplier', 'Qty']);
+    expect(await parse(wb)).toHaveProperty('error');
   });
 });

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { cellText, cellNumber } from '@/lib/excel-cell';
+import { findHeaderRow } from '@/lib/import-header';
 
 // Excel template/impor/export untuk Purchase Order & Penerimaan Barang (GR). Gaya sama dengan
 // Excel Pembelian di MaterialsTab (judul oranye, header oranye, baris contoh abu-abu).
@@ -80,7 +81,7 @@ function detectPoColumn(header: string): PoKey | null {
   return null;
 }
 
-export async function downloadPoTemplate(materialNames: string[], supplierName: string | undefined, today: string) {
+export function buildPoTemplate(materialNames: string[], supplierName: string | undefined, today: string): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Cemilan Teh Risma Admin';
   wb.created = new Date();
@@ -112,7 +113,11 @@ export async function downloadPoTemplate(materialNames: string[], supplierName: 
     materialName: materialNames[0] ?? 'Tepung Terigu', qty: 50, price: 12000, note: 'Contoh — timpa dengan data Anda',
   });
   ex.eachCell(cell => { cell.font = { italic: true, color: { argb: 'FF9CA3AF' } }; });
-  download(await wb.xlsx.writeBuffer(), 'template-purchase-order.xlsx');
+  return wb;
+}
+
+export async function downloadPoTemplate(materialNames: string[], supplierName: string | undefined, today: string) {
+  download(await buildPoTemplate(materialNames, supplierName, today).xlsx.writeBuffer(), 'template-purchase-order.xlsx');
 }
 
 export interface ParsedPo {
@@ -129,27 +134,18 @@ export async function parsePoExcel(
   const ws = wb.worksheets[0];
   if (!ws) return { error: 'File Excel tidak valid.' };
 
-  let headerRowNum = -1;
-  let colField = new Map<number, PoKey>();
-  for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
-    const map = new Map<number, PoKey>();
-    ws.getRow(r).eachCell((cell, colNumber) => {
-      const f = detectPoColumn(cell.value?.toString() ?? '');
-      if (f) map.set(colNumber, f);
-    });
-    if (new Set(map.values()).has('materialName')) { headerRowNum = r; colField = map; break; }
-  }
-  if (headerRowNum === -1) return { error: 'Kolom "Bahan Baku" tidak ditemukan. Gunakan template yang disediakan.' };
+  const header = findHeaderRow(ws, detectPoColumn, ['materialName']);
+  if (!header) return { error: 'Kolom "Bahan Baku" tidak ditemukan. Gunakan template yang disediakan.' };
 
   const matByName = new Map(materials.map(m => [m.name.trim().toLowerCase(), m]));
   const groups = new Map<string, ParsedPo>();
   let skipped = 0;
   ws.eachRow((row, rowNumber) => {
-    if (rowNumber <= headerRowNum) return;
+    if (rowNumber <= header.rowNumber) return;
     const raw = Object.fromEntries(PO_COLS.map(c => [c.key, ''])) as Record<PoKey, string>;
     const vals: Partial<Record<PoKey, unknown>> = {};
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      const f = colField.get(colNumber);
+      const f = header.columns.get(colNumber);
       if (!f) return;
       raw[f] = cellText(cell.value);
       vals[f] = cell.value;

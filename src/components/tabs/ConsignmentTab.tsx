@@ -16,7 +16,7 @@ import ImageUploadBox from '@/components/ImageUploadBox';
 import { type PeriodKey, periodRange, PERIOD_OPTIONS } from '@/lib/period';
 import ConsignmentAnalyticsSection, { type ConsignmentAnalyticsData } from '@/components/dashboard/ConsignmentAnalyticsSection';
 import ExcelJS from 'exceljs';
-import { cellText } from '@/lib/excel-cell';
+import { buildLocationTemplate, readLocationRows } from '@/lib/location-import';
 import { pdf, Document } from '@react-pdf/renderer';
 import TopbarPortal from '@/components/TopbarPortal';
 import SearchSelect from '@/components/SearchSelect';
@@ -272,28 +272,6 @@ interface ExtraCostRow { type: ShipmentExtraCostType; label: string; amount: str
 const EMPTY_EXTRA_COST_ROW: ExtraCostRow = { type: 'jastip', label: '', amount: '', walletId: '' };
 const extraCostRowFilled = (r: ExtraCostRow) => (parseFloat(r.amount) || 0) > 0;
 const extraCostRowValid = (r: ExtraCostRow) => extraCostRowFilled(r) && !!r.walletId && (r.type !== 'lain' || !!r.label.trim());
-
-// ─── Excel import (Lokasi) ─────────────────────────────────────────────────────
-const LOCATION_TEMPLATE_COLS = [
-  { header: 'Nama Lokasi*', key: 'name',        width: 24 },
-  { header: 'Nama Kontak',  key: 'contactName', width: 20 },
-  { header: 'Telepon',      key: 'contactPhone', width: 18 },
-  { header: 'Alamat',       key: 'address',     width: 32 },
-  { header: 'Catatan',      key: 'note',        width: 28 },
-] as const;
-
-type LocationTemplateKey = typeof LOCATION_TEMPLATE_COLS[number]['key'];
-
-function detectLocationColumn(header: string): LocationTemplateKey | null {
-  const h = header.toLowerCase();
-  if (h.includes('lokasi')) return 'name';
-  if (h.includes('kontak')) return 'contactName';
-  if (h.includes('telepon') || h.includes('hp') || h.includes('whatsapp') || h.includes('phone')) return 'contactPhone';
-  if (h.includes('alamat') || h.includes('address')) return 'address';
-  if (h.includes('catatan') || h.includes('note')) return 'note';
-  if (h.includes('nama')) return 'name';
-  return null;
-}
 
 interface LocationStats {
   totalKirim: number; totalSold: number; totalRetur: number; totalReject: number; totalRevenue: number;
@@ -891,54 +869,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   };
 
   const downloadLocationTemplate = async () => {
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'Cemilan Teh Risma Admin';
-    wb.created = new Date();
-    const ws = wb.addWorksheet('Template Lokasi');
-    const colCount = LOCATION_TEMPLATE_COLS.length;
-    ws.columns = LOCATION_TEMPLATE_COLS.map(c => ({ key: c.key, width: c.width }));
-
-    ws.mergeCells(1, 1, 1, colCount);
-    const titleCell = ws.getCell(1, 1);
-    titleCell.value = 'TEMPLATE IMPORT LOKASI KONSINYASI — CEMILAN TEH RISMA';
-    titleCell.font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
-    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC96018' } };
-    ws.getRow(1).height = 26;
-
-    ws.mergeCells(2, 1, 2, colCount);
-    const noteCell = ws.getCell(2, 1);
-    noteCell.value =
-      'PETUNJUK: Kolom bertanda (*) wajib diisi. Jangan mengubah judul kolom di baris 3.';
-    noteCell.font = { italic: true, size: 10, color: { argb: 'FF6B7280' } };
-    noteCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-    noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDF2E9' } };
-    ws.getRow(2).height = 30;
-
-    const HEADER_ROW_NUM = 3;
-    const headerRow = ws.getRow(HEADER_ROW_NUM);
-    LOCATION_TEMPLATE_COLS.forEach((c, i) => { headerRow.getCell(i + 1).value = c.header; });
-    headerRow.height = 24;
-    headerRow.eachCell(cell => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8821A' } };
-      cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFC96018' } },
-        bottom: { style: 'thin', color: { argb: 'FFC96018' } },
-        left: { style: 'thin', color: { argb: 'FFC96018' } },
-        right: { style: 'thin', color: { argb: 'FFC96018' } },
-      };
-    });
-    ws.views = [{ state: 'frozen', ySplit: HEADER_ROW_NUM }];
-    ws.getColumn('contactPhone').numFmt = '@';
-
-    const exampleRow = ws.addRow({
-      name: 'Warung Bu Yanti', contactName: 'Bu Yanti', contactPhone: '081234567890',
-      address: 'Jl. Melati No. 3', note: '',
-    });
-    exampleRow.eachCell(cell => { cell.font = { italic: true, color: { argb: 'FF9CA3AF' } }; });
-
+    const wb = buildLocationTemplate();
     const buffer = await wb.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
@@ -959,33 +890,12 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
       const ws = wb.worksheets[0];
       if (!ws) { toast.error('File Excel tidak valid.'); return; }
 
-      let headerRowNum = -1;
-      let colField = new Map<number, LocationTemplateKey>();
-      for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
-        const map = new Map<number, LocationTemplateKey>();
-        ws.getRow(r).eachCell((cell, colNumber) => {
-          const field = detectLocationColumn(cell.value?.toString() ?? '');
-          if (field) map.set(colNumber, field);
-        });
-        if (map.has(1) || [...map.values()].includes('name')) { headerRowNum = r; colField = map; break; }
-      }
-      if (headerRowNum === -1) {
+      const parsed = readLocationRows(ws);
+      if (!parsed) {
         toast.error('Kolom "Nama Lokasi" tidak ditemukan. Gunakan template yang disediakan.');
         return;
       }
-
-      const rows: LocationForm[] = [];
-      ws.eachRow((row, rowNumber) => {
-        if (rowNumber <= headerRowNum) return;
-        const raw: Record<string, string> = Object.fromEntries(LOCATION_TEMPLATE_COLS.map(c => [c.key, '']));
-        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-          const field = colField.get(colNumber);
-          if (!field) return;
-          raw[field] = cellText(cell.value);
-        });
-        if (!raw.name.trim()) return;
-        rows.push({ name: raw.name, contactName: raw.contactName, contactPhone: raw.contactPhone, address: raw.address, note: raw.note, code: '', logoUrl: '', members: [], isActive: true });
-      });
+      const rows: LocationForm[] = parsed.map(r => ({ ...r, code: '', logoUrl: '', members: [], isActive: true }));
 
       if (rows.length === 0) {
         toast.error('Tidak ada data lokasi valid pada file tersebut.');
