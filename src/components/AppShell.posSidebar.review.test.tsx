@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Review Aisha: jalur NYATA AppShell + DesktopShell + WindowFrame + PosHostMount + PosTab (hanya komponen berat luar dan fetch yang di-mock).
 // Membuktikan keranjang Kasir tidak hilang dan sidebar Kategori terdaftar/dicabut benar saat jendela Kasir dibuka/ditutup/dikecilkan/ganti skin/Klasik.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode, act, useCallback, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import ToastProvider from '@/components/Toast';
@@ -57,6 +57,9 @@ function App({ initLayout, loading = false }: { initLayout: UiLayout; loading?: 
   );
 }
 
+// DesktopShell dimuat AppShell lewat lazy(). Dimuat dulu di sini supaya tes pertama tidak menanggung waktu muat modulnya.
+beforeAll(async () => { await import('@/components/desktop/DesktopShell'); }, 60_000);
+
 let host: HTMLDivElement; let root: Root;
 beforeEach(() => {
   localStorage.clear();
@@ -72,16 +75,24 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 
+const q = (s: string) => document.querySelector<HTMLElement>(s);
+const sec = (id: string) => q(`[data-sec="${id}"]`);
+
 // Jeda dikali 2 dan batas waktu tes 30 detik: di suite penuh (beban tinggi) fetch yang di-mock bisa lebih lambat dari jeda tetap; tes ini pernah gagal sekali di satu dari tiga putaran penuh.
 const settle = async (ms = 80) => { await act(async () => { await new Promise(r => setTimeout(r, ms * 2)); }); };
+// Tunggu sampai kondisi terpenuhi, bukan jeda tetap: mesin lambat hanya membuat tes lebih lama, bukan gagal.
+// Bila tidak pernah terpenuhi, expect sesudahnya yang melaporkan kegagalannya.
+const until = async (cond: () => unknown, timeout = 10_000) => {
+  const end = Date.now() + timeout;
+  while (!cond() && Date.now() < end) await act(async () => { await new Promise(res => setTimeout(res, 20)); });
+};
 const mount = async (initLayout: UiLayout, strict = false, loading = false) => {
   await act(async () => { root.render(strict ? <StrictMode><App initLayout={initLayout} loading={loading} /></StrictMode> : <App initLayout={initLayout} loading={loading} />); });
   await settle(300);
   await act(async () => { setTabExt('pos'); });
+  await until(() => q('.dsk-win') && sec('semua'));
   await settle(400);
 };
-const q = (s: string) => document.querySelector<HTMLElement>(s);
-const sec = (id: string) => q(`[data-sec="${id}"]`);
 const posNode = () => [...document.querySelectorAll('p')].find(e => e.textContent === 'Keripik Pedas');
 const cartText = () => document.body.textContent ?? '';
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
@@ -125,6 +136,7 @@ describe('AppShell asli: sidebar Kasir + keranjang', () => {
     expect(cartText()).toContain('Pesanan (1 pcs)');
     expect([...document.querySelectorAll('button.tab-chip')].some(b => b.textContent?.includes('Keripik'))).toBe(true);
     await act(async () => { setLayoutExt('windows'); });
+    await until(() => sec('kue'));
     await settle(200);
     expect(sec('kue')).not.toBeNull();
     expect(sec('kue')!.getAttribute('aria-current')).toBe('true');
@@ -135,6 +147,7 @@ describe('AppShell asli: sidebar Kasir + keranjang', () => {
     await mount('mac');
     await click(posNode()!);
     await act(async () => { setLayoutExt('windows'); });
+    await until(() => sec('semua'));
     await settle(200);
     expect(sec('semua')).not.toBeNull();
     expect(cartText()).toContain('Pesanan (1 pcs)');
@@ -163,6 +176,7 @@ describe('AppShell asli: sidebar Kasir + keranjang', () => {
     await act(async () => { setTabExt('orders'); });
     await settle();
     await act(async () => { setTabExt('pos'); });
+    await until(() => sec('kue'));
     await settle(300);
     expect(sec('kue')).not.toBeNull();
     expect(cartText()).toContain('Pesanan (1 pcs)');
@@ -180,6 +194,7 @@ describe('AppShell asli: sidebar Kasir + keranjang', () => {
     await act(async () => { setTabExt('orders'); });
     await settle();
     await act(async () => { setTabExt('pos'); });
+    await until(() => sec('kue'));
     await settle(400);
     expect(sec('kue')).not.toBeNull();
     expect(sec('kue')!.getAttribute('aria-current')).toBe('true');
