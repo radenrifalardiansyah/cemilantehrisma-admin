@@ -567,7 +567,8 @@ export default function WalletsTab({ creds }: { creds: string }) {
       setTransferSelected(new Set());
       toast.success(`${d.deleted} transfer berhasil dihapus.`);
     } else {
-      toast.error('Gagal menghapus transfer yang dipilih.');
+      const { error } = await r.json().catch(() => ({ error: undefined })) as { error?: string };
+      toast.error(error ?? 'Gagal menghapus transfer yang dipilih.');
     }
     setTransferBulkDeleting(false);
   };

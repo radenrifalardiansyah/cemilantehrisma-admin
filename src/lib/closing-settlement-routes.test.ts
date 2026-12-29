@@ -20,6 +20,7 @@ function exec(s: FakeState, text: string, v: unknown[]): unknown[] {
   if (text.startsWith('select id, amount, from_wallet_id, to_wallet_id, date from wallet_transfers where id = ? for update')) {
     const t = s.transfers[v[0] as string]; return t ? [{ ...t }] : [];
   }
+  if (text.startsWith('select from_wallet_id, to_wallet_id from wallet_transfers where id in ?')) return idsOf(v[0]).filter(id => s.transfers[id]).map(id => ({ ...s.transfers[id] }));
   if (text.startsWith('select * from wallet_transfers where id = ?')) { const t = s.transfers[v[0] as string]; return t ? [{ ...t, created_at: new Date(), updated_at: null }] : []; }
   if (text.startsWith('select name, initial_balance from wallets')) return [{ name: String(v[0]).toUpperCase(), initial_balance: '0' }];
   if (text.startsWith('select name from wallets')) return [{ name: String(v[0]).toUpperCase() }];
@@ -105,7 +106,7 @@ vi.mock('@/lib/rbac', () => ({
 }));
 vi.mock('@/lib/wallet-balance', () => ({
   computeWalletBalance: vi.fn(async () => 1_000_000),
-  guardWalletBalances: vi.fn(async (_tx: unknown, _ids: unknown, mutate: () => Promise<void>) => { await mutate(); }),
+  guardWalletBalances: vi.fn(async (_tx: unknown, _ids: unknown, mutate: () => Promise<void>) => { h.state.locks.push('wallet'); await mutate(); }), // yang asli mengunci dompet sebelum mutate
   WalletBalanceError: class extends Error {},
 }));
 

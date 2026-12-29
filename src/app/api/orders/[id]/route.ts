@@ -16,6 +16,8 @@ import { isValidDueDate } from '@/lib/receivable';
 import { paidAmountOf } from '@/lib/order-payments-pg';
 import { voidStoreConsignSaleForOrder } from '@/lib/store-consign';
 import { orderClosingLock } from '@/lib/closing';
+import { guardWalletBalances } from '@/lib/wallet-balance';
+import { lockOrderWallet } from '@/lib/order-wallet-guard';
 import { applyOrderCancellationInTx, toRestorable } from '@/lib/order-cancel';
 import { hasFulfillmentKeys, validateFulfillmentUpdate } from '@/lib/order-fulfillment';
 import { enforcePoQuotaForEdit, PoIssueError, type KasirPoItem } from '@/lib/po-periods-pg';
@@ -78,6 +80,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
         // Pesanan yang sudah masuk Closing (atau salah satu cicilannya) terkunci — nilai/status/tanggalnya tidak boleh berubah.
         const closingLock = await orderClosingLock(pgTx, id);
         if (closingLock) throw new OrderValidationError(closingLock);
+        const moneyWallet = await lockOrderWallet(pgTx, order);
         const [withConsign] = await pgTx`select 1 from stall_sales where order_id = ${id} and status = 'paid' limit 1`;
         if (withConsign) throw new OrderValidationError('Pesanan ini memuat barang titipan — item tidak bisa diedit. Batalkan pesanan lalu buat ulang.');
         // Pesanan PO berperiode: edit item tidak boleh melampaui kuota (dihitung tanpa pesanan ini), tidak boleh
@@ -193,7 +196,10 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
         const nextPaymentStatus = (updateCols.payment_status as string | undefined) ?? order.paymentStatus;
         if (paidSoFar === 0 && nextPaymentStatus !== order.paymentStatus) updateCols.paid_at = nextPaymentStatus === 'lunas' ? new Date() : null;
 
-        await pgTx`update orders set ${pgTx(updateCols, ...Object.keys(updateCols))} where id = ${id}`;
+        // Total turun / jadi belum lunas / pindah dompet = uang keluar dari dompet lama: tolak bila saldonya jadi minus.
+        await guardWalletBalances(pgTx, [moneyWallet], async () => {
+          await pgTx`update orders set ${pgTx(updateCols, ...Object.keys(updateCols))} where id = ${id}`;
+        });
         const stockDeltas = new Map([...deltas].map(([pid, d]) => [pid, -d] as [string, number]));
         return { orderBefore: order, orderAfter: { ...order, ...updateCols, items }, stockDeltas };
       });
@@ -336,6 +342,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
         const settlingRest = sameStatus && paymentStatus === 'lunas' && order.paymentStatus === 'belum_lunas' && paidSoFar > 0;
         if (!settlingRest && !(sameStatus && samePayment)) throw new OrderValidationError(closingLock);
       }
+      const moneyWallet = await lockOrderWallet(pgTx, order);
       if (paidSoFar > 0) {
         if (status === 'dibatalkan') {
           throw new OrderValidationError(`Pesanan ini sudah menerima cicilan Rp${paidSoFar.toLocaleString('id-ID')} — batalkan pembayarannya dulu (uang dikembalikan ke pelanggan), baru pesanan dibatalkan.`);
@@ -410,7 +417,10 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
         stockTouched = true;
       }
 
-      await pgTx`update orders set ${pgTx(updateCols, ...Object.keys(updateCols))} where id = ${id}`;
+      // Pesanan lunas yang dibatalkan / dikembalikan ke belum lunas menarik uangnya dari dompet: tolak bila jadi minus.
+      await guardWalletBalances(pgTx, [moneyWallet], async () => {
+        await pgTx`update orders set ${pgTx(updateCols, ...Object.keys(updateCols))} where id = ${id}`;
+      });
       return { orderBefore: order, stockTouched, stockDeltas };
     });
   } catch (err) {
@@ -456,10 +466,11 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       if (await paidAmountOf(pgTx, id) > 0) {
         throw new Error('Pesanan ini punya catatan pembayaran cicilan — batalkan pembayarannya dulu sebelum menghapus pesanan.');
       }
+      const moneyWallet = await lockOrderWallet(pgTx, order);
       await restoreOrderStockInTxPg(pgTx, toRestorable(order));
       await voidStoreConsignSaleForOrder(pgTx, { orderId: id, username: guard.username, reason: 'Pesanan dihapus' });
       if (order.voucherCode) await pgTx`update vouchers set used_count = greatest(used_count - 1, 0) where code = ${order.voucherCode}`;
-      await pgTx`delete from orders where id = ${id}`;
+      await guardWalletBalances(pgTx, [moneyWallet], async () => { await pgTx`delete from orders where id = ${id}`; });
       return order;
     });
   } catch (err) {

@@ -52,6 +52,9 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const fromName = fromRow[0].name ?? fromWalletId;
   const toName = toRow[0].name ?? toWalletId;
   const fromInitialBalance = Number(fromRow[0].initial_balance) || 0;
+  // Dibaca sebelum transaksi hanya untuk tahu dompet mana yang dikunci; dicek ulang setelah barisnya terkunci.
+  const [current] = await sql<WalletTransferRow[]>`select * from wallet_transfers where id = ${id}`;
+  if (!current) return Response.json({ error: 'Transfer tidak ditemukan.' }, { status: 404 });
   let before: WalletTransferRow | undefined;
   let update: Record<string, unknown>;
   let applied = null as AppliedLinks | null;
@@ -61,40 +64,47 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       // tidak balapan (TOCTOU) dengan transfer lain (POST/PUT) dari dompet yang sama yang tiba
       // hampir bersamaan — tanpa ini, lock di POST tidak berarti apa-apa karena PUT bisa
       // menyelinap tanpa ikut menunggu giliran.
-      await pgTx`select pg_advisory_xact_lock(hashtext(${fromWalletId}))`;
-      // Kunci baris transfer (urutan kunci: dompet -> baris transfer -> closings) supaya tautan closing
-      // yang dibuat bersamaan dari sisi Closing tidak menyelinap di antara cek jumlah dan update.
-      const locked = await lockTransferRow(pgTx, id);
-      if (!locked) throw new TransferValidationError('Transfer tidak ditemukan.');
-      const [existing] = await pgTx<WalletTransferRow[]>`select * from wallet_transfers where id = ${id}`;
-      before = existing;
+      // Dompet lama ikut dikunci & dicek: jumlah dikecilkan atau dompet tujuan diganti menarik uang dari dompet tujuan lama.
+      let result: Record<string, unknown> = {};
+      await guardWalletBalances(pgTx, [fromWalletId, toWalletId, current.from_wallet_id, current.to_wallet_id], async () => {
+        // Kunci baris transfer (urutan kunci: dompet -> baris transfer -> closings) supaya tautan closing
+        // yang dibuat bersamaan dari sisi Closing tidak menyelinap di antara cek jumlah dan update.
+        const locked = await lockTransferRow(pgTx, id);
+        if (!locked) throw new TransferValidationError('Transfer tidak ditemukan.');
+        const [existing] = await pgTx<WalletTransferRow[]>`select * from wallet_transfers where id = ${id}`;
+        before = existing;
+        if (existing.from_wallet_id !== current.from_wallet_id || existing.to_wallet_id !== current.to_wallet_id) {
+          throw new TransferValidationError('Transfer baru saja diubah — muat ulang lalu coba lagi.');
+        }
 
-      // Hitung saldo dompet asal TANPA transfer ini (excludeTransferId) — supaya edit transfer
-      // yang sama (mis. cuma ganti catatan) tidak keblokir oleh kontribusi transfer itu sendiri.
-      const fromBalance = await computeWalletBalance(db, fromWalletId, fromInitialBalance, id, undefined, pgTx);
-      if (amount > fromBalance) {
-        throw new TransferValidationError(`Saldo "${fromName}" tidak cukup (saldo saat ini Rp${Math.round(fromBalance).toLocaleString('id-ID')}).`);
-      }
+        // Hitung saldo dompet asal TANPA transfer ini (excludeTransferId) — supaya edit transfer
+        // yang sama (mis. cuma ganti catatan) tidak keblokir oleh kontribusi transfer itu sendiri.
+        const fromBalance = await computeWalletBalance(db, fromWalletId, fromInitialBalance, id, undefined, pgTx);
+        if (amount > fromBalance) {
+          throw new TransferValidationError(`Saldo "${fromName}" tidak cukup (saldo saat ini Rp${Math.round(fromBalance).toLocaleString('id-ID')}).`);
+        }
 
-      const newDate = typeof data.date === 'string' && data.date ? data.date : existing.date;
-      const newNote = (data.note as string | undefined) ?? '';
-      await pgTx`
-        update wallet_transfers
-        set from_wallet_id = ${fromWalletId}, to_wallet_id = ${toWalletId}, amount = ${amount},
-            date = ${newDate}, note = ${newNote}, updated_at = now()
-        where id = ${id}
-      `;
-      // Jumlah tak boleh turun di bawah total tautan; bila tautan dikirim, validasi alokasi memakai jumlah baru.
-      if (links === undefined) {
-        const problem = transferAmountProblem(amount, await linkedTotalOfTransfer(pgTx, id));
-        if (problem) throw new TransferValidationError(problem);
-      } else {
-        applied = await applyTransferLinks(pgTx, { transferId: id, transferAmount: amount, links, username: guard.username });
-      }
-      return { fromWalletId, toWalletId, amount, date: newDate, note: newNote };
+        const newDate = typeof data.date === 'string' && data.date ? data.date : existing.date;
+        const newNote = (data.note as string | undefined) ?? '';
+        await pgTx`
+          update wallet_transfers
+          set from_wallet_id = ${fromWalletId}, to_wallet_id = ${toWalletId}, amount = ${amount},
+              date = ${newDate}, note = ${newNote}, updated_at = now()
+          where id = ${id}
+        `;
+        // Jumlah tak boleh turun di bawah total tautan; bila tautan dikirim, validasi alokasi memakai jumlah baru.
+        if (links === undefined) {
+          const problem = transferAmountProblem(amount, await linkedTotalOfTransfer(pgTx, id));
+          if (problem) throw new TransferValidationError(problem);
+        } else {
+          applied = await applyTransferLinks(pgTx, { transferId: id, transferAmount: amount, links, username: guard.username });
+        }
+        result = { fromWalletId, toWalletId, amount, date: newDate, note: newNote };
+      });
+      return result;
     });
   } catch (err) {
-    if (err instanceof SettlementError) return Response.json({ error: err.message }, { status: 400 });
+    if (err instanceof SettlementError || err instanceof WalletBalanceError) return Response.json({ error: err.message }, { status: 400 });
     if (err instanceof TransferValidationError) {
       const status = err.message === 'Transfer tidak ditemukan.' ? 404 : 400;
       return Response.json({ error: err.message }, { status });

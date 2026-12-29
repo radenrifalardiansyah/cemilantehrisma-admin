@@ -611,6 +611,8 @@ _${storeName}_`.trim();
   }, [highlightOrderId, orders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Aksi yang mengubah uang masuk pesanan: saldo di tab ini + jendela lain ikut diperbarui.
+  // Hapus/batal/Selesai juga mengubah stok → jendela Produk & Stok dimuat ulang.
+  const stockChanged = () => bumpData('products', 'orders-tab');
   const walletsChanged = () => { refetchBalances(); bumpData('wallets', 'orders-tab'); };
 
   const del = async (id: string) => {
@@ -618,10 +620,11 @@ _${storeName}_`.trim();
     const r = await fetch(`${API}/api/orders/${id}`, { method: 'DELETE', headers });
     if (r.ok) {
       setOrders(o => o.filter(x => x.id !== id));
-      walletsChanged();
+      walletsChanged(); stockChanged();
       toast.success('Pesanan berhasil dihapus & stok dikembalikan ke gudang.');
     } else {
-      toast.error('Gagal menghapus pesanan.');
+      const { error } = await r.json().catch(() => ({ error: undefined })) as { error?: string };
+      toast.error(error ?? 'Gagal menghapus pesanan.');
     }
   };
 
@@ -635,10 +638,11 @@ _${storeName}_`.trim();
     });
     if (r.ok) {
       setOrders(o => o.map(x => x.id === id ? { ...x, status: 'dibatalkan', stockRestored: true } : x));
-      walletsChanged();
+      walletsChanged(); stockChanged();
       toast.success('Pesanan dibatalkan & stok dikembalikan ke gudang.');
     } else {
-      toast.error('Gagal membatalkan pesanan.');
+      const { error } = await r.json().catch(() => ({ error: undefined })) as { error?: string };
+      toast.error(error ?? 'Gagal membatalkan pesanan.');
     }
     setCancelingId(null);
   };
@@ -652,7 +656,7 @@ _${storeName}_`.trim();
     });
     if (r.ok) {
       setOrders(o => o.map(x => x.id === id ? { ...x, status: 'selesai' } : x));
-      walletsChanged();
+      walletsChanged(); stockChanged();
       toast.success('Pesanan ditandai selesai — sudah ikut terhitung di Laporan Keuangan.');
     } else {
       const { error } = await r.json().catch(() => ({ error: undefined })) as { error?: string };
