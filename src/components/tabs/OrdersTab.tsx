@@ -27,6 +27,7 @@ import { WHATSAPP_NUMBER } from '@/lib/whatsapp';
 import { normalizePhone, isValidIdMobile } from '@/lib/phone';
 import { RecordHistoryPanel } from '@/components/RecordHistory';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import PageLoader from '@/components/PageLoader';
 import { SITE_URL } from '@/lib/branding';
@@ -609,11 +610,15 @@ _${storeName}_`.trim();
     return () => clearTimeout(t);
   }, [highlightOrderId, orders]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Aksi yang mengubah uang masuk pesanan: saldo di tab ini + jendela lain ikut diperbarui.
+  const walletsChanged = () => { refetchBalances(); bumpData('wallets', 'orders-tab'); };
+
   const del = async (id: string) => {
     if (!await confirm({ message: 'Hapus pesanan ini? Stok yang sudah terpotong akan dikembalikan ke gudang. Tindakan ini tidak bisa diurungkan.', danger: true })) return;
     const r = await fetch(`${API}/api/orders/${id}`, { method: 'DELETE', headers });
     if (r.ok) {
       setOrders(o => o.filter(x => x.id !== id));
+      walletsChanged();
       toast.success('Pesanan berhasil dihapus & stok dikembalikan ke gudang.');
     } else {
       toast.error('Gagal menghapus pesanan.');
@@ -630,6 +635,7 @@ _${storeName}_`.trim();
     });
     if (r.ok) {
       setOrders(o => o.map(x => x.id === id ? { ...x, status: 'dibatalkan', stockRestored: true } : x));
+      walletsChanged();
       toast.success('Pesanan dibatalkan & stok dikembalikan ke gudang.');
     } else {
       toast.error('Gagal membatalkan pesanan.');
@@ -646,6 +652,7 @@ _${storeName}_`.trim();
     });
     if (r.ok) {
       setOrders(o => o.map(x => x.id === id ? { ...x, status: 'selesai' } : x));
+      walletsChanged();
       toast.success('Pesanan ditandai selesai — sudah ikut terhitung di Laporan Keuangan.');
     } else {
       const { error } = await r.json().catch(() => ({ error: undefined })) as { error?: string };
@@ -801,7 +808,7 @@ _${storeName}_`.trim();
     });
     if (r.ok) {
       setOrders(o => o.map(x => x.id === id ? { ...x, paymentStatus: 'lunas', walletId } : x));
-      refetchBalances();
+      walletsChanged();
       toast.success(wasBaru
         ? 'Ditandai lunas. Uang masuk laporan setelah pesanan Selesai.'
         : 'Pesanan ditandai lunas — sudah ikut terhitung di Laporan Keuangan.');
@@ -959,6 +966,7 @@ _${storeName}_`.trim();
   // ─── Edit pesanan ───────────────────────────────────────────────────────────
   const [editingOrder,   setEditingOrder]   = useState<Order | null>(null);
   const [savingEdit,     setSavingEdit]     = useState(false);
+  useBalanceRefresh(!!payOrder || !!markLunasOrder || showBulkMarkLunas || !!editingOrder, refetchBalances);
   const [editItems,      setEditItems]      = useState<EditItem[]>([]);
   const [editCustomerName,  setEditCustomerName]  = useState('');
   const [editCustomerPhone, setEditCustomerPhone] = useState('');
@@ -1401,7 +1409,7 @@ _${storeName}_`.trim();
       });
       if (r.ok) {
         const d = await r.json() as { created: number; skippedInvalid: number; skippedDuplicate: number };
-        await load(); bumpData('products', 'orders-tab'); bumpData('wallets', 'orders-tab');
+        await load(); bumpData('products', 'orders-tab'); walletsChanged();
         const extra = [
           d.skippedDuplicate > 0 ? `${d.skippedDuplicate} No. Invoice duplikat dilewati` : '',
           d.skippedInvalid   > 0 ? `${d.skippedInvalid} baris tidak lengkap dilewati` : '',
@@ -2029,7 +2037,7 @@ _${storeName}_`.trim();
               options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
             {markLunasWalletId && (
               <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                Saldo saat ini: {formatRp(walletBalances[markLunasWalletId] ?? 0)}
+                Saldo saat ini: {balanceText(walletBalances, markLunasWalletId)}
               </p>
             )}
           </div>
@@ -2070,7 +2078,7 @@ _${storeName}_`.trim();
               options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
             {bulkMarkLunasWalletId && (
               <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                Saldo saat ini: {formatRp(walletBalances[bulkMarkLunasWalletId] ?? 0)}
+                Saldo saat ini: {balanceText(walletBalances, bulkMarkLunasWalletId)}
               </p>
             )}
           </Field>
@@ -2239,7 +2247,7 @@ _${storeName}_`.trim();
                     options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
                   {editWalletId && (
                     <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                      Saldo saat ini: {formatRp(walletBalances[editWalletId] ?? 0)}
+                      Saldo saat ini: {balanceText(walletBalances, editWalletId)}
                     </p>
                   )}
                 </Field>

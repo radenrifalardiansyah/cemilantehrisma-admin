@@ -64,6 +64,7 @@ export default function PurchaseFlowTab({ creds, view, canApprove, canApprovePo,
           suppliers={suppliers}
           walletOptions={walletOptions}
           walletBalances={walletBalances}
+          refetchBalances={refetchBalances}
           storeHeader={storeHeader}
           canApprove={canApprove}
           canApprovePo={canApprovePo}

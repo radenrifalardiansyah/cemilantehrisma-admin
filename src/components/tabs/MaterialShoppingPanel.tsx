@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import { Plus, X, Loader2, ShoppingCart, ClipboardList, Check, Trash2, Pencil, Eye, Undo2, Search, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import { pdf } from '@react-pdf/renderer';
@@ -30,6 +31,8 @@ interface Props {
   suppliers: { id: string; name: string }[];
   walletOptions: Opt[];
   walletBalances: Record<string, number>;
+  /** Muat ulang saldo saat form berdompet dibuka. */
+  refetchBalances: () => void;
   /** id dompet → nama, untuk menampilkan dompet yang dipakai pembelian. */
   walletNames: Record<string, string>;
   /** Dipanggil setelah daftar diproses jadi pembelian, supaya induk memuat ulang stok/pembelian/saldo. */
@@ -85,7 +88,7 @@ const STATUS_BADGE: Record<ShoppingGroup['status'], { label: string; cls: string
   selesai:  { label: SHOPPING_STATUS_LABEL.selesai, cls: 'badge-green' },
 };
 
-export default function MaterialShoppingPanel({ creds, materials, suppliers, walletOptions, walletBalances, walletNames, onProcessed }: Props) {
+export default function MaterialShoppingPanel({ creds, materials, suppliers, walletOptions, walletBalances, refetchBalances, walletNames, onProcessed }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
   const headers = { 'x-admin-auth': creds, 'Content-Type': 'application/json' };
@@ -118,6 +121,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
 
   // Detail daftar (centang) & proses
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  useBalanceRefresh(showCreate || detailKey !== null, refetchBalances);
   // Info daftar yang sedang dibuka (diedit di modal yang sama dengan centang item)
   const [dDate, setDDate] = useState('');
   const [dSupplierId, setDSupplierId] = useState('');
@@ -1029,7 +1033,7 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                     <div>
                       <label style={fieldLabel}>Dompet Utama <span style={{ color: 'var(--danger)' }}>*</span></label>
                       <SearchSelect value={walletId} onChange={setWalletId} options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
-                      {walletId && <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>Saldo: {formatRp(walletBalances[walletId] ?? 0)} · dipakai item yang tidak dipilih dompetnya</p>}
+                      {walletId && <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>Saldo: {balanceText(walletBalances, walletId)} · dipakai item yang tidak dipilih dompetnya</p>}
                     </div>
                   </div>
                   {walletTotals.size > 0 && (
@@ -1037,14 +1041,14 @@ export default function MaterialShoppingPanel({ creds, materials, suppliers, wal
                       <p className="font-bold" style={{ color: 'var(--text-primary)' }}>Ringkasan per dompet — {purchaseCount} pembelian akan dibuat</p>
                       {[...walletTotals.entries()].map(([w, total]) => (
                         <div key={w} className="flex justify-between gap-3">
-                          <span className="min-w-0 break-words" style={{ color: 'var(--text-secondary)' }}>{walletNames[w] ?? 'Dompet'} <span style={{ color: 'var(--text-muted)' }}>(saldo {formatRp(walletBalances[w] ?? 0)})</span></span>
-                          <span className="font-bold tabular" style={{ color: (paymentStatus === 'lunas' ? total : 0) + (costWalletTotals.get(w) ?? 0) > (walletBalances[w] ?? 0) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
+                          <span className="min-w-0 break-words" style={{ color: 'var(--text-secondary)' }}>{walletNames[w] ?? 'Dompet'} <span style={{ color: 'var(--text-muted)' }}>(saldo {balanceText(walletBalances, w)})</span></span>
+                          <span className="font-bold tabular" style={{ color: (paymentStatus === 'lunas' ? total : 0) + (costWalletTotals.get(w) ?? 0) > (walletBalances[w] ?? Infinity) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
                         </div>
                       ))}
                       {[...costWalletTotals.entries()].map(([w, total]) => (
                         <div key={`c-${w}`} className="flex justify-between gap-3">
                           <span className="min-w-0 break-words" style={{ color: 'var(--text-secondary)' }}>Biaya tambahan · {walletNames[w] ?? 'Dompet'}</span>
-                          <span className="font-bold tabular" style={{ color: total + (paymentStatus === 'lunas' ? walletTotals.get(w) ?? 0 : 0) > (walletBalances[w] ?? 0) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
+                          <span className="font-bold tabular" style={{ color: total + (paymentStatus === 'lunas' ? walletTotals.get(w) ?? 0 : 0) > (walletBalances[w] ?? Infinity) ? 'var(--danger)' : 'var(--text-primary)' }}>{formatRp(total)}</span>
                         </div>
                       ))}
                       {costTotal > 0 && paymentStatus === 'belum_lunas' && (

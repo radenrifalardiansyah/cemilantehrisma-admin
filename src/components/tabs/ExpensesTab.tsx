@@ -28,6 +28,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import PageLoader from '@/components/PageLoader';
 import { DateInput } from '@/components/DateTimeInput';
 
@@ -166,6 +167,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
   const { from, to } = periodRange(period, customFrom, customTo);
 
   const [editing,    setEditing]    = useState<{ id: string } & ExpenseForm | null>(null);
+  useBalanceRefresh(!!editing, refetchBalances);
   const [isNew,      setIsNew]      = useState(false);
   const [saving,     setSaving]     = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -870,7 +872,7 @@ export default function ExpensesTab({ creds }: { creds: string }) {
                   options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
                 {editing.walletId && (
                   <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                    Saldo saat ini: {formatRp(walletBalances[editing.walletId] ?? 0)}
+                    Saldo saat ini: {balanceText(walletBalances, editing.walletId)}
                   </p>
                 )}
               </Field>

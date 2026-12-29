@@ -25,6 +25,7 @@ import Tooltip from '@/components/Tooltip';
 import { useToast } from '@/components/Toast';
 import { recognizeTransferAmount } from '@/lib/receipt-ocr';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { resolveScannedProductId } from '@/lib/scan';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
@@ -428,6 +429,8 @@ export default function PosTab({
   const wallets = useWallets(creds);
   const [walletBalances, refetchBalances] = useWalletBalances(creds, wallets);
   const walletOptions = activeWalletOptions(wallets, walletBalances);
+  // Kasir selalu ter-mount: tanpa ini saldonya tertinggal dari transaksi di tab lain (mode Klasik).
+  useBalanceRefresh(isActive, refetchBalances);
 
   // ── Info toko (nama, alamat, telepon, logo) — dipakai di struk cetak & pesan WA ──
   useEffect(() => {
@@ -1515,7 +1518,7 @@ export default function PosTab({
                     options={walletOptions} placeholder="– Dompet Tujuan –" searchPlaceholder="Cari dompet…" />
                   {walletId && (
                     <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                      Saldo saat ini: {formatCurrency(walletBalances[walletId] ?? 0)}
+                      Saldo saat ini: {balanceText(walletBalances, walletId)}
                     </p>
                   )}
                 </div>

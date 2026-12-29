@@ -30,6 +30,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { resolveIcon } from '@/lib/icon-registry';
 import { activeWalletOptions, type WalletDoc } from '@/lib/useWallets';
+import { useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import PageLoader from '@/components/PageLoader';
 import { DateInput } from '@/components/DateTimeInput';
 import TransferClosingPicker, { closingLinksProblem, type PayableClosing } from '@/components/tabs/TransferClosingPicker';
@@ -203,16 +204,14 @@ export default function WalletsTab({ creds }: { creds: string }) {
         fetch(`${API}/api/wallet-transfers`, { headers }),
       ]);
       const walletList: WalletDoc[] = wRes.ok ? (await wRes.json() as { wallets: WalletDoc[] }).wallets : [];
-      const { balances: nextBalances, unassigned: nextUnassigned } = bRes.ok
-        ? await bRes.json() as { balances: Record<string, number>; unassigned: number }
-        : { balances: {}, unassigned: 0 };
+      // Gagal muat: saldo terakhir dipertahankan (bukan Rp0).
+      const nextTotals = bRes.ok ? await bRes.json() as { balances: Record<string, number>; unassigned: number } : null;
       const transferList: Transfer[] = tRes.ok ? (await tRes.json() as { transfers: Transfer[] }).transfers : [];
       if (myLoadId !== loadIdRef.current) return;
 
       setWallets(walletList);
       setTransfers(transferList);
-      setBalances(nextBalances);
-      setUnassigned(nextUnassigned);
+      if (nextTotals) { setBalances(nextTotals.balances); setUnassigned(nextTotals.unassigned); }
       // Spinner dimatikan hanya oleh load TERBARU, setelah datanya disetel. Mount-effect
       // (non-silent) dan poll pertama useVisiblePolling (silent) jalan di commit yang sama;
       // load awal kalah balapan, dan kalau ia mematikan spinner sendiri, tab sempat menampilkan
@@ -230,6 +229,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
   useVisiblePolling(() => load(true), WALLETS_POLL_MS, []);
 
   const walletOptions = activeWalletOptions(wallets, balances);
+  useBalanceRefresh(!!transferEditing, () => { void load(true); });
   const walletName = (id: string) => wallets.find(w => w.id === id)?.name ?? '(dompet dihapus)';
 
   // ─── Dompet: CRUD ────────────────────────────────────────────────

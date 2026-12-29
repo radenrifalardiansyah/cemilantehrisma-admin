@@ -11,6 +11,7 @@ import { DateInput } from '@/components/DateTimeInput';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { activeWalletOptions, useWalletBalances, useWallets } from '@/lib/useWallets';
+import { balanceText } from '@/lib/useBalanceRefresh';
 import { formatRp } from '@/lib/format';
 import { formatDueDate } from '@/lib/receivable';
 import { PAY_TOLERANCE } from '@/lib/payables-core';
@@ -183,7 +184,7 @@ export default function PurchasePaymentDialog({ creds, purchase, canEdit, onClos
             <Field label="Tanggal bayar" required><DateInput value={date} onChange={setDate} /></Field>
             <Field label="Dompet sumber" required>
               <SearchSelect value={walletId} onChange={setWalletId} options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
-              {walletId && <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>Saldo saat ini: {formatRp(walletBalance)}</p>}
+              {walletId && <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>Saldo saat ini: {balanceText(balances, walletId)}</p>}
             </Field>
             <Field label="Catatan (opsional)">
               <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={500} className="input" style={{ resize: 'vertical', minHeight: 60 }} placeholder="cth: Transfer termin 1" />

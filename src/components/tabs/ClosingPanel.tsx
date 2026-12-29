@@ -9,6 +9,7 @@ import { useToast } from '@/components/Toast';
 import { DateInput } from '@/components/DateTimeInput';
 import type { Action } from '@/types/rbac';
 import { formatRp } from '@/lib/format';
+import { useBumpData } from '@/lib/data-sync';
 import { normalizePhone } from '@/lib/phone';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
@@ -54,6 +55,7 @@ export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onCh
   const toast = useToast();
   const confirm = useConfirm();
   const headers = { 'x-admin-auth': creds };
+  const bumpData = useBumpData();
 
   const [pending, setPending] = useState<Pending | null>(null);
   const [closings, setClosings] = useState<ClosingItem[]>([]);
@@ -711,7 +713,7 @@ export default function ClosingPanel({ creds, can, canWallet, isSuperAdmin, onCh
 
       {settleTarget && settleTarget.totalCogs != null && (
         <ClosingSettlementDialog
-          creds={creds} onClose={() => setSettleTarget(null)} onDone={load}
+          creds={creds} onClose={() => setSettleTarget(null)} onDone={() => { bumpData('wallets', 'closing-panel'); return load(); }}
           closing={{ id: settleTarget.id, periodFrom: settleTarget.periodFrom, periodTo: settleTarget.periodTo, totalCogs: settleTarget.totalCogs, settlementRemaining: settleTarget.settlementRemaining ?? settleTarget.totalCogs }}
         />
       )}

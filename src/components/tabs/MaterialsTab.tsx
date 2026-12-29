@@ -28,6 +28,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import PageLoader from '@/components/PageLoader';
 import MaterialShoppingPanel from '@/components/tabs/MaterialShoppingPanel';
 import EmptyAddCard from '@/components/EmptyAddCard';
@@ -748,6 +749,7 @@ export default function MaterialsTab({ creds, highlightMaterialId, onHighlightHa
   const wallets = useWallets(creds);
   const [walletBalances, refetchBalances] = useWalletBalances(creds, wallets);
   const walletOptions = activeWalletOptions(wallets, walletBalances);
+  useBalanceRefresh(showPurchaseForm, refetchBalances);
 
   const resetPurchaseForm = () => {
     setEditingPurchase(null); setSupplierId(''); setSupplierName(''); setPurchaseDate(todayISO());
@@ -1112,6 +1114,7 @@ ${pdfUrl}`.trim();
       if (r.ok) {
         const d = await r.json() as { created: number; skippedInvalid: number };
         await Promise.all([loadMaterials(), loadPurchases()]); bumpData('procurement', 'materials-tab');
+        refetchBalances(); bumpData('wallets', 'materials-tab');
         const totalSkipped = d.skippedInvalid + skippedInvalidClient;
         toast.success(`${d.created} pembelian berhasil diimpor.${totalSkipped > 0 ? ` (${totalSkipped} baris tidak valid dilewati)` : ''}`);
       } else {
@@ -1784,6 +1787,7 @@ ${pdfUrl}`.trim();
             suppliers={suppliers}
             walletOptions={walletOptions}
             walletBalances={walletBalances}
+            refetchBalances={refetchBalances}
             walletNames={Object.fromEntries(wallets.map(w => [w.id, w.name]))}
             onProcessed={() => { loadMaterials(); loadPurchases(); refetchBalances(); bumpData('procurement', 'materials-tab'); bumpData('wallets', 'materials-tab'); }}
           />
@@ -2358,7 +2362,7 @@ ${pdfUrl}`.trim();
                   options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
                 {purchaseWalletId && (
                   <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                    Saldo saat ini: {formatRp(walletBalances[purchaseWalletId] ?? 0)}
+                    Saldo saat ini: {balanceText(walletBalances, purchaseWalletId)}
                   </p>
                 )}
               </div>

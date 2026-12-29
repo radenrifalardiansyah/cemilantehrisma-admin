@@ -33,6 +33,7 @@ import Tooltip from '@/components/Tooltip';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import type { PosProduct } from '@/lib/pos-types';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import RecapBillingDialog, { type BillingAction, type SavedInvoice } from '@/components/tabs/RecapBillingDialog';
 import { canBillRecap, formatInvoiceDate, isRecapBilled, type RecapInvoiceInfo } from '@/lib/recap-invoices';
 import {
@@ -1470,6 +1471,13 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     ? ` PERINGATAN: ada pengiriman dengan tanggal kirim lebih dari ${STALE_APPROVE_DAYS} hari lalu — dampaknya ke laporan tercatat di tanggal kirim tersebut, bukan hari ini.`
     : '';
 
+  // Biaya tambahan kirim memotong dompet saat approve dan dikembalikan saat pengiriman approved dihapus.
+  const shipmentsEffected = (list: Shipment[]) => {
+    const wallets = list.some(s => (s.extraCosts?.length ?? 0) > 0);
+    bumpMitra({ products: true, wallets });
+    if (wallets) refetchBalances();
+  };
+
   const approveShipmentRow = async (s: Shipment) => {
     if (approvingShipmentId) return;
     if (!await confirm({ title: 'Approve pengiriman', message: `Approve pengiriman ke "${s.locationName}"? Stok toko & gudang akan berkurang dan stok titip di lokasi bertambah.${staleNote([s])}` })) return;
@@ -1478,7 +1486,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
       const r = await fetch(`${API}/api/consignment/send/${s.id}/approve`, { method: 'POST', headers });
       const data = await r.json().catch(() => ({} as { error?: string }));
       if (!r.ok) { toast.error((data as { error?: string }).error ?? 'Gagal meng-approve pengiriman.'); await loadShipments(); return; }
-      bumpMitra({ products: true });
+      shipmentsEffected([s]);
       toast.success(`Pengiriman ke "${s.locationName}" di-approve.`);
       await Promise.all([loadShipments(), loadLocations()]);
     } catch {
@@ -1538,7 +1546,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
           break;
         }
       }
-      if (approvedCount > 0) { bumpMitra({ products: true }); toast.success(`${approvedCount} pengiriman di-approve.`); }
+      if (approvedCount > 0) { shipmentsEffected(drafts); toast.success(`${approvedCount} pengiriman di-approve.`); }
       if (failed.length > 0) toast.error(`${failed.length} gagal: ` + failed.slice(0, 3).map(f => `${f.label} (${f.reason})`).join(' • ') + (failed.length > 3 ? ` (+${failed.length - 3} lainnya)` : ''));
       if (aborted) toast.error(`${aborted} Batch berikutnya tidak diproses.`);
       setSelectedShipments(new Set());
@@ -1559,7 +1567,7 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     try {
       const r = await fetch(`${API}/api/consignment/send/${s.id}`, { method: 'DELETE', headers });
       if (r.ok) {
-        bumpMitra({ products: true });
+        shipmentsEffected([s]);
         setShipments(prev => prev.filter(x => x.id !== s.id));
         setSelectedShipments(sel => { const n = new Set(sel); n.delete(s.id); return n; });
         toast.success('Riwayat kirim berhasil dihapus.');
@@ -1718,7 +1726,7 @@ _${storeHeader.name}_`.trim();
     const ids = [...selectedShipments];
     const results = await Promise.all(ids.map(id => fetch(`${API}/api/consignment/send/${id}`, { method: 'DELETE', headers }).then(r => r.ok).catch(() => false)));
     const okIds = ids.filter((_, i) => results[i]);
-    if (okIds.length > 0) bumpMitra({ products: true });
+    if (okIds.length > 0) shipmentsEffected(selected.filter(s => okIds.includes(s.id)));
     setShipments(prev => prev.filter(s => !okIds.includes(s.id)));
     setSelectedShipments(new Set());
     await loadLocations();
@@ -1893,6 +1901,7 @@ _${storeHeader.name}_`.trim();
   const [showBulkMarkLunasRecaps, setShowBulkMarkLunasRecaps] = useState(false);
   const [bulkMarkLunasWalletId, setBulkMarkLunasWalletId] = useState('');
   const [bulkMarkingLunasRecaps, setBulkMarkingLunasRecaps] = useState(false);
+  useBalanceRefresh(showSendForm || showRecapForm || showBulkMarkLunasRecaps, refetchBalances);
   const [recapView, setRecapView] = useViewMode('consignment-recaps', 'table');
 
   const [recapSearch,   setRecapSearch]   = useState('');
@@ -4495,7 +4504,7 @@ _${storeHeader.name}_`.trim();
               options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
             {bulkMarkLunasWalletId && (
               <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                Saldo saat ini: {formatRp(walletBalances[bulkMarkLunasWalletId] ?? 0)}
+                Saldo saat ini: {balanceText(walletBalances, bulkMarkLunasWalletId)}
               </p>
             )}
           </Field>
@@ -4685,7 +4694,7 @@ _${storeHeader.name}_`.trim();
                     options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
                   {recapWalletId && (
                     <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                      Saldo saat ini: {formatRp(walletBalances[recapWalletId] ?? 0)}
+                      Saldo saat ini: {balanceText(walletBalances, recapWalletId)}
                     </p>
                   )}
                 </Field>

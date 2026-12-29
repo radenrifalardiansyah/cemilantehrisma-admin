@@ -1,5 +1,6 @@
 'use client';
 
+import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toDataUri } from '@/lib/pdf/logo';
 import { ClipboardList, PackageCheck, PackageMinus, FilePen, CircleCheck, CircleX, Send, LayoutGrid, Plus, Pencil, Trash2, X, Check, Loader2, Ban, MessageCircle, Search, Upload, ChevronLeft, ChevronRight, Printer, Undo2 } from 'lucide-react';
@@ -136,6 +137,8 @@ interface Props {
   suppliers: FlowSupplier[];
   walletOptions: { value: string; label: string; sublabel?: string }[];
   walletBalances: Record<string, number>;
+  /** Muat ulang saldo saat form GR dibuka. */
+  refetchBalances: () => void;
   storeHeader: StoreHeader;
   canApprove: boolean;
   /** Hak approve PO (menyetujui PO sebelum dikirim & dibuatkan GR). */
@@ -147,7 +150,7 @@ interface Props {
 }
 
 export default function PurchaseFlowPanel({
-  creds, view, onGoto, openGrId, onOpenGrHandled, materials, suppliers, walletOptions, walletBalances, storeHeader, canApprove, canApprovePo, onStockChanged, syncId,
+  creds, view, onGoto, openGrId, onOpenGrHandled, materials, suppliers, walletOptions, walletBalances, refetchBalances, storeHeader, canApprove, canApprovePo, onStockChanged, syncId,
 }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -333,6 +336,7 @@ ${pdfUrl}`.trim();
 
   // ── Form GR ────────────────────────────────────────────────────────────────
   const [editingGr, setEditingGr] = useState<Gr | null>(null);
+  useBalanceRefresh(!!editingGr, refetchBalances);
   const [gRows, setGRows] = useState<GrRowInput[]>([]);
   const [gDate, setGDate] = useState(todayISO());
   const [gNote, setGNote] = useState('');
@@ -1329,7 +1333,7 @@ ${pdfUrl}`.trim();
               <div>
                 <label style={fieldLabel}>Dompet Sumber {canApprove && <span style={{ color: 'var(--danger)' }}>*</span>}</label>
                 <SearchSelect value={gWallet} onChange={setGWallet} options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
-                {gWallet && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Saldo saat ini: {formatRp(walletBalances[gWallet] ?? 0)}</p>}
+                {gWallet && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Saldo saat ini: {balanceText(walletBalances, gWallet)}</p>}
               </div>
 
               <div>

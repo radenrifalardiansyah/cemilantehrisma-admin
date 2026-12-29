@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatRp } from './format';
 import { useDataRevision } from './data-sync';
+import { balanceText } from './useBalanceRefresh';
 
 export interface WalletDoc {
   id: string; name: string; type: 'cash' | 'bank' | 'ewallet' | 'other';
@@ -35,13 +35,14 @@ export function useWallets(creds: string) {
 export function activeWalletOptions(wallets: WalletDoc[], balances?: Record<string, number>) {
   return wallets.filter(w => w.isActive).map(w => ({
     value: w.id, label: w.name,
-    sublabel: balances ? formatRp(balances[w.id] ?? 0) : undefined,
+    sublabel: balances ? balanceText(balances, w.id) : undefined,
   }));
 }
 
 // Dipakai di form-form yang MENGURANGI saldo dompet (Pengeluaran, Pembelian Bahan Baku, Prive)
 // untuk menampilkan saldo dompet terpilih saat ini, supaya user tahu cukup/tidaknya saldo sebelum
-// transaksi disimpan. Tidak dipakai di form yang menambah saldo (Pemasukan, POS, Pesanan,
+// transaksi disimpan. Saldo hanya dimuat saat mount & refetch(): form pemakainya wajib memasang useBalanceRefresh
+// supaya angkanya terkini saat dibuka. Tidak dipakai di form yang menambah saldo (Pemasukan, POS, Pesanan,
 // Konsinyasi, Modal) karena saldo "sebelum transaksi" tidak relevan di sana.
 //
 // Tahap 6 migrasi (lihat plan gleaming-wondering-quokka.md) — dulu di sini fetch SELURUH histori
@@ -57,8 +58,9 @@ export function useWalletBalances(creds: string, wallets: WalletDoc[]) {
     if (wallets.length === 0) return;
     let cancelled = false;
     fetch('/api/wallets/balances', { headers: { 'x-admin-auth': creds } })
-      .then(r => r.ok ? r.json() as Promise<{ balances: Record<string, number> }> : Promise.resolve({ balances: {} }))
-      .then(d => { if (!cancelled) setBalances(d.balances); })
+      .then(r => r.ok ? r.json() as Promise<{ balances: Record<string, number> }> : null)
+      // Gagal muat: pertahankan saldo terakhir, jangan diganti kosong (dulu tampil Rp0).
+      .then(d => { if (!cancelled && d) setBalances(d.balances); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [creds, wallets, refreshKey]);

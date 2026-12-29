@@ -11,6 +11,7 @@ import { DateInput } from '@/components/DateTimeInput';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/Confirm';
 import { activeWalletOptions, useWalletBalances, useWallets } from '@/lib/useWallets';
+import { balanceText } from '@/lib/useBalanceRefresh';
 import { formatRp } from '@/lib/format';
 import { PAY_TOLERANCE } from '@/lib/recap-payments-core';
 
@@ -90,7 +91,6 @@ export default function RecapPaymentDialog({ creds, recap, canEdit, onClose, onD
   }, [creds, recap.id, applyPayments]);
 
   const amountNum = parseFloat(amount) || 0;
-  const walletBalance = balances[walletId] ?? 0;
   const settled = remaining - amountNum <= PAY_TOLERANCE;
   const paidTotal = Math.max(0, total - remaining);
   const problem = remaining <= PAY_TOLERANCE ? 'Rekap ini sudah lunas.'
@@ -170,7 +170,7 @@ export default function RecapPaymentDialog({ creds, recap, canEdit, onClose, onD
             <Field label="Tanggal bayar" required><DateInput value={date} onChange={setDate} /></Field>
             <Field label="Uang masuk ke dompet" required>
               <SearchSelect value={walletId} onChange={setWalletId} options={walletOptions} placeholder="– Pilih Dompet –" searchPlaceholder="Cari dompet…" />
-              {walletId && <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>Saldo saat ini: {formatRp(walletBalance)}</p>}
+              {walletId && <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>Saldo saat ini: {balanceText(balances, walletId)}</p>}
             </Field>
             <Field label="Catatan (opsional)">
               <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={500} className="input" style={{ resize: 'vertical', minHeight: 60 }} placeholder="cth: Transfer termin 1" />
