@@ -29,6 +29,7 @@ import { useConfirm } from '@/components/Confirm';
 import { RecordHistoryButton, RecordHistoryPanel } from '@/components/RecordHistory';
 import { useWallets, useWalletBalances, activeWalletOptions } from '@/lib/useWallets';
 import { balanceText, useBalanceRefresh } from '@/lib/useBalanceRefresh';
+import { PURCHASE_TEMPLATE_COLS, findPurchaseHeader, resolvePurchaseImportWallet, type PurchaseTemplateKey } from '@/lib/purchase-import';
 import PageLoader from '@/components/PageLoader';
 import MaterialShoppingPanel from '@/components/tabs/MaterialShoppingPanel';
 import EmptyAddCard from '@/components/EmptyAddCard';
@@ -216,30 +217,6 @@ function detectMaterialColumn(header: string): MaterialTemplateKey | null {
   const h = header.toLowerCase();
   if (h.includes('nama')) return 'name';
   if (h.includes('satuan') || h.includes('unit')) return 'unit';
-  return null;
-}
-
-// ─── Excel import/export — Pembelian ───────────────────────────────────────
-const PURCHASE_TEMPLATE_COLS = [
-  { header: 'Tanggal (YYYY-MM-DD)', key: 'date',          width: 20 },
-  { header: 'Supplier',             key: 'supplierName',  width: 22 },
-  { header: 'Bahan Baku*',          key: 'materialName',  width: 24 },
-  { header: 'Qty*',                 key: 'qty',           width: 10 },
-  { header: 'Harga Satuan*',        key: 'price',         width: 16 },
-  { header: 'Status Pembayaran',    key: 'paymentStatus', width: 18 },
-  { header: 'Catatan',              key: 'note',          width: 28 },
-] as const;
-type PurchaseTemplateKey = typeof PURCHASE_TEMPLATE_COLS[number]['key'];
-
-function detectPurchaseColumn(header: string): PurchaseTemplateKey | null {
-  const h = header.toLowerCase();
-  if (h.includes('tanggal') || h.includes('date')) return 'date';
-  if (h.includes('supplier')) return 'supplierName';
-  if (h.includes('bahan')) return 'materialName';
-  if (h.includes('qty') || h.includes('jumlah')) return 'qty';
-  if (h.includes('harga')) return 'price';
-  if (h.includes('status') || h.includes('bayar') || h.includes('lunas')) return 'paymentStatus';
-  if (h.includes('catatan') || h.includes('note')) return 'note';
   return null;
 }
 
@@ -1009,11 +986,12 @@ ${pdfUrl}`.trim();
     noteCell.value =
       'PETUNJUK: Kolom bertanda (*) wajib diisi. Jangan mengubah judul kolom di baris 3. Satu baris = satu bahan baku yang dibeli. '
       + `Kolom Bahan Baku harus persis sama dengan salah satu bahan baku yang sudah ada: ${matNames}. `
-      + 'Kolom Status Pembayaran diisi "Lunas" atau "Belum Lunas" (kosong dianggap Lunas).';
+      + 'Kolom Status Pembayaran diisi "Lunas" atau "Belum Lunas" (kosong dianggap Lunas). '
+      + `Kolom Dompet wajib untuk pembelian Lunas (saldonya langsung berkurang), harus sama dengan salah satu: ${wallets.filter(w => w.isActive).map(w => w.name).join(', ') || '(belum ada dompet)'}. Untuk Belum Lunas dikosongkan.`;
     noteCell.font = { italic: true, size: 10, color: { argb: 'FF6B7280' } };
     noteCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
     noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDF2E9' } };
-    ws.getRow(2).height = 46;
+    ws.getRow(2).height = 76;
 
     const HEADER_ROW_NUM = 3;
     const headerRow = ws.getRow(HEADER_ROW_NUM);
@@ -1034,7 +1012,7 @@ ${pdfUrl}`.trim();
 
     const exampleRow = ws.addRow({
       date: todayISO(), supplierName: suppliers[0]?.name ?? 'UD Sumber Tani', materialName: materials[0]?.name ?? 'Tepung Terigu',
-      qty: 50, price: 12000, paymentStatus: 'Lunas', note: 'Contoh — timpa dengan data pembelian Anda',
+      qty: 50, price: 12000, paymentStatus: 'Lunas', wallet: wallets.find(w => w.isActive)?.name ?? 'Kas Tunai', note: 'Contoh — timpa dengan data pembelian Anda',
     });
     exampleRow.eachCell(cell => { cell.font = { italic: true, color: { argb: 'FF9CA3AF' } }; });
 
@@ -1058,27 +1036,18 @@ ${pdfUrl}`.trim();
       const ws = wb.worksheets[0];
       if (!ws) { toast.error('File Excel tidak valid.'); return; }
 
-      let headerRowNum = -1;
-      let colField = new Map<number, PurchaseTemplateKey>();
-      for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
-        const map = new Map<number, PurchaseTemplateKey>();
-        ws.getRow(r).eachCell((cell, colNumber) => {
-          const field = detectPurchaseColumn(cell.value?.toString() ?? '');
-          if (field) map.set(colNumber, field);
-        });
-        const fields = new Set(map.values());
-        if (fields.has('materialName')) { headerRowNum = r; colField = map; break; }
-      }
-      if (headerRowNum === -1) {
-        toast.error('Kolom "Bahan Baku" tidak ditemukan. Gunakan template yang disediakan.');
+      const header = findPurchaseHeader(ws);
+      if (!header) {
+        toast.error('Judul kolom Bahan Baku, Qty, dan Harga Satuan tidak ditemukan. Gunakan template yang disediakan.');
         return;
       }
+      const { rowNumber: headerRowNum, columns: colField } = header;
 
       const matIdByName = new Map(materials.map(m => [m.name.trim().toLowerCase(), m]));
-      let skippedInvalidClient = 0;
+      const errors: string[] = [];
       const rows: {
-        materialId: string; materialName: string; unit: string; qty: number; price: number;
-        supplierName: string; date: string; note: string; paymentStatus: 'lunas' | 'belum_lunas';
+        rowNumber: number; materialId: string; materialName: string; unit: string; qty: number; price: number;
+        supplierName: string; date: string; note: string; paymentStatus: 'lunas' | 'belum_lunas'; walletId: string | null;
       }[] = [];
       ws.eachRow((row, rowNumber) => {
         if (rowNumber <= headerRowNum) return;
@@ -1094,16 +1063,23 @@ ${pdfUrl}`.trim();
         const material = matIdByName.get(raw.materialName.trim().toLowerCase());
         const qty = cellNumber(vals.qty) || 0;
         const price = cellNumber(vals.price) || 0;
-        if (!material || qty <= 0 || price <= 0) { skippedInvalidClient++; return; }
+        const fail = (reason: string) => { errors.push(`Baris ${rowNumber} (${raw.materialName.trim()}): ${reason}`); };
+        if (!material) return fail('bahan baku tidak ditemukan');
+        if (qty <= 0 || price <= 0) return fail('Qty dan Harga harus lebih dari 0');
+        const paymentStatus = /^belum/i.test(raw.paymentStatus.trim()) ? 'belum_lunas' : 'lunas';
+        const wallet = resolvePurchaseImportWallet(raw.wallet, paymentStatus, wallets);
+        if ('error' in wallet) return fail(wallet.error);
         rows.push({
+          rowNumber, walletId: wallet.walletId, paymentStatus,
           materialId: material.id, materialName: material.name, unit: material.unit, qty, price,
           supplierName: raw.supplierName, date: raw.date || todayISO(), note: raw.note,
-          paymentStatus: /^belum/i.test(raw.paymentStatus.trim()) ? 'belum_lunas' : 'lunas',
         });
       });
 
+      const showErrors = () => { if (errors.length > 0) toast.error(errors.slice(0, 3).join(' • ') + (errors.length > 3 ? ` (+${errors.length - 3} lainnya)` : '')); };
       if (rows.length === 0) {
-        toast.error('Tidak ada data pembelian valid pada file tersebut. Pastikan Bahan Baku sesuai daftar yang ada, dan Qty & Harga terisi.');
+        if (errors.length > 0) showErrors();
+        else toast.error('Tidak ada data pembelian valid pada file tersebut. Pastikan Bahan Baku sesuai daftar yang ada, dan Qty & Harga terisi.');
         return;
       }
 
@@ -1112,11 +1088,12 @@ ${pdfUrl}`.trim();
         body: JSON.stringify({ purchases: rows }),
       });
       if (r.ok) {
-        const d = await r.json() as { created: number; skippedInvalid: number };
+        const d = await r.json() as { created: number; errors?: string[] };
+        errors.push(...(d.errors ?? []));
         await Promise.all([loadMaterials(), loadPurchases()]); bumpData('procurement', 'materials-tab');
         refetchBalances(); bumpData('wallets', 'materials-tab');
-        const totalSkipped = d.skippedInvalid + skippedInvalidClient;
-        toast.success(`${d.created} pembelian berhasil diimpor.${totalSkipped > 0 ? ` (${totalSkipped} baris tidak valid dilewati)` : ''}`);
+        if (d.created > 0) toast.success(`${d.created} pembelian berhasil diimpor.${errors.length > 0 ? ` ${errors.length} baris dilewati.` : ''}`);
+        showErrors();
       } else {
         const d = await r.json().catch(() => ({ error: undefined })) as { error?: string };
         toast.error(d.error ?? 'Gagal mengimpor data pembelian.');

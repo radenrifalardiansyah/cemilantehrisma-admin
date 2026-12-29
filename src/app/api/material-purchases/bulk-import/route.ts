@@ -6,12 +6,16 @@ import { getSql } from '@/lib/db';
 import { requirePermission } from '@/lib/rbac';
 import { logHistory } from '@/lib/history';
 import { wibDateKey } from '@/lib/date';
-import { guardWalletBalances } from '@/lib/wallet-balance';
+import { guardWalletBalances, WalletBalanceError } from '@/lib/wallet-balance';
 
 interface ImportRow {
+  /** Nomor baris di Excel, untuk pesan kesalahan. */
+  rowNumber?: number;
   materialId: string; materialName: string; unit: string; qty: number; price: number;
   supplierName?: string; date?: string; note?: string; paymentStatus?: 'lunas' | 'belum_lunas'; walletId?: string | null;
 }
+
+class MaterialNotFoundError extends Error {}
 
 export async function POST(req: NextRequest) {
   const guard = await requirePermission(req, 'materials', 'create');
@@ -24,16 +28,23 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   const sql = getSql();
   let created = 0, skippedInvalid = 0;
+  const errors: string[] = [];
+  const skip = (row: ImportRow, reason: string) => {
+    skippedInvalid++;
+    errors.push(`${row.rowNumber ? `Baris ${row.rowNumber}` : 'Baris'} (${row.materialName || 'tanpa nama'}): ${reason}`);
+  };
 
   // Diproses satu per satu (bukan Promise.all) supaya update stok & harga rata-rata bahan baku
   // yang sama di baris berurutan tetap akurat — tiap baris harus melihat hasil baris sebelumnya.
   for (const row of purchases) {
     const qty = Number(row.qty) || 0;
     const price = Number(row.price) || 0;
-    if (!row.materialId || !Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price < 0) { skippedInvalid++; continue; }
+    if (!row.materialId || !Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price < 0) { skip(row, 'bahan baku, Qty, atau Harga tidak valid'); continue; }
     const walletId = typeof row.walletId === 'string' && row.walletId ? row.walletId : null;
 
     const paymentStatus = row.paymentStatus === 'belum_lunas' ? 'belum_lunas' : 'lunas';
+    // Lunas = uang keluar sekarang: tanpa dompet, pengeluarannya tidak akan memotong saldo mana pun.
+    if (paymentStatus === 'lunas' && qty * price > 0 && !walletId) { skip(row, 'Dompet wajib diisi untuk pembelian Lunas'); continue; }
     const date = row.date || wibDateKey(new Date());
     const purchaseId = randomUUID();
     const expenseId = randomUUID();
@@ -41,7 +52,7 @@ export async function POST(req: NextRequest) {
     try {
       await sql.begin(async pgTx => {
         const [material] = await pgTx<{ stock_qty: string; avg_cost: string }[]>`select stock_qty, avg_cost from raw_materials where id = ${row.materialId} for update`;
-        if (!material) throw new Error('not-found');
+        if (!material) throw new MaterialNotFoundError('bahan baku tidak ditemukan');
 
         const oldQty = Number(material.stock_qty) || 0;
         const oldAvg = Number(material.avg_cost) || 0;
@@ -69,8 +80,10 @@ export async function POST(req: NextRequest) {
         }
       });
       created++;
-    } catch {
-      skippedInvalid++;
+    } catch (err) {
+      const known = err instanceof WalletBalanceError || err instanceof MaterialNotFoundError;
+      if (!known) console.error('Gagal mengimpor baris pembelian bahan', err);
+      skip(row, known ? err.message : 'gagal disimpan, periksa tanggal dan isi baris');
     }
   }
 
@@ -92,5 +105,5 @@ export async function POST(req: NextRequest) {
     revalidateTag('admin-expenses', { expire: 0 });
     revalidateTag('admin-analytics', { expire: 0 });
   }
-  return Response.json({ created, skippedInvalid });
+  return Response.json({ created, skippedInvalid, errors });
 }
