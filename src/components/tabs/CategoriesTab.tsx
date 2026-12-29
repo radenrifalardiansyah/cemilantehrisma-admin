@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { ExcelIcon, PdfIcon } from '@/components/FileTypeIcons';
 import ExcelJS from 'exceljs';
-import { cellText } from '@/lib/excel-cell';
+import { buildCategoryTemplate, readCategoryRows } from '@/lib/category-import';
 import { pdf } from '@react-pdf/renderer';
 import GenericTablePDF from '@/lib/pdf/GenericTablePDF';
 import { useStoreHeader } from '@/lib/pdf/useStoreHeader';
@@ -45,25 +45,6 @@ const EMPTY_CAT: Omit<FireCategory, 'id'> & { slug: string } = {
 
 function slugify(s: string) {
   return s.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-}
-
-// ─── Excel import ─────────────────────────────────────────────────────────────
-const CATEGORY_TEMPLATE_COLS = [
-  { header: 'Nama*',     key: 'name',        width: 24 },
-  { header: 'ID/Slug',   key: 'slug',        width: 16 },
-  { header: 'Emoji',     key: 'emoji',       width: 10 },
-  { header: 'Deskripsi', key: 'description', width: 36 },
-] as const;
-
-type CategoryTemplateKey = typeof CATEGORY_TEMPLATE_COLS[number]['key'];
-
-function detectCategoryColumn(header: string): CategoryTemplateKey | null {
-  const h = header.toLowerCase();
-  if (h.includes('nama')) return 'name';
-  if (h.includes('slug') || h.includes('id')) return 'slug';
-  if (h.includes('emoji')) return 'emoji';
-  if (h.includes('deskripsi')) return 'description';
-  return null;
 }
 
 function Checkbox({ checked, indeterminate, onChange }: {
@@ -454,53 +435,7 @@ export default function CategoriesTab({ creds }: { creds: string }) {
   };
 
   const downloadCategoryTemplate = async () => {
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'Cemilan Teh Risma Admin';
-    wb.created = new Date();
-    const ws = wb.addWorksheet('Template Kategori');
-    const colCount = CATEGORY_TEMPLATE_COLS.length;
-    ws.columns = CATEGORY_TEMPLATE_COLS.map(c => ({ key: c.key, width: c.width }));
-
-    ws.mergeCells(1, 1, 1, colCount);
-    const titleCell = ws.getCell(1, 1);
-    titleCell.value = 'TEMPLATE IMPORT DATA KATEGORI — CEMILAN TEH RISMA';
-    titleCell.font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
-    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC96018' } };
-    ws.getRow(1).height = 26;
-
-    ws.mergeCells(2, 1, 2, colCount);
-    const noteCell = ws.getCell(2, 1);
-    noteCell.value =
-      'PETUNJUK: Kolom bertanda (*) wajib diisi. Jangan mengubah judul kolom di baris 3. '
-      + 'Kolom ID/Slug boleh dikosongkan — akan dibuat otomatis dari nama.';
-    noteCell.font = { italic: true, size: 10, color: { argb: 'FF6B7280' } };
-    noteCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-    noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDF2E9' } };
-    ws.getRow(2).height = 34;
-
-    const HEADER_ROW_NUM = 3;
-    const headerRow = ws.getRow(HEADER_ROW_NUM);
-    CATEGORY_TEMPLATE_COLS.forEach((c, i) => { headerRow.getCell(i + 1).value = c.header; });
-    headerRow.height = 24;
-    headerRow.eachCell(cell => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8821A' } };
-      cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFC96018' } },
-        bottom: { style: 'thin', color: { argb: 'FFC96018' } },
-        left: { style: 'thin', color: { argb: 'FFC96018' } },
-        right: { style: 'thin', color: { argb: 'FFC96018' } },
-      };
-    });
-    ws.views = [{ state: 'frozen', ySplit: HEADER_ROW_NUM }];
-
-    const exampleRow = ws.addRow({
-      name: 'Keripik', slug: 'keripik', emoji: '🥔', description: 'Keripik Talas Renyah — contoh, timpa dengan data Anda',
-    });
-    exampleRow.eachCell(cell => { cell.font = { italic: true, color: { argb: 'FF9CA3AF' } }; });
-
+    const wb = buildCategoryTemplate();
     const buffer = await wb.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
@@ -521,34 +456,11 @@ export default function CategoriesTab({ creds }: { creds: string }) {
       const ws = wb.worksheets[0];
       if (!ws) { toast.error('File Excel tidak valid.'); return; }
 
-      let headerRowNum = -1;
-      let colField = new Map<number, CategoryTemplateKey>();
-      for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
-        const map = new Map<number, CategoryTemplateKey>();
-        ws.getRow(r).eachCell((cell, colNumber) => {
-          const field = detectCategoryColumn(cell.value?.toString() ?? '');
-          if (field) map.set(colNumber, field);
-        });
-        const fields = new Set(map.values());
-        if (fields.has('name')) { headerRowNum = r; colField = map; break; }
-      }
-      if (headerRowNum === -1) {
+      const rows = readCategoryRows(ws);
+      if (!rows) {
         toast.error('Kolom "Nama" tidak ditemukan. Gunakan template yang disediakan.');
         return;
       }
-
-      const rows: Record<string, string>[] = [];
-      ws.eachRow((row, rowNumber) => {
-        if (rowNumber <= headerRowNum) return;
-        const raw: Record<string, string> = Object.fromEntries(CATEGORY_TEMPLATE_COLS.map(c => [c.key, '']));
-        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-          const field = colField.get(colNumber);
-          if (!field) return;
-          raw[field] = cellText(cell.value);
-        });
-        if (raw.name.trim()) rows.push(raw);
-      });
-
       if (rows.length === 0) {
         toast.error('Tidak ada data kategori valid pada file tersebut.');
         return;
