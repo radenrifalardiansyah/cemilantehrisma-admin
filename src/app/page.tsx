@@ -69,7 +69,9 @@ const HistoryTab = dynamic(() => import('@/components/tabs/HistoryTab'), { loadi
 const AdminFeeTab = dynamic(() => import('@/components/tabs/AdminFeeTab'), { loading: () => <PageLoader /> });
 const AdminFeeBillingTab = dynamic(() => import('@/components/tabs/AdminFeeBillingTab'), { loading: () => <PageLoader /> });
 const NotificationsTab = dynamic(() => import('@/components/tabs/NotificationsTab'), { loading: () => <PageLoader /> });
-import type { PosProduct, PosCategory_Entry, PosReseller, PosBank, PosCustomer } from '@/lib/pos-types';
+import type { PosProduct } from '@/lib/pos-types';
+import { useDashboardShared, useDashboardSummary } from '@/lib/use-dashboard-data';
+import Skeleton, { SkeletonRows } from '@/components/dashboard/Skeleton';
 import type { ModuleDoc, MenuDoc, Action } from '@/types/rbac';
 import TopListChart from '@/components/dashboard/TopListChart';
 import type { BusinessAnalyticsData } from '@/components/dashboard/BusinessAnalyticsSection';
@@ -92,7 +94,7 @@ import { DataSyncProvider } from '@/lib/data-sync';
 
 // ─── Types & helpers ──────────────────────────────────────────────────────────
 interface DashOrder { customerName: string; total: number; date: string; }
-interface TopProduct { name: string; emoji: string; bgColor: string; stock: string; count: number; }
+interface TopProduct { name: string; emoji: string; bgColor: string; stock: string | null; count: number; }
 interface WebStats {
   visitors: number; pageViews: number;
   mobile: number; desktop: number;
@@ -102,20 +104,7 @@ interface WebStats {
   topCategories: { id: string; name: string; emoji: string; count: number }[];
   topProducts: { id: string; name: string; emoji: string; bgColor: string; clicks: number; addToCart: number }[];
 }
-interface DashMaterial { id: string; name: string; unit: string; stockQty: number; minStock?: number }
 interface LowStockItem { id: string; kind: 'product' | 'material'; name: string; unit: string; stockQty: number; minStock: number }
-interface SumOrder {
-  customerName: string; total: number; createdAt?: { seconds: number }; date?: string;
-  items?: { name: string; qty: number; subtotal: number }[];
-}
-
-interface DashData {
-  productCount: number; resellerCount: number;
-  lowStockItems: LowStockItem[];
-  webStats: WebStats | null;
-  webStatsErr: string;
-}
-
 const PAGE_LABELS: Record<string, string> = {
   '/': 'Beranda', '/products': 'Produk', '/reseller': 'Reseller',
   '/panduan': 'Panduan', '/kontak': 'Kontak', '/checkout': 'Checkout',
@@ -423,8 +412,9 @@ export default function AdminPage() {
   // Sub-view di dalam tab Analitik — dipisah supaya tidak jadi satu halaman yang kepanjangan ke
   // bawah (pola sama seperti subView di FinanceReportTab / stokView di StockTab).
   const [dashSubView, setDashSubView] = useState<'ringkasan' | 'analitik-bisnis' | 'analitik-mitra' | 'analitik-lapak' | 'analitik-web'>('ringkasan');
-  const [dashData, setDashData] = useState<DashData | null>(null);
-  const [loading,  setLoading]  = useState(true);
+  // Statistik pengunjung web (sub-view Analitik Web), terpisah dari data Ringkasan.
+  const [webStats, setWebStats] = useState<WebStats | null>(null);
+  const [webStatsErr, setWebStatsErr] = useState('');
   const [newOrdersCount, setNewOrdersCount] = useState(0);
   const [webRange, setWebRange] = useState<7 | 30>(30);
   const [webLoading, setWebLoading] = useState(false);
@@ -433,11 +423,7 @@ export default function AdminPage() {
   const [sumPeriod, setSumPeriod] = useState<PeriodKey>('month');
   const [sumCustomFrom, setSumCustomFrom] = useState('');
   const [sumCustomTo, setSumCustomTo] = useState('');
-  const [sumOrders, setSumOrders] = useState<SumOrder[]>([]);
-  const [sumOmzet, setSumOmzet] = useState<Pick<BusinessAnalyticsData, 'channels' | 'dailyTrend'> | null>(null);
-  const [sumRange, setSumRange] = useState<{ from: string; to: string } | null>(null);
-  const [sumLoading, setSumLoading] = useState(false);
-  const [sumError, setSumError] = useState('');
+  const { sumOrders, sumOmzet, sumRange, ordersLoading, omzetLoading, sumLoading, sumError, loadSummary, resetSummary } = useDashboardSummary(creds);
 
   // ── Analitik Bisnis (channel, laba rugi, bahan baku) — agregasi server-side ──
   const [bizPeriod, setBizPeriod] = useState<PeriodKey>('month');
@@ -458,87 +444,30 @@ export default function AdminPage() {
   const mitraFresh = useRef<{ key: string; at: number } | null>(null);
 
   // ── POS (shared data — PosTab owns cart/checkout state itself) ─────
-  const [posProducts,    setPosProducts]    = useState<PosProduct[]>([]);
-  const [posCategories,  setPosCategories]  = useState<PosCategory_Entry[]>([]);
-  const [bankOptions,    setBankOptions]    = useState<PosBank[]>([]);
-  const [resellerList,   setResellerList]   = useState<PosReseller[]>([]);
-  const [customerList,   setCustomerList]   = useState<PosCustomer[]>([]);
+  const {
+    posProducts, setPosProducts, posCategories, setPosCategories, resellerList, bankOptions, customerList,
+    productCount, resellerCount, materials, productsLoading, loading, fetchDash, resetDash,
+  } = useDashboardShared(creds);
   const [posCartCount,   setPosCartCount]   = useState(0);
 
-  // ── Analytics fetch — Firestore + main app web stats ────────
-  const fetchDash = useCallback(async (authHeader?: string) => {
-    setLoading(true);
-    const token = authHeader ?? creds;
-    const h = { 'x-admin-auth': token };
-    try {
-      // Pesanan/omzet per periode diambil terpisah (fetchSummary) supaya ganti filter tanggal
-      // tidak ikut memuat ulang produk, reseller, dsb.
-      const [pRes, rRes, cRes, bRes, custRes, matRes] = await Promise.all([
-        fetch('/api/products',     { headers: h }),
-        fetch('/api/resellers',    { headers: h }),
-        fetch('/api/categories',   { headers: h }),
-        fetch('/api/master-banks', { headers: h }),
-        fetch('/api/customers',    { headers: h }),
-        fetch('/api/materials',    { headers: h }),
-      ]);
+  // Stok menipis (produk + bahan baku): dihitung setelah KEDUA sumber selesai dicoba, supaya daftarnya tidak tampil sebagian.
+  const lowStockItems = useMemo<LowStockItem[]>(() => {
+    if (loading && (productCount === null || materials === null)) return [];
+    return [
+      ...posProducts.filter(isProductLowStock).map(p => ({
+        id: p.id, kind: 'product' as const, name: p.name, unit: 'pcs', stockQty: p.stockQty ?? 0, minStock: p.minStock ?? 0,
+      })),
+      ...(materials ?? []).filter(isMaterialLowStock).map(m => ({
+        id: m.id, kind: 'material' as const, name: m.name, unit: m.unit, stockQty: m.stockQty, minStock: m.minStock ?? 0,
+      })),
+    ].sort((a, b) => (a.stockQty / Math.max(a.minStock, 1)) - (b.stockQty / Math.max(b.minStock, 1)));
+  }, [loading, productCount, posProducts, materials]);
 
-      // ── Firestore data ────────────────────────────────────
-      const fetchedProducts: PosProduct[] = pRes.ok ? (await pRes.json() as { products: PosProduct[] }).products : [];
-      const resellers: (PosReseller & Record<string, unknown>)[] = rRes.ok ? (await rRes.json()).resellers : [];
-      const fetchedCats: { id: string; name: string; emoji: string }[] =
-        cRes.ok ? (await cRes.json() as { categories: { id: string; name: string; emoji: string }[] }).categories : [];
-      const fetchedBanks: PosBank[] = bRes.ok ? (await bRes.json() as { banks: PosBank[] }).banks : [];
-      const fetchedCustomers: PosCustomer[] = custRes.ok ? (await custRes.json() as { customers: PosCustomer[] }).customers : [];
-      const fetchedMaterials: DashMaterial[] =
-        matRes.ok ? (await matRes.json() as { materials: DashMaterial[] }).materials : [];
-      setPosProducts(fetchedProducts);
-      setPosCategories(fetchedCats.map(c => ({ id: c.id, label: c.name, emoji: c.emoji })));
-      setResellerList(resellers.filter(r => r.status === 'approved'));
-      setBankOptions(fetchedBanks);
-      setCustomerList(fetchedCustomers);
-
-      const lowStockItems: LowStockItem[] = [
-        ...fetchedProducts.filter(isProductLowStock).map(p => ({
-          id: p.id, kind: 'product' as const, name: p.name, unit: 'pcs', stockQty: p.stockQty ?? 0, minStock: p.minStock ?? 0,
-        })),
-        ...fetchedMaterials.filter(isMaterialLowStock).map(m => ({
-          id: m.id, kind: 'material' as const, name: m.name, unit: m.unit, stockQty: m.stockQty, minStock: m.minStock ?? 0,
-        })),
-      ].sort((a, b) => (a.stockQty / Math.max(a.minStock, 1)) - (b.stockQty / Math.max(b.minStock, 1)));
-
-      setDashData({ productCount: fetchedProducts.length, resellerCount: resellers.length, lowStockItems, webStats: null, webStatsErr: '' });
-    } catch {}
-    setLoading(false);
-  }, [creds]);
-
-  // ── Ringkasan: pesanan kasir + rekap konsinyasi untuk periode terpilih ──
-  const fetchSummary = useCallback(async (authHeader?: string) => {
-    const token = authHeader ?? creds;
-    if (!token) return;
-    setSumLoading(true);
-    setSumError('');
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 25000);
-    try {
-      const { from, to } = periodRange(sumPeriod, sumCustomFrom, sumCustomTo);
-      const h = { 'x-admin-auth': token };
-      const [oRes, cRes] = await Promise.all([
-        fetch(`/api/orders?from=${from}&to=${to}`, { headers: h, signal: ctrl.signal }),
-        // Omzet semua channel (kasir, online, konsinyasi, pendapatan lain) — aturan hitung sama
-        // dengan Laporan Keuangan (belum lunas / dibatalkan tidak dihitung).
-        fetch(`/api/analytics/overview?from=${from}&to=${to}`, { headers: h, signal: ctrl.signal }),
-      ]);
-      if (!oRes.ok || !cRes.ok) throw new Error('summary');
-      setSumOrders((await oRes.json() as { orders: SumOrder[] }).orders);
-      setSumOmzet(await cRes.json() as BusinessAnalyticsData);
-      setSumRange({ from, to });
-    } catch (e) {
-      setSumError(e instanceof DOMException && e.name === 'AbortError' ? 'Server tidak merespons dalam 25 detik.' : 'Gagal memuat ringkasan.');
-    } finally {
-      clearTimeout(timer);
-    }
-    setSumLoading(false);
-  }, [creds, sumPeriod, sumCustomFrom, sumCustomTo]);
+  // ── Ringkasan: pesanan kasir + omzet semua channel untuk periode terpilih ──
+  const fetchSummary = useCallback(
+    (authHeader?: string) => loadSummary(periodRange(sumPeriod, sumCustomFrom, sumCustomTo), authHeader),
+    [loadSummary, sumPeriod, sumCustomFrom, sumCustomTo],
+  );
 
   useEffect(() => {
     if (!authed) return;
@@ -549,12 +478,13 @@ export default function AdminPage() {
   // Turunan Ringkasan (tren harian gabungan kasir + konsinyasi, pesanan terbaru, produk terlaris)
   const summary = useMemo(() => {
     if (!sumRange) return null;
+    const orders = sumOrders ?? [];
     const keys: string[] = [];
     for (let t = Date.parse(`${sumRange.from}T00:00:00Z`), end = Date.parse(`${sumRange.to}T00:00:00Z`); t <= end && keys.length < 800; t += 86_400_000) {
       keys.push(new Date(t).toISOString().slice(0, 10));
     }
     const trend = new Map(keys.map(k => [k, { date: k, kasir: 0, online: 0, konsinyasi: 0, lain: 0, count: 0 }]));
-    sumOrders.forEach(o => {
+    orders.forEach(o => {
       if (!o.createdAt?.seconds) return;
       const d = trend.get(wibDateKey(new Date(o.createdAt.seconds * 1000)));
       if (d) d.count += 1;
@@ -566,22 +496,22 @@ export default function AdminPage() {
     const revenueTrend = keys.map(k => trend.get(k)!);
     const ch = sumOmzet?.channels ?? { pos: 0, online: 0, consignment: 0, incomeLain: 0, total: 0 };
     const kasir = ch.pos, online = ch.online, konsinyasi = ch.consignment, lain = ch.incomeLain, total = ch.total;
-    const recentOrders: DashOrder[] = sumOrders.slice(0, 5).map(o => ({
+    const recentOrders: DashOrder[] = orders.slice(0, 5).map(o => ({
       customerName: o.customerName, total: o.total,
       date: o.createdAt?.seconds
         ? new Date(o.createdAt.seconds * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
         : (o.date ?? '–'),
     }));
     const salesMap: Record<string, number> = {};
-    sumOrders.forEach(o => o.items?.forEach(it => { salesMap[it.name] = (salesMap[it.name] ?? 0) + it.qty; }));
+    orders.forEach(o => o.items?.forEach(it => { salesMap[it.name] = (salesMap[it.name] ?? 0) + it.qty; }));
     const topProducts: TopProduct[] = Object.entries(salesMap)
       .sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([name, count]) => {
         const p = posProducts.find(fp => fp.name === name);
-        return { name, emoji: p?.emoji ?? '📦', bgColor: p?.bgColor ?? '#F5F0E9', stock: p?.stock ?? 'Ada', count };
+        return { name, emoji: p?.emoji ?? '📦', bgColor: p?.bgColor ?? '#F5F0E9', stock: productCount === null ? null : p?.stock ?? 'Ada', count };
       });
-    return { revenueTrend, kasir, online, konsinyasi, lain, total, orderCount: sumOrders.length, recentOrders, topProducts };
-  }, [sumRange, sumOrders, sumOmzet, posProducts]);
+    return { revenueTrend, kasir, online, konsinyasi, lain, total, orderCount: orders.length, recentOrders, topProducts };
+  }, [sumRange, sumOrders, sumOmzet, posProducts, productCount]);
 
   // ── POS stock refresh — lightweight, products-only (no analytics/resellers/
   // customers) so opening the Kasir tab or starting a new sale doesn't drag in
@@ -592,7 +522,7 @@ export default function AdminPage() {
       const res = await fetch('/api/products', { headers: { 'x-admin-auth': creds } });
       if (res.ok) setPosProducts((await res.json() as { products: PosProduct[] }).products);
     } catch {}
-  }, [creds]);
+  }, [creds, setPosProducts]);
 
   // Muat ulang kategori Kasir/Gudang/Laporan saja (dipicu revisi data 'categories' di mode jendela).
   const refreshPosCategories = useCallback(async () => {
@@ -603,7 +533,7 @@ export default function AdminPage() {
         setPosCategories(categories.map(c => ({ id: c.id, label: c.name, emoji: c.emoji })));
       }
     } catch {}
-  }, [creds]);
+  }, [creds, setPosCategories]);
 
   // ── Web stats range toggle — refetch only the analytics section ──
   const changeWebRange = useCallback(async (range: 7 | 30) => {
@@ -612,13 +542,13 @@ export default function AdminPage() {
     try {
       const res = await fetch(`/api/web-stats?days=${range}`, { headers: { 'x-admin-auth': creds } });
       if (res.ok) {
-        const webStats = parseWebStats(await res.json() as Record<string, unknown>);
-        setDashData(d => d ? { ...d, webStats, webStatsErr: '' } : d);
+        setWebStats(parseWebStats(await res.json() as Record<string, unknown>));
+        setWebStatsErr('');
       } else {
-        setDashData(d => d ? { ...d, webStats: null, webStatsErr: webStatsErrMsg(res) } : d);
+        setWebStats(null); setWebStatsErr(webStatsErrMsg(res));
       }
     } catch {
-      setDashData(d => d ? { ...d, webStats: null, webStatsErr: webStatsErrMsg(null) } : d);
+      setWebStats(null); setWebStatsErr(webStatsErrMsg(null));
     }
     setWebLoading(false);
   }, [creds]);
@@ -712,10 +642,10 @@ export default function AdminPage() {
   // Statistik pengunjung web hanya dimuat saat sub-view Analitik Web dibuka (dulu ikut di tiap login).
   useEffect(() => {
     if (!authed || activeTab !== 'dashboard' || dashSubView !== 'analitik-web') return;
-    if (!dashData || dashData.webStats || dashData.webStatsErr || webLoading) return;
+    if (webStats || webStatsErr || webLoading) return;
     void changeWebRange(webRange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authed, activeTab, dashSubView, dashData]);
+  }, [authed, activeTab, dashSubView, webStats, webStatsErr]);
 
   // ── Dynamic sidebar data — Struktur Menu / Modul drive the real nav ──
   // Gagal sesaat (jaringan HP putus-nyambung, server cold start, 5xx) dulu diabaikan diam-diam sehingga
@@ -983,7 +913,8 @@ export default function AdminPage() {
 
   const logout = () => {
     localStorage.removeItem('admin_creds');
-    setAuthed(false); setDashData(null); setCreds('');
+    setAuthed(false); setCreds('');
+    resetDash(); resetSummary(); setWebStats(null); setWebStatsErr('');
     setPermissions({}); setSuperAdmin(false); setModules([]); setMenus([]); setNewOrdersCount(0);
   };
 
@@ -1258,12 +1189,8 @@ export default function AdminPage() {
       {/* Peringatan hutang supplier jatuh tempo (hanya pemegang izin Bahan Baku › lihat) */}
       <PayablesAlertBanner creds={creds} canView={superAdmin || permissions['materials']?.view === true}
         onOpen={() => { setMaterialsOpenSubTab('hutang'); setActiveTab('materials'); }} />
-      {/* Loading */}
-      {loading && !dashData && (
-        <PageLoader compact />
-      )}
-
-      {dashData && summary && (
+      {/* Tiap bagian tampil begitu datanya tiba (skeleton hanya di bagian yang belum) */}
+      {summary && (
         <>
           {/* Filter periode */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1295,14 +1222,14 @@ export default function AdminPage() {
           {/* Stat cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[
-              { icon: <Receipt    size={16}/>, label: 'Jumlah Pesanan', val: summary.orderCount.toString(), color: 'var(--accent)',  iconBg: 'var(--accent-bg)',  bar: 'var(--accent),#A84F10' },
-              { icon: <TrendingUp size={16}/>, label: 'Omzet Kasir',  val: formatRp(summary.kasir), color: 'var(--success)', iconBg: 'var(--success-bg)', bar: '#15803D,#166534' },
-              { icon: <Globe      size={16}/>, label: 'Omzet Online', val: formatRp(summary.online), color: '#7C3AED', iconBg: '#F5F3FF', bar: '#7C3AED,#6D28D9' },
-              { icon: <Store      size={16}/>, label: 'Omzet Konsinyasi', val: formatRp(summary.konsinyasi), color: '#0284C7', iconBg: '#EFF6FF', bar: '#0284C7,#0369A1' },
-              { icon: <Wallet     size={16}/>, label: 'Pendapatan Lain', val: formatRp(summary.lain), color: '#059669', iconBg: '#ECFDF5', bar: '#059669,#047857' },
-              { icon: <Wallet     size={16}/>, label: 'Total Omzet', val: formatRp(summary.total), color: '#B45309', iconBg: '#FFFBEA', bar: '#B45309,#92400E' },
-              { icon: <Package    size={16}/>, label: 'Produk Aktif',    val: dashData.productCount.toString(), color: '#0284C7',        iconBg: '#EFF6FF',           bar: '#0284C7,#0369A1' },
-              { icon: <Users      size={16}/>, label: 'Total Reseller',  val: dashData.resellerCount.toString(),color: '#7C3AED',        iconBg: '#F5F3FF',           bar: '#7C3AED,#6D28D9' },
+              { icon: <Receipt    size={16}/>, label: 'Jumlah Pesanan', val: sumOrders && summary.orderCount.toString(), busy: ordersLoading, color: 'var(--accent)',  iconBg: 'var(--accent-bg)',  bar: 'var(--accent),#A84F10' },
+              { icon: <TrendingUp size={16}/>, label: 'Omzet Kasir',  val: sumOmzet && formatRp(summary.kasir), busy: omzetLoading, color: 'var(--success)', iconBg: 'var(--success-bg)', bar: '#15803D,#166534' },
+              { icon: <Globe      size={16}/>, label: 'Omzet Online', val: sumOmzet && formatRp(summary.online), busy: omzetLoading, color: '#7C3AED', iconBg: '#F5F3FF', bar: '#7C3AED,#6D28D9' },
+              { icon: <Store      size={16}/>, label: 'Omzet Konsinyasi', val: sumOmzet && formatRp(summary.konsinyasi), busy: omzetLoading, color: '#0284C7', iconBg: '#EFF6FF', bar: '#0284C7,#0369A1' },
+              { icon: <Wallet     size={16}/>, label: 'Pendapatan Lain', val: sumOmzet && formatRp(summary.lain), busy: omzetLoading, color: '#059669', iconBg: '#ECFDF5', bar: '#059669,#047857' },
+              { icon: <Wallet     size={16}/>, label: 'Total Omzet', val: sumOmzet && formatRp(summary.total), busy: omzetLoading, color: '#B45309', iconBg: '#FFFBEA', bar: '#B45309,#92400E' },
+              { icon: <Package    size={16}/>, label: 'Produk Aktif',    val: productCount?.toString(), busy: productsLoading, color: '#0284C7',        iconBg: '#EFF6FF',           bar: '#0284C7,#0369A1' },
+              { icon: <Users      size={16}/>, label: 'Total Reseller',  val: resellerCount?.toString(), busy: loading,color: '#7C3AED',        iconBg: '#F5F3FF',           bar: '#7C3AED,#6D28D9' },
             ].map((c, i) => (
               <div key={i} className="card relative p-4 overflow-hidden"
                 style={{ transition: 'transform 0.18s, box-shadow 0.18s', cursor: 'default' }}
@@ -1312,7 +1239,9 @@ export default function AdminPage() {
                 <div style={{ width: 34, height: 34, borderRadius: 10, background: c.iconBg, color: c.color, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
                   {c.icon}
                 </div>
-                <p className="tabular" style={{ fontSize: 21, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)', lineHeight: 1.15, marginBottom: 4 }}>{c.val}</p>
+                <p className="tabular" style={{ fontSize: 21, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)', lineHeight: 1.15, marginBottom: 4 }}>
+                  {c.val ?? (c.busy ? <Skeleton width="70%" height={24} /> : '–')}
+                </p>
                 <p style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-muted)' }}>{c.label}</p>
                 <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 3, borderRadius: '0 0 12px 12px', background: `linear-gradient(90deg, ${c.bar})` }} />
               </div>
@@ -1326,13 +1255,17 @@ export default function AdminPage() {
                 <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Tren Omzet</p>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Kasir, online, konsinyasi & pendapatan lain · {sumRange ? `${pdfDate(sumRange.from)} - ${pdfDate(sumRange.to)}` : ''}</p>
               </div>
-              {summary.total > 0 && (
+              {sumOmzet && summary.total > 0 && (
                 <span className="badge badge-amber">
                   Total: {formatRp(summary.total)}
                 </span>
               )}
             </div>
-            {summary.revenueTrend.every(d => d.kasir + d.online + d.konsinyasi + d.lain === 0) ? (
+            {!sumOmzet ? (
+              omzetLoading ? <div role="status" aria-label="Memuat tren omzet"><Skeleton height={240} radius={12} /></div> : (
+                <p className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>Data omzet belum bisa dimuat</p>
+              )
+            ) : summary.revenueTrend.every(d => d.kasir + d.online + d.konsinyasi + d.lain === 0) ? (
               <div className="py-8 text-center">
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Belum ada transaksi pada periode ini</p>
               </div>
@@ -1345,12 +1278,15 @@ export default function AdminPage() {
           <div className="grid lg:grid-cols-2 gap-4">
 
             {/* Recent orders */}
-            {summary.recentOrders.length > 0 ? (
+            {!sumOrders || summary.recentOrders.length > 0 ? (
               <div className="card overflow-hidden">
                 <div className="px-5 py-4 flex items-center gap-2" style={{ borderBottom: '1px solid var(--border-2)' }}>
                   <Receipt size={15} style={{ color: 'var(--accent)' }} />
                   <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Pesanan Terbaru</p>
                 </div>
+                {!sumOrders && (ordersLoading ? <SkeletonRows label="Memuat pesanan terbaru" /> : (
+                  <p className="px-5 py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>Data pesanan belum bisa dimuat</p>
+                ))}
                 <div className="divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                   {summary.recentOrders.map((o, i) => (
                     <div key={i} className="px-5 py-3.5 flex items-center gap-3"
@@ -1386,7 +1322,9 @@ export default function AdminPage() {
                 <Award size={15} style={{ color: 'var(--accent)' }} />
                 <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Produk Terlaris</p>
               </div>
-              {summary.topProducts.length > 0 ? (
+              {!sumOrders ? (ordersLoading ? <SkeletonRows label="Memuat produk terlaris" /> : (
+                <p className="px-5 py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>Data penjualan belum bisa dimuat</p>
+              )) : summary.topProducts.length > 0 ? (
                 <div className="divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
                   {summary.topProducts.map((prod, i) => {
                     const rankColors = [
@@ -1412,7 +1350,7 @@ export default function AdminPage() {
                           <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>{prod.name}</p>
                           <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{prod.count} terjual</p>
                         </div>
-                        <span className={`badge ${stockCls} flex-shrink-0`}>{prod.stock}</span>
+                        {prod.stock && <span className={`badge ${stockCls} flex-shrink-0`}>{prod.stock}</span>}
                       </div>
                     );
                   })}
@@ -1426,15 +1364,15 @@ export default function AdminPage() {
           </div>
 
           {/* Stok menipis */}
-          {dashData.lowStockItems.length > 0 && (
+          {lowStockItems.length > 0 && (
             <div className="card overflow-hidden">
               <div className="px-5 py-4 flex items-center gap-2" style={{ borderBottom: '1px solid var(--border-2)' }}>
                 <AlertTriangle size={15} style={{ color: 'var(--warning)' }} />
                 <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Stok Menipis</p>
-                <span className="badge badge-amber">{dashData.lowStockItems.length}</span>
+                <span className="badge badge-amber">{lowStockItems.length}</span>
               </div>
               <div className="divide-y divide-[var(--border-2)]" style={{ borderColor: 'var(--border-2)' }}>
-                {dashData.lowStockItems.slice(0, 8).map(item => (
+                {lowStockItems.slice(0, 8).map(item => (
                   <button key={`${item.kind}-${item.id}`}
                     onClick={() => setActiveTab(item.kind === 'product' ? 'products' : 'materials')}
                     className="w-full px-5 py-3.5 flex items-center gap-3 text-left"
@@ -1488,10 +1426,10 @@ export default function AdminPage() {
             </button>
           ))}
         </div>
-        <AnalyticsPdfButton creds={creds} disabled={webLoading || !dashData?.webStats}
+        <AnalyticsPdfButton creds={creds} disabled={webLoading || !webStats}
           filename={`analitik-web-${webRange}-hari-${new Date().toLocaleDateString('en-CA')}.pdf`}
           build={(): AnalyticsReportData | null => {
-            const ws = dashData?.webStats;
+            const ws = webStats;
             if (!ws) return null;
             const devTotal = ws.mobile + ws.desktop;
             const pct = (n: number) => devTotal > 0 ? `${Math.round((n / devTotal) * 100)}%` : '-';
@@ -1561,22 +1499,22 @@ export default function AdminPage() {
       </div>
 
       {/* Web stats error banner */}
-      {dashData?.webStatsErr && (
+      {webStatsErr && (
         <div className="rounded-2xl px-4 py-3.5 flex items-start gap-3"
           style={{ background: 'var(--accent-bg)', border: '1px solid var(--accent-light)' }}>
           <span className="text-base flex-shrink-0">⚠️</span>
           <div>
             <p className="text-xs font-semibold" style={{ color: 'var(--accent-dark)' }}>Data pengunjung tidak tersedia</p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--warning)' }}>{dashData.webStatsErr}</p>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--warning)' }}>{webStatsErr}</p>
           </div>
         </div>
       )}
 
       {/* Web stats cards */}
-      {!dashData?.webStats && !dashData?.webStatsErr && <PageLoader compact />}
+      {!webStats && !webStatsErr && <PageLoader compact />}
 
-      {dashData?.webStats && (() => {
-        const ws = dashData.webStats!;
+      {webStats && (() => {
+        const ws = webStats;
         const devTotal = ws.mobile + ws.desktop;
         const mPct = devTotal > 0 ? Math.round((ws.mobile  / devTotal) * 100) : 0;
         const dPct = devTotal > 0 ? Math.round((ws.desktop / devTotal) * 100) : 0;
@@ -1813,7 +1751,7 @@ export default function AdminPage() {
     <>
       {tab === 'dashboard'  && (
         <DashboardSections items={dashSubTabs} active={activeDashSubView} onSelect={id => setDashSubView(id as typeof activeDashSubView)}>
-          {inSidebar => (loading && !dashData ? <PageLoader /> : renderDashboardBody(inSidebar))}
+          {renderDashboardBody}
         </DashboardSections>
       )}
       {tab === 'products'   && <ProductsTab   creds={creds} can={(a: Action) => can('products', a)} />}
@@ -1924,7 +1862,7 @@ export default function AdminPage() {
           customerList={customerList}
           bankOptions={bankOptions}
           isActive={active}
-          productsLoading={loading && posProducts.length === 0}
+          productsLoading={productsLoading && posProducts.length === 0}
           username={adminUsername}
           onCartChange={setPosCartCount}
           onGoToOrders={() => setActiveTab('orders')}
