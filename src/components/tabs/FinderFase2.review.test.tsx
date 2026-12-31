@@ -58,7 +58,7 @@ describe('Mitra > Lokasi: garis edge per baris', () => {
   const setup = async () => {
     localStorage.setItem('viewMode:consignment-locations', 'table');
     kit = setupKit({
-      '/api/consignment/locations': { locations: LOCS }, '/api/consignment/locations/L1/stock': { stock: [] }, '/api/consignment/locations/L2/stock': { stock: [] },
+      '/api/consignment/locations': { locations: LOCS }, '/api/consignment/stock': { stock: {} },
       '/api/consignment/send': { shipments: [] }, '/api/consignment/recap': { recaps: [] }, '/api/consignment/transfers': { transfers: [] },
       '/api/warehouses': { warehouses: [] }, '/api/wallets': { wallets: [] }, '/api/wallets/balances': { balances: {} },
     });

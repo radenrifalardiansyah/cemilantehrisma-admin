@@ -34,7 +34,7 @@ const product = (id: string, name: string) => ({ id, code: `K-${id}`, consignorI
 let kit: Kit;
 const ROUTES = {
   '/api/consignment/locations': { locations: LOCS },
-  '/api/consignment/locations/L1/stock': { stock: [] }, '/api/consignment/locations/L2/stock': { stock: [] }, '/api/consignment/locations/L3/stock': { stock: [] },
+  '/api/consignment/stock': { stock: {} },
   '/api/consignment/send': { shipments: SHIPS }, '/api/consignment/recap': { recaps: [] }, '/api/consignment/transfers': { transfers: TRANSFERS },
   '/api/warehouses': { warehouses: [] }, '/api/wallets': { wallets: [] }, '/api/wallets/balances': { balances: {} },
   '/api/stalls': { stalls: [stall('s1', 'Lapak Satu')] }, '/api/consignors': { consignors: [consignor] },

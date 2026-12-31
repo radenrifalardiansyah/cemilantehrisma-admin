@@ -12,7 +12,10 @@ import { useUserActive } from '@/lib/user-activity';
 // Saat aktif kembali: fn dijalankan segera HANYA bila putaran terakhir sudah lebih lama dari intervalMs; bila belum, putaran berikutnya
 // dijadwalkan pada sisa waktunya. Jadi berpindah jendela berkali-kali tidak menambah request. Perubahan `deps` (mis. sub-tab diganti)
 // tetap menjalankan fn segera, seperti sebelumnya.
-export function useVisiblePolling(fn: () => void, intervalMs: number, deps: unknown[]) {
+//
+// `skipInitial`: untuk komponen yang sudah memuat datanya sendiri saat dibuka. Tanpa ini data yang sama dimuat DUA kali di setiap
+// pembukaan (efek pemuat awal + putaran pertama polling). Putaran pertama menunggu satu interval penuh; perubahan `deps` sesudahnya tetap segera.
+export function useVisiblePolling(fn: () => void, intervalMs: number, deps: unknown[], { skipInitial = false }: { skipInitial?: boolean } = {}) {
   const windowVisible = useWindowVisible();
   const userActive = useUserActive();
   const fnRef = useRef(fn);
@@ -21,7 +24,9 @@ export function useVisiblePolling(fn: () => void, intervalMs: number, deps: unkn
   const prevDeps = useRef<unknown[] | null>(null);
 
   useEffect(() => {
-    const depsChanged = prevDeps.current === null || prevDeps.current.length !== deps.length || deps.some((d, i) => !Object.is(d, prevDeps.current![i]));
+    const mounting = prevDeps.current === null;
+    if (mounting && skipInitial) lastRun.current = Date.now(); // pemuat awal milik komponen dihitung sebagai putaran pertama
+    const depsChanged = !(mounting && skipInitial) && (prevDeps.current === null || prevDeps.current.length !== deps.length || deps.some((d, i) => !Object.is(d, prevDeps.current![i])));
     prevDeps.current = deps;
     if (!windowVisible || !userActive) return;
 

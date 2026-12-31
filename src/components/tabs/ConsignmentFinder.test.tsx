@@ -35,8 +35,7 @@ let kit: Kit;
 beforeEach(() => {
   kit = setupKit({
     '/api/consignment/locations': { locations: LOCS },
-    '/api/consignment/locations/L1/stock': { stock: [{ productId: 'p', productName: 'Teh Botol', stockQty: 7, hargaTitip: 1000 }] },
-    '/api/consignment/locations/L2/stock': { stock: [] }, '/api/consignment/locations/L3/stock': { stock: [] },
+    '/api/consignment/stock': { stock: { L1: [{ productId: 'p', productName: 'Teh Botol', stockQty: 7, hargaTitip: 1000 }] } },
     '/api/consignment/send': { shipments: SHIPS },
     '/api/consignment/recap': { recaps: RECAPS },
     '/api/consignment/transfers': { transfers: TRANSFERS },
@@ -60,6 +59,16 @@ const calls = (method: string) => vi.mocked(fetch).mock.calls.filter(c => (c[1] 
 const heads = (t: Element) => [...t.querySelectorAll('[role="columnheader"]')].map(h => h.textContent);
 const narrowText = (row: Element) => [...row.querySelectorAll('[role="cell"]')].filter(c => !c.className.includes('fl-hide-')).map(c => c.textContent).join(' ');
 const confirmDelete = () => click([...document.querySelectorAll('button')].filter(b => /hapus/i.test(b.textContent ?? '')).pop()!);
+
+describe('Mitra: jumlah request saat dibuka', () => {
+  it('stok semua lokasi diambil dengan satu request, bukan satu per lokasi', async () => {
+    await open('lokasi');
+    const urls = vi.mocked(fetch).mock.calls.map(c => String(c[0]));
+    expect(urls.filter(u => u.endsWith('/api/consignment/stock'))).toHaveLength(1);
+    expect(urls.filter(u => /\/locations\/[^/]+\/stock/.test(u))).toEqual([]);
+    expect(document.body.textContent).toContain('7 pcs');
+  });
+});
 
 describe('Mitra > Lokasi: daftar Finder/Explorer', () => {
   it('role=table, header kolom, satu baris per lokasi, info utama di sel Lokasi', async () => {

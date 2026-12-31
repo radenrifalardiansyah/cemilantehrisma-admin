@@ -728,7 +728,7 @@ export default function StockTab({
       loadTx();
     }
   };
-  useVisiblePolling(pollActiveView, STOCK_POLL_MS, [subTab, stokView, selectedWarehouse?.id]);
+  useVisiblePolling(pollActiveView, STOCK_POLL_MS, [subTab, stokView, selectedWarehouse?.id], { skipInitial: true });
 
   // ── Warehouse actions ──
   const openWarehouse = async (w: WarehouseData) => {

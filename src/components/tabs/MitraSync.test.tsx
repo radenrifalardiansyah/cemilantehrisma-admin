@@ -42,6 +42,7 @@ beforeEach(() => {
     }
     if (path === '/api/consignment/locations') return json({ locations: [{ id: 'l1', name: 'Mitra A', contactName: '', contactPhone: '', address: '', note: '' }] });
     if (path === '/api/consignment/locations/l1' && init?.method === 'DELETE') return json({}, deleteOk);
+    if (path === '/api/consignment/stock') return json({ stock: {} });
     if (path.endsWith('/stock')) return json({ stock: [] });
     if (path === '/api/consignment/send/s1/approve') return json({}, approveOk);
     if (path === '/api/consignment/send') return json({ shipments: [{ id: 's1', locationId: 'l1', locationName: 'Mitra A', warehouseId: 'w1', warehouseName: 'Gudang', items: [], status: 'draft', createdAt: { seconds: Math.floor(Date.now() / 1000) } }] });

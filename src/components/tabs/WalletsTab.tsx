@@ -212,10 +212,8 @@ export default function WalletsTab({ creds }: { creds: string }) {
       setWallets(walletList);
       setTransfers(transferList);
       if (nextTotals) { setBalances(nextTotals.balances); setUnassigned(nextTotals.unassigned); }
-      // Spinner dimatikan hanya oleh load TERBARU, setelah datanya disetel. Mount-effect
-      // (non-silent) dan poll pertama useVisiblePolling (silent) jalan di commit yang sama;
-      // load awal kalah balapan, dan kalau ia mematikan spinner sendiri, tab sempat menampilkan
-      // "Tambah Dompet" (daftar kosong) sampai load pemenang selesai.
+      // Spinner dimatikan hanya oleh load TERBARU, setelah datanya disetel: bila load lama yang kalah
+      // balapan ikut mematikannya, tab sempat menampilkan "Tambah Dompet" (daftar kosong).
       setLoading(false);
     } catch {
       if (myLoadId === loadIdRef.current) setLoading(false);
@@ -226,7 +224,7 @@ export default function WalletsTab({ creds }: { creds: string }) {
 
   // /api/wallets & /api/wallet-transfers are Postgres-backed — safe to poll for balances/
   // transfers made from another device/session while this tab stays open.
-  useVisiblePolling(() => load(true), WALLETS_POLL_MS, []);
+  useVisiblePolling(() => load(true), WALLETS_POLL_MS, [], { skipInitial: true });
 
   const walletOptions = activeWalletOptions(wallets, balances);
   useBalanceRefresh(!!transferEditing, () => { void load(true); });

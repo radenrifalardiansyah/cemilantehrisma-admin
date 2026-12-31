@@ -282,7 +282,7 @@ export default function OrdersTab({ creds, highlightInvoice, highlightOrderId, o
       if (r.ok) { const { orders: o } = await r.json() as { orders: Order[] }; setOrders(o); }
     } catch { /* polling — transient failures are ignored, next tick retries */ }
   };
-  useVisiblePolling(reloadSilently, ORDERS_POLL_MS, []);
+  useVisiblePolling(reloadSilently, ORDERS_POLL_MS, [], { skipInitial: true });
 
   // Pesanan yang belum ditandai selesai (Website, atau Kasir berisi item "Buka PO") — dipakai
   // buat badge notifikasi di menu sidebar.

@@ -518,7 +518,11 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const [importingLocations, setImportingLocations] = useState(false);
   const importLocationFileRef = useRef<HTMLInputElement>(null);
 
-  const loadLocationStats = async (ls: ConsignmentLocation[]) => {
+  // Penjaga urutan: statistik periode lama yang terlambat tidak menimpa periode yang baru dipilih.
+  const locationStatsSeq = useRef(0);
+  // `source` boleh Promise supaya statistik diminta sejajar dengan daftar lokasi; null = daftar gagal dimuat.
+  const loadLocationStats = async (source: ConsignmentLocation[] | Promise<ConsignmentLocation[] | null>) => {
+    const seq = ++locationStatsSeq.current;
     const { from, to } = locationPeriodRange(locationPeriod, locationCustomFrom, locationCustomTo);
     const qs = `from=${from}&to=${to}`;
     const [sr, rr, dr] = await Promise.all([
@@ -530,6 +534,8 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
     const sendData  = sr.ok ? (await sr.json() as { shipments: Shipment[] }).shipments : [];
     const recapData = rr.ok ? (await rr.json() as { recaps: Recap[] }).recaps : [];
     const draftData = dr.ok ? (await dr.json() as { shipments: Shipment[] }).shipments : [];
+    const ls = await source;
+    if (!ls || seq !== locationStatsSeq.current) return;
     const stats: Record<string, LocationStats> = {};
     for (const l of ls) stats[l.id] = { ...EMPTY_LOCATION_STATS };
     for (const s of draftData) {
@@ -556,18 +562,16 @@ export default function ConsignmentTab({ creds, products, can, highlightShipment
   const loadLocations = async () => {
     setLocationsLoading(true);
     try {
-      const r = await fetch(`${API}/api/consignment/locations`, { headers });
-      if (r.ok) {
-        const { locations: ls } = await r.json() as { locations: ConsignmentLocation[] };
-        setLocations(ls);
-        const stockEntries = await Promise.all(ls.map(async l => {
-          const stockRes = await fetch(`${API}/api/consignment/locations/${l.id}/stock`, { headers });
-          const stock = stockRes.ok ? (await stockRes.json() as { stock: ConsignmentStockItem[] }).stock : [];
-          return [l.id, stock] as const;
-        }));
-        setLocationStock(Object.fromEntries(stockEntries));
-        await loadLocationStats(ls);
-      }
+      // Daftar, stok (satu request untuk semua lokasi), dan statistik diminta sejajar; masing-masing tampil begitu tiba.
+      const list = fetch(`${API}/api/consignment/locations`, { headers })
+        .then(async r => r.ok ? (await r.json() as { locations: ConsignmentLocation[] }).locations : null);
+      await Promise.all([
+        list.then(ls => { if (ls) setLocations(ls); }),
+        fetch(`${API}/api/consignment/stock`, { headers }).then(async r => {
+          if (r.ok) setLocationStock((await r.json() as { stock: Record<string, ConsignmentStockItem[]> }).stock);
+        }),
+        loadLocationStats(list),
+      ]);
     } catch {
       // Koneksi gagal — biarkan data lama tampil; polling berikutnya akan mencoba lagi. Tidak dilempar
       // ulang supaya pemanggil (mis. bulk delete) tidak ikut gagal dan tombolnya macet.
@@ -1856,7 +1860,7 @@ _${storeHeader.name}_`.trim();
   // ikut terhapus lewat bulk delete (atau bikin jumlah "dipilih" beda dengan yang diexport).
   useEffect(() => { setSelectedRecaps(new Set()); loadRecaps(); }, [recapPeriod, recapCustomFrom, recapCustomTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-refresh — only the sub-tab currently in view (skips the pricier N+1 location/stock
+  // Auto-refresh — only the sub-tab currently in view (skips the location/stock/stats
   // fetch entirely while looking at Kirim/Rekap/Analitik). Each `loadX` already guards its
   // "loading" spinner with `&& list.length === 0`, so a background reload here doesn't
   // re-trigger the full-page placeholder once data has loaded once.
@@ -1866,7 +1870,7 @@ _${storeHeader.name}_`.trim();
     else if (subTab === 'rekap') loadRecaps();
     else if (subTab === 'analitik') fetchAnalytics();
   };
-  useVisiblePolling(pollActiveSubTab, CONSIGNMENT_POLL_MS, [subTab]);
+  useVisiblePolling(pollActiveSubTab, CONSIGNMENT_POLL_MS, [subTab], { skipInitial: true });
 
   const loadRecapStock = async (locationId: string) => {
     setRecapStockLoading(true);

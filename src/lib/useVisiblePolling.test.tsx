@@ -20,12 +20,33 @@ const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimers
 beforeEach(() => { vi.useFakeTimers(); setVis('visible'); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function Inner({ fn, dep }: { fn: () => void; dep: number }) { useVisiblePolling(fn, MS, [dep]); return null; }
-function P({ fn, dep = 0, visible = true }: { fn: () => void; dep?: number; visible?: boolean }) {
-  return <WindowVisibleContext.Provider value={visible}><Inner fn={fn} dep={dep} /></WindowVisibleContext.Provider>;
+function Inner({ fn, dep, skipInitial }: { fn: () => void; dep: number; skipInitial?: boolean }) { useVisiblePolling(fn, MS, [dep], { skipInitial }); return null; }
+function P({ fn, dep = 0, visible = true, skipInitial }: { fn: () => void; dep?: number; visible?: boolean; skipInitial?: boolean }) {
+  return <WindowVisibleContext.Provider value={visible}><Inner fn={fn} dep={dep} skipInitial={skipInitial} /></WindowVisibleContext.Provider>;
 }
 
 describe('useVisiblePolling', () => {
+  it('skipInitial: tidak jalan saat dibuka, jalan setelah satu interval; deps berubah tetap segera', async () => {
+    const fn = vi.fn();
+    await act(async () => root.render(<P fn={fn} skipInitial />));
+    await flush(MS - 1);
+    expect(fn).toHaveBeenCalledTimes(0);
+    await flush(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(<P fn={fn} skipInitial dep={1} />));
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('skipInitial: dibuka saat tidak terlihat, lalu terlihat setelah interval lewat: memuat segera', async () => {
+    const fn = vi.fn();
+    await act(async () => root.render(<P fn={fn} skipInitial visible={false} />));
+    await flush(MS + 1);
+    expect(fn).toHaveBeenCalledTimes(0);
+    await act(async () => root.render(<P fn={fn} skipInitial />));
+    await flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
   it('berjalan segera lalu tiap interval', async () => {
     const fn = vi.fn();
     await act(async () => root.render(<P fn={fn} />));
