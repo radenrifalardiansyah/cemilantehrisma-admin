@@ -35,6 +35,25 @@ const settle = () => act(async () => { await new Promise(r => setTimeout(r, 30))
 const calls = (suffix: string) => vi.mocked(fetch).mock.calls.filter(c => String(c[0]).endsWith(suffix));
 const confirmBtn = (re: RegExp) => click([...document.querySelectorAll('button')].filter(b => re.test(b.textContent ?? '')).pop()!);
 
+describe('Halaman masih kosong', () => {
+  const kosong = async (view: 'po' | 'gr') => {
+    kit.cleanup(); kit = setupKit({ ...ROUTES, '/api/purchase-orders': { purchaseOrders: [] }, '/api/goods-receipts': { goodsReceipts: [] } });
+    await kit.show(tab(view), view === 'po' ? LP : LG);
+  };
+  it('PO: template & impor Excel tersedia supaya PO pertama bisa diimpor; export tidak tampil', async () => {
+    await kosong('po');
+    expect(document.body.textContent).toContain('Buat Purchase Order');
+    expect(btn(document, 'Unduh Template')).toBeTruthy();
+    expect(btn(document, 'Upload Excel')).toBeTruthy();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(btn(document, 'Export Excel')).toBeUndefined();
+  });
+  it('GR: tidak punya impor Excel', async () => {
+    await kosong('gr');
+    expect(btn(document, 'Unduh Template')).toBeUndefined();
+  });
+});
+
 describe('PO: daftar Finder/Explorer', () => {
   it('role=table, header kolom, satu baris per PO; info utama di sel dokumen', async () => {
     await kit.show(tab('po'), LP);

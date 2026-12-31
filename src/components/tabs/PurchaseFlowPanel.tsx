@@ -804,6 +804,22 @@ ${pdfUrl}`.trim();
 
   const isEmpty = view === 'po' ? pos.length === 0 : grs.length === 0;
 
+  // Dipakai di toolbar dan di halaman PO yang masih kosong, supaya PO pertama pun bisa diimpor.
+  const poExcelButtons = (
+    <>
+      <Tooltip label="Unduh Template">
+        <button onClick={templateDownload} aria-label="Unduh Template" className="btn-ghost p-0 flex items-center justify-center" style={toolBtn}><ExcelIcon size={14} /></button>
+      </Tooltip>
+      <Tooltip label={importing ? 'Mengimpor…' : 'Upload Excel'}>
+        <button onClick={() => importRef.current?.click()} disabled={importing} aria-label="Upload Excel" className="btn-ghost p-0 flex items-center justify-center" style={toolBtn}>
+          {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+        </button>
+      </Tooltip>
+      <input ref={importRef} type="file" accept=".xlsx,.xls" className="hidden"
+        onChange={e => { const f = e.target.files?.[0]; if (f) importPos(f); e.target.value = ''; }} />
+    </>
+  );
+
   // Kolom daftar Finder/Explorer. Handler/aksi sama dengan baris lama (poActions/grActions compact). Info penting (nomor, status, supplier, tanggal)
   // ada di sel utama sebagai baris kedua, bukan kolom yang disembunyikan; hanya 'Barang' (ada juga di detail) yang hilang di lebar sempit.
   const docSub = { color: 'var(--text-muted)' } as const;
@@ -854,7 +870,12 @@ ${pdfUrl}`.trim();
     <div className="p-4 lg:p-6 animate-fade-up space-y-4">
       {isEmpty ? (
         view === 'po'
-          ? <EmptyAddCard label="Buat Purchase Order" onClick={openCreatePo} />
+          ? (
+            <>
+              <div className="flex items-center gap-2 sm:justify-end">{poExcelButtons}</div>
+              <EmptyAddCard label="Buat Purchase Order" onClick={openCreatePo} />
+            </>
+          )
           : <EmptyAddCard label="Buat GR dari Purchase Order" hint="GR dibuat dari tombol “Buat GR” di PO" onClick={() => onGoto('po')} />
       ) : (
       <>
@@ -869,20 +890,7 @@ ${pdfUrl}`.trim();
               style={{ paddingLeft: 38, height: HEADER_BTN_H }} placeholder={view === 'po' ? 'Cari no. PO atau supplier…' : 'Cari no. GR, DO, PO, atau supplier…'} />
           </div>
           <div className="flex items-center gap-2 sm:justify-end flex-shrink-0">
-            {view === 'po' && (
-              <>
-                <Tooltip label="Unduh Template">
-                  <button onClick={templateDownload} aria-label="Unduh Template" className="btn-ghost p-0 flex items-center justify-center" style={toolBtn}><ExcelIcon size={14} /></button>
-                </Tooltip>
-                <Tooltip label={importing ? 'Mengimpor…' : 'Upload Excel'}>
-                  <button onClick={() => importRef.current?.click()} disabled={importing} aria-label="Upload Excel" className="btn-ghost p-0 flex items-center justify-center" style={toolBtn}>
-                    {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                  </button>
-                </Tooltip>
-                <input ref={importRef} type="file" accept=".xlsx,.xls" className="hidden"
-                  onChange={e => { const f = e.target.files?.[0]; if (f) importPos(f); e.target.value = ''; }} />
-              </>
-            )}
+            {view === 'po' && poExcelButtons}
             <Tooltip label="Export Excel">
               <button onClick={exportExcel} disabled={exportingXlsx} aria-label="Export Excel" className="btn-ghost p-0 flex items-center justify-center" style={toolBtn}>
                 {exportingXlsx ? <Loader2 size={14} className="animate-spin" /> : <ExcelIcon size={14} />}
