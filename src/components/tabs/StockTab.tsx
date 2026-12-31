@@ -609,18 +609,19 @@ export default function StockTab({
   // re-trigger the full-page spinner these two gate on every tick.
   const loadWarehouses = async (silent = false) => {
     if (!silent) setLoading(true);
-    const r = await fetch(`${API}/api/warehouses`, { headers });
+    // Gudang "aktif" = punya minimal 1 produk dengan stok > 0 (endpoint sudah filter stockQty > 0). Stok semua gudang satu request, sejajar.
+    // Stok gagal dimuat: daftar gudang tetap tampil, hitungan lama dipertahankan.
+    const [r, sr] = await Promise.all([
+      fetch(`${API}/api/warehouses`, { headers }),
+      fetch(`${API}/api/warehouses/stock`, { headers }).catch(() => null),
+    ]);
     if (r.ok) {
       const { warehouses: w } = await r.json() as { warehouses: WarehouseData[] };
       setWarehouses(w);
-      // Gudang "aktif" = punya minimal 1 produk dengan stok > 0 (endpoint sudah filter stockQty > 0)
-      const active = await Promise.all(w.map(async wh => {
-        const rr = await fetch(`${API}/api/warehouses/${wh.id}/stock`, { headers });
-        if (!rr.ok) return false;
-        const { stocks: s } = await rr.json() as { stocks: ProductStock[] };
-        return s.length > 0;
-      }));
-      setActiveWarehouseCount(active.filter(Boolean).length);
+      if (sr?.ok) {
+        const { stock } = await sr.json() as { stock: Record<string, ProductStock[]> };
+        setActiveWarehouseCount(w.filter(wh => (stock[wh.id]?.length ?? 0) > 0).length);
+      }
     }
     if (!silent) setLoading(false);
   };
@@ -689,7 +690,7 @@ export default function StockTab({
 
   // Mode jendela: stok berubah dari jendela lain (penjualan Kasir/Pesanan, produksi, GR, kirim/retur lapak) -> daftar gudang dan stok gudang terpilih
   // dimuat ulang senyap: tanpa spinner, tampilan lama dipertahankan bila gagal, hanya respons terbaru dipakai, form/modal yang terbuka tidak tersentuh.
-  // (Hitungan "gudang aktif" tidak ikut dimuat ulang: perlu satu request per gudang.) Klasik: revisi tetap 0.
+  // (Hitungan "gudang aktif" tidak ikut; diperbarui oleh polling daftar gudang.) Klasik: revisi tetap 0.
   const stockSyncSeq = useRef(0);
   // Gudang terpilih TERKINI (dibaca saat respons tiba): respons terlambat untuk gudang lain tidak boleh mengisi tampilan gudang yang sekarang.
   const selectedWhRef = useRef<string | null>(null);
@@ -717,7 +718,7 @@ export default function StockTab({
   }, [subTab]);
 
   // Auto-refresh — only the sub-tab/view currently in front: the selected warehouse's stock
-  // list, the warehouses overview (skipping the pricier N+1 active-count check otherwise), or
+  // list, the warehouses overview (with its active count), or
   // the Masuk/Keluar/Transfer history. `loadTx`'s spinner is already guarded by
   // `&& list.length === 0`, so a background reload there won't flash a full-page loader either.
   const pollActiveView = () => {

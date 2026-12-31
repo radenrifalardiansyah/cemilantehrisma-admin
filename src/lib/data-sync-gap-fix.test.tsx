@@ -29,6 +29,7 @@ beforeEach(() => {
     if (hold && hold.path === path && calls[`${method} ${path}`] > 1) await hold.gate;
     const bodies: Record<string, unknown> = {
       '/api/warehouses': { warehouses: [{ id: 'wA', name: 'Gudang A', location: '', description: '' }, { id: 'wB', name: 'Gudang B', location: '', description: '' }] },
+      '/api/warehouses/stock': { stock: { wA: [{ productId: 'p1', productName: 'Produk Di Gudang A', stockQty: 5 }], wB: [{ productId: 'p2', productName: 'Produk Di Gudang B', stockQty: 7 }] } },
       '/api/warehouses/wA/stock': { stocks: [{ productId: 'p1', productName: 'Produk Di Gudang A', stockQty: 5 }] },
       '/api/warehouses/wB/stock': { stocks: [{ productId: 'p2', productName: 'Produk Di Gudang B', stockQty: 7 }] },
       '/api/stock': { entries: [] },

@@ -45,6 +45,14 @@ describe('BarcodeScannerModal: pelepasan kamera', () => {
     expect(instances[0].clear).toHaveBeenCalled();
   });
 
+  it('ditutup saat pustaka pemindai masih diunduh: kamera tidak pernah dinyalakan', async () => {
+    act(() => { root.render(<BarcodeScannerModal onDetect={() => undefined} onClose={() => {}} />); });
+    expect(document.body.textContent).toContain('Menyalakan kamera');
+    act(() => root.unmount());
+    await tick();
+    expect(instances).toHaveLength(0);
+  });
+
   it('unmount normal (scanner sudah jalan): stop tepat sekali', async () => {
     await act(async () => { root.render(<BarcodeScannerModal onDetect={() => undefined} onClose={() => {}} />); });
     await tick();

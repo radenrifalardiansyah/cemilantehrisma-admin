@@ -96,7 +96,7 @@ describe('Laporan Stok: angka Kategori sidebar saat filter gudang aktif', () => 
   const CATEGORIES = [{ id: 'teh', label: 'Teh', emoji: 'T' }];
   const WH = [{ id: 'g1', name: 'Gudang Utama', location: '', description: '' }];
   it('produk open_po (qty 0) ikut dihitung seperti kartu "Jenis Produk" (komentar kode: definisi sama)', async () => {
-    kit = setupKit({ '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: [] }, '/api/warehouses/g1/stock': { stocks: [{ productId: 'p2', stockQty: 3 }] }, '/api/settings': { settings: {} } });
+    kit = setupKit({ '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: [] }, '/api/warehouses/stock': { stock: { g1: [{ productId: 'p2', stockQty: 3 }] } }, '/api/settings': { settings: {} } });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     await kit.show(<StockReportTab creds="x" products={PRODUCTS} categories={CATEGORIES} />, { label: 'Laporan Stok' });
     await click(sec('wh:g1'));

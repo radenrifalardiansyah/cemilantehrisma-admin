@@ -80,6 +80,13 @@ describe('Ringkasan dasbor per bagian', () => {
     expect(text()).toContain('Stok Menipis');
   });
 
+  it('grafik omzet dimuat terpisah: tampil setelah data tiba, bagian lain tidak menunggunya', async () => {
+    await release('/api/analytics/overview', { ...OMZET, dailyTrend: [{ date: '2026-12-01', pos: 7000, online: 0, consignment: 0, incomeLain: 0, total: 7000, count: 1 }] });
+    expect(value('Total Omzet')).toContain('7.000');
+    await act(async () => { await vi.waitFor(() => { if (!host.querySelector('.recharts-responsive-container')) throw new Error('belum'); }, { timeout: 4000 }); });
+    expect(host.querySelector('[aria-label="Memuat grafik"]')).toBeNull();
+  });
+
   it('satu bagian gagal: tanda "–" dan pesan, bagian lain tetap tampil', async () => {
     await release('/api/orders', ORDERS);
     await release('/api/analytics/overview', {}, 500);

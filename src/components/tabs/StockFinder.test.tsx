@@ -19,7 +19,7 @@ const ENTRIES = [
   tx('t1', 'transfer', { fromWarehouseName: 'Gudang Utama', toWarehouseName: 'Gudang Cabang', qty: 7 }),
 ];
 let kit: Kit;
-beforeEach(() => { kit = setupKit({ '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: ENTRIES }, '/api/warehouses/g1/stock': { stocks: [] }, '/api/warehouses/g2/stock': { stocks: [] }, '/api/products': { products: [] }, '/api/categories': { categories: [] } });
+beforeEach(() => { kit = setupKit({ '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: ENTRIES }, '/api/warehouses/stock': { stock: {} }, '/api/warehouses/g1/stock': { stocks: [] }, '/api/warehouses/g2/stock': { stocks: [] }, '/api/products': { products: [] }, '/api/categories': { categories: [] } });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
 afterEach(() => kit.cleanup());

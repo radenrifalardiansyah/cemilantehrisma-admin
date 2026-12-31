@@ -14,7 +14,7 @@ const pr = (id: string, name: string, category: string) => ({ id, name, emoji: '
 const PRODUCTS = [pr('p1', 'Teh Melati', 'teh'), pr('p2', 'Teh Tarik', 'teh'), pr('p3', 'Kopi Gayo', 'kopi')];
 const CATEGORIES = [{ id: 'teh', label: 'Teh', emoji: 'T' }, { id: 'kopi', label: 'Kopi', emoji: 'K' }, { id: 'kosong', label: 'Kosong', emoji: 'Z' }];
 const WH = [{ id: 'g1', name: 'Gudang Utama', location: '', description: '' }, { id: 'g2', name: 'Gudang Cabang', location: '', description: '' }];
-const ROUTES = { '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: [] }, '/api/warehouses/g1/stock': { stocks: [] }, '/api/warehouses/g2/stock': { stocks: [] }, '/api/settings': { settings: {} } };
+const ROUTES = { '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: [] }, '/api/warehouses/stock': { stock: {} }, '/api/settings': { settings: {} } };
 let kit: Kit;
 const stubRO = () => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });   // ScrollChips (tampil di Klasik / sidebar tersembunyi)
 beforeEach(() => { kit = setupKit(ROUTES); stubRO(); });
@@ -67,8 +67,7 @@ describe('Laporan Stok: sidebar jendela', () => {
   it('angka per Kategori mengikuti filter gudang (jenis produk yang ada stoknya di gudang itu)', async () => {
     kit.cleanup();
     kit = setupKit({ ...ROUTES,
-      '/api/warehouses/g1/stock': { stocks: [{ productId: 'p1', stockQty: 3 }, { productId: 'p3', stockQty: 0 }] },
-      '/api/warehouses/g2/stock': { stocks: [{ productId: 'p2', stockQty: 4 }, { productId: 'p3', stockQty: 2 }] } });
+      '/api/warehouses/stock': { stock: { g1: [{ productId: 'p1', stockQty: 3 }, { productId: 'p3', stockQty: 0 }], g2: [{ productId: 'p2', stockQty: 4 }, { productId: 'p3', stockQty: 2 }] } } });
     stubRO();
     await kit.show(tab, L);
     expect(secLabel('cat:teh')).toBe('Teh, 2');

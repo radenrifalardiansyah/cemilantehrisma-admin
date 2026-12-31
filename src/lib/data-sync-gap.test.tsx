@@ -20,6 +20,7 @@ let host: HTMLDivElement; let root: Root;
 
 const bodies: Record<string, unknown> = {
   '/api/warehouses': { warehouses: [{ id: 'w1', name: 'Gudang Utama', location: '', description: '' }] },
+  '/api/warehouses/stock': { stock: { w1: [{ productId: 'p1', productName: 'Keripik', stockQty: 5 }] } },
   '/api/warehouses/w1/stock': { stocks: [{ productId: 'p1', productName: 'Keripik', stockQty: 5 }] },
   '/api/stock': { entries: [] },
   '/api/materials': { materials: [{ id: 'm1', name: 'Tepung', unit: 'kg', stockQty: 10, price: 1000 }] },

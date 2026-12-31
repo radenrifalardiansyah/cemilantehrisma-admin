@@ -606,7 +606,7 @@ export default function StockReportTab({
   const [reportTxPage, setReportTxPage]         = useState(1);
   const [reportTxPageSize, setReportTxPageSize] = useState(10);
   const [reportLedger, setReportLedger]         = useState<TxEntry[]>([]);
-  const [allWhStocksRaw, setAllWhStocksRaw]     = useState<WhStockRow[]>([]);
+  const [stockByWh, setStockByWh]               = useState<Record<string, ProductStock[]>>({});
   const [exportingReport, setExportingReport]   = useState(false);
   const [printingReportPdf, setPrintingReportPdf] = useState(false);
   const [printingCardId, setPrintingCardId]     = useState<string | null>(null);
@@ -673,30 +673,28 @@ export default function StockReportTab({
     return () => { cancelled = true; };
   }, [reportFrom, reportTo, loadKey, creds]);
 
-  const [whDone, setWhDone] = useState<{ wh: WarehouseData[]; key: string } | null>(null);
-  const allWhStocksLoading = warehouses.length > 0 && (whDone?.wh !== warehouses || whDone.key !== loadKey);
-  const allWhStocks = warehouses.length === 0 ? [] : allWhStocksRaw;
+  // Stok semua gudang satu request, sejajar dengan daftar gudang (tidak menunggunya); nama gudang digabungkan saat render.
+  const [whStockDoneKey, setWhStockDoneKey] = useState<string | null>(null);
+  const allWhStocksLoading = warehouses.length > 0 && whStockDoneKey !== loadKey;
+  const allWhStocks: WhStockRow[] = warehouses.flatMap(w => (stockByWh[w.id] ?? []).map(x => ({ warehouseId: w.id, warehouseName: w.name, ...x })));
 
   useEffect(() => {
-    if (warehouses.length === 0) return;
     let cancelled = false;
     (async () => {
       try {
-        const results = await Promise.all(warehouses.map(async w => {
-          const r = await fetch(`${API}/api/warehouses/${w.id}/stock`, { headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' } });
-          if (!r.ok) return [];
-          const { stocks: s } = await r.json() as { stocks: ProductStock[] };
-          return s.map(x => ({ warehouseId: w.id, warehouseName: w.name, ...x }));
-        }));
-        if (!cancelled) setAllWhStocksRaw(results.flat());
+        const r = await fetch(`${API}/api/warehouses/stock`, { headers: { 'x-admin-auth': creds, 'Content-Type': 'application/json' } });
+        if (r.ok) {
+          const { stock } = await r.json() as { stock: Record<string, ProductStock[]> };
+          if (!cancelled) setStockByWh(stock);
+        }
       } catch (err) {
         console.error('Gagal memuat stok per gudang', err);
       } finally {
-        if (!cancelled) setWhDone({ wh: warehouses, key: loadKey });
+        if (!cancelled) setWhStockDoneKey(loadKey);
       }
     })();
     return () => { cancelled = true; };
-  }, [warehouses, loadKey, creds]);
+  }, [loadKey, creds]);
 
   const wName = (id?: string) => warehouses.find(w => w.id === id)?.name ?? '';
 

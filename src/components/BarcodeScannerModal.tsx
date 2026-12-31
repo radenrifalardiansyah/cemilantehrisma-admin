@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import Modal from '@/components/Modal';
-import { Html5Qrcode } from 'html5-qrcode';
+import type { Html5Qrcode } from 'html5-qrcode';
 import type { CameraDevice, RangeCameraCapability } from 'html5-qrcode/camera/core';
 import { X, ScanLine, CheckCircle2, XCircle, Zap, ZapOff, SwitchCamera, Loader2, VideoOff, RotateCcw, ZoomIn, ZoomOut, Focus } from 'lucide-react';
 
@@ -110,9 +110,18 @@ export default function BarcodeScannerModal({ title = 'Scan Produk', subtitle, o
     // jadi instance inilah yang harus dihentikan sendiri supaya stream kamera dilepas.
     let scanner: Html5Qrcode | null = null;
     try {
+      // Pustaka pemindai (±110 KB) diunduh saat modal dibuka, bukan saat aplikasi dimuat. Modalnya sendiri tetap diimpor statis:
+      // AudioContext harus dibuat pada render yang dipicu ketukan pengguna (lihat atas).
+      const lib = await import('html5-qrcode').catch(() => null);
+      if (!mountedRef.current) return;
+      if (!lib) {
+        setErrorMsg('Pemindai gagal diunduh. Periksa koneksi internet, lalu coba lagi atau muat ulang halaman.');
+        setStatus('error');
+        return;
+      }
       let list = cameras;
       if (list.length === 0) {
-        list = await Html5Qrcode.getCameras();
+        list = await lib.Html5Qrcode.getCameras();
         if (mountedRef.current) setCameras(list);
       }
 
@@ -120,7 +129,7 @@ export default function BarcodeScannerModal({ title = 'Scan Produk', subtitle, o
         ?? list.find(c => /back|rear|environment/i.test(c.label))?.id
         ?? list[list.length - 1]?.id;
 
-      const sc = new Html5Qrcode(REGION_ID, { verbose: false });
+      const sc = new lib.Html5Qrcode(REGION_ID, { verbose: false });
       scanner = sc;
       scannerRef.current = sc;
 

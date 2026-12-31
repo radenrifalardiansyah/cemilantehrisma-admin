@@ -17,7 +17,7 @@ const ENTRIES = [
   { id: 'e1', type: 'in', warehouseId: 'g1', warehouseName: 'Gudang Utama', productId: 'p1', productName: 'Teh Melati', qty: 5, note: 'restok', createdAt: { seconds: 1796000000 } },
   { id: 'e2', type: 'transfer', fromWarehouseId: 'g1', fromWarehouseName: 'Gudang Utama', toWarehouseId: 'g2', toWarehouseName: 'Gudang Cabang', productId: 'p1', productName: 'Teh Melati', qty: 2, createdAt: { seconds: 1796000100 } },
 ];
-const ROUTES = { '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: ENTRIES }, '/api/warehouses/g1/stock': { stocks: [] }, '/api/warehouses/g2/stock': { stocks: [] }, '/api/settings': { settings: {} } };
+const ROUTES = { '/api/warehouses': { warehouses: WH }, '/api/stock': { entries: ENTRIES }, '/api/warehouses/stock': { stock: {} }, '/api/settings': { settings: {} } };
 let kit: Kit;
 const setup = (mode: 'table' | 'card' = 'table') => {
   kit = setupKit(ROUTES);
@@ -75,7 +75,7 @@ describe('Laporan Stok: status loading stok per gudang (turunan, tak bisa macet)
     kit = setupKit(ROUTES);
     const base = globalThis.fetch as unknown as (u: string) => Promise<unknown>;
     vi.stubGlobal('fetch', vi.fn(async (u: string) => {
-      if (u.includes('/api/warehouses/g1/stock')) { await gate; return { ok: true, json: async () => ({ stocks: [{ productId: 'p1', stockQty: 3 }] }) }; }
+      if (u.includes('/api/warehouses/stock')) { await gate; return { ok: true, json: async () => ({ stock: { g1: [{ productId: 'p1', stockQty: 3 }] } }) }; }
       return base(u);
     }));
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
